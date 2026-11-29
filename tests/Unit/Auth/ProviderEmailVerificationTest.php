@@ -56,7 +56,11 @@ final class ProviderEmailVerificationTest extends TestCase
         foreach ([true, null] as $claim) {
             $identity = new OAuthIdentity('test-provider', 'synthetic-subject', 'Synthetic Person', 'synthetic@example.test', emailVerified: $claim, emailVerifiedNative: false);
             $this->assertNull($accounts->newAccountAttributes($identity)['email_verified_at']);
-            $this->assertNull($accounts->refreshedAttributes(new User, $identity)['email_verified_at']);
+            $refreshed = $accounts->refreshedAttributes(new User, $identity);
+            $this->assertSame(['name', 'email', 'email_verified_at'], array_keys($refreshed));
+            $this->assertSame('Synthetic Person', $refreshed['name']);
+            $this->assertSame('synthetic@example.test', $refreshed['email']);
+            $this->assertNull($refreshed['email_verified_at']);
         }
         $this->assertNotNull($accounts->refreshedAttributes(new User, $this->identity(true))['email_verified_at']);
     }
