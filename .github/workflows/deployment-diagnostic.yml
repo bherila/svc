@@ -47,7 +47,7 @@ jobs:
       # `tooling` is a sub-action, not the main deployment action: this job still never deploys.
       - name: Resolve the pinned shared deployment tooling
         id: tooling
-        uses: bherila/shared-cpanel-deployment/tooling@5798879af588e2c786357b69b314d89932b75803 # v2.6.0
+        uses: bherila/shared-cpanel-deployment/tooling@e81bac68533ea7def6e7a37a50ea13f9d4cf764a # v2.7.0
 
       - name: Setup Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -55,7 +55,7 @@ jobs:
           node-version: '24'
 
       - name: Configure SSH
-        uses: bherila/shared-cpanel-deployment/configure-ssh@5798879af588e2c786357b69b314d89932b75803 # v2.6.0
+        uses: bherila/shared-cpanel-deployment/configure-ssh@e81bac68533ea7def6e7a37a50ea13f9d4cf764a # v2.7.0
         with:
           alias: svc-diagnostic
           host: ${{ secrets.SSH_HOST }}

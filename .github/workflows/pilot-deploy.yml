@@ -31,7 +31,7 @@ jobs:
       PILOT_DEPLOY: ${{ inputs.deploy }}
       PILOT_OPERATOR_SHA: ${{ inputs.expected_sha }}
       PILOT_APPLICATION_SHA: ${{ github.sha }}
-      PILOT_TOOLING_SHA: 5798879af588e2c786357b69b314d89932b75803
+      PILOT_TOOLING_SHA: e81bac68533ea7def6e7a37a50ea13f9d4cf764a
       PILOT_CI_WORKFLOW: tests.yml
       PILOT_CI_GATE: ci
       PILOT_DEPLOY_DIR: ${{ vars.PILOT_DEPLOY_DIR }}
@@ -82,7 +82,7 @@ jobs:
           node scripts/deploy/pilot/manifest.mjs
 
       - name: Configure pilot-only SSH transport
-        uses: bherila/shared-cpanel-deployment/configure-ssh@5798879af588e2c786357b69b314d89932b75803 # v2.6.0
+        uses: bherila/shared-cpanel-deployment/configure-ssh@e81bac68533ea7def6e7a37a50ea13f9d4cf764a # v2.7.0
         with:
           alias: pilot-bootstrap
           host: ${{ secrets.PILOT_SSH_HOST }}
@@ -100,7 +100,7 @@ jobs:
           ssh pilot-bootstrap "bash -s -- $(printf '%q ' "$PILOT_DEPLOY_DIR" "$PILOT_ENV_SOURCE" /usr/bin/php)" < scripts/deploy/pilot/prepare-host.sh
 
       - name: Publish the isolated native PHP release
-        uses: bherila/shared-cpanel-deployment@5798879af588e2c786357b69b314d89932b75803 # v2.6.0
+        uses: bherila/shared-cpanel-deployment@e81bac68533ea7def6e7a37a50ea13f9d4cf764a # v2.7.0
         with:
           ssh-host: ${{ secrets.PILOT_SSH_HOST }}
           ssh-username: ${{ secrets.PILOT_SSH_USERNAME }}

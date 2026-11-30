@@ -185,7 +185,7 @@ abstract class BillingHistorySequenceCase extends TestCase
     {
         $operations = $this->availableOperations();
         $name = array_keys($operations)[$this->random->getInt(0, count($operations) - 1)];
-        $this->attempt("{$step}. {$name}", $operations[$name]);
+        $this->attemptStep("{$step}. {$name}", $operations[$name]);
     }
 
     /** @return array<string, callable(): (string|null)> */
@@ -255,7 +255,7 @@ abstract class BillingHistorySequenceCase extends TestCase
      *
      * @param  callable(): (string|null)  $operation
      */
-    private function attempt(string $label, callable $operation): void
+    private function attemptStep(string $label, callable $operation): void
     {
         try {
             $this->trace[] = trim($label.': '.$operation());
@@ -480,7 +480,7 @@ abstract class BillingHistorySequenceCase extends TestCase
     private function closeOut(): void
     {
         foreach ($this->entries()->filter(fn (ClientTimeEntry $entry): bool => $entry->client_disputed_at !== null) as $entry) {
-            $this->attempt('close: answer', fn (): string => $this->settle($entry, DisputeSettlement::Answered));
+            $this->attemptStep('close: answer', fn (): string => $this->settle($entry, DisputeSettlement::Answered));
         }
         $this->generateTheRest();
         $this->issueEverything();
@@ -509,7 +509,7 @@ abstract class BillingHistorySequenceCase extends TestCase
     {
         while ($this->periods !== []) {
             $count = count($this->periods);
-            $this->attempt('close: generate', fn (): string => $this->generateNextPeriod());
+            $this->attemptStep('close: generate', fn (): string => $this->generateNextPeriod());
             if (count($this->periods) === $count) {
                 array_shift($this->periods);
             }
@@ -530,7 +530,7 @@ abstract class BillingHistorySequenceCase extends TestCase
                 }
             }
             if ($current !== null) {
-                $this->attempt('close: issue #'.$current->id, fn (): string => $this->issue($current));
+                $this->attemptStep('close: issue #'.$current->id, fn (): string => $this->issue($current));
             }
         }
     }
