@@ -61,7 +61,7 @@ Host preparation (once, by the owner): the SSH user's home holds an empty privat
 `STAGING_ENV_SOURCE` file (mode 0600), as the pilot and production deployments expect. The
 workflow writes the values above into it through the deployment action's `env-values` input.
 **Confirm that input's behaviour against the pinned action's README on the first run**
-(`bherila/shared-cpanel-deployment` v2.6.0); the pilot uses it only for `DB_URL=`/`DB_SOCKET=`.
+(`bherila/shared-cpanel-deployment` v2.7.0); the pilot uses it only for `DB_URL=`/`DB_SOCKET=`.
 
 ### What the workflow does
 
