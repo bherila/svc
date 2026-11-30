@@ -14,20 +14,20 @@
         "bherila/mcp-laravel-bridge": "^0.6.0",
         "dompdf/dompdf": "^3.1",
         "inertiajs/inertia-laravel": "^3.0",
-        "laravel/framework": "^13.39.0",
+        "laravel/framework": "^13.44.1",
         "laravel/passport": "^13.0",
         "laravel/sanctum": "^4.3",
         "laravel/tinker": "^3.0",
         "laravel/wayfinder": "^0.1.14",
         "mcp/sdk": "^0.9.0",
         "stripe/stripe-php": "^23.1",
-        "symfony/brevo-mailer": "^8.1",
-        "symfony/http-client": "^8.1"
+        "symfony/brevo-mailer": "^8.2",
+        "symfony/http-client": "^8.2"
     },
     "require-dev": {
-        "brianium/paratest": "^7.20",
+        "brianium/paratest": "^7.30",
         "fakerphp/faker": "^1.24",
-        "infection/infection": "^0.35.3",
+        "infection/infection": "^0.35.14",
         "larastan/larastan": "^3.9",
         "laravel/pail": "^1.2.5",
         "laravel/pao": "^1.0.6",
@@ -35,7 +35,7 @@
         "laravel/sail": "^1.53",
         "mockery/mockery": "^1.6",
         "nunomaduro/collision": "^8.9.3",
-        "phpunit/phpunit": "^12.5.38",
+        "phpunit/phpunit": "^13.4.8",
         "spaze/phpstan-disallowed-calls": "^4.14"
     },
     "autoload": {
