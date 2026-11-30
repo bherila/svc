@@ -17,7 +17,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
-use Mcp\Capability\Discovery\SchemaValidator;
+use Mcp\Server\Capability\Discovery\SchemaValidator;
 use Tests\Concerns\CallsMcp;
 use Tests\Concerns\FakesSquare;
 use Tests\Concerns\ServesSyntheticSquareAccount;

@@ -5,12 +5,12 @@ namespace App\Services\Mcp;
 use App\Services\Mcp\Toolsets\McpToolPage;
 use App\Services\Mcp\Toolsets\McpToolsetSelection;
 use App\Services\Mcp\Toolsets\McpToolVisibility;
-use Mcp\Capability\RegistryInterface;
 use Mcp\Schema\JsonRpc\Request;
 use Mcp\Schema\JsonRpc\Response;
 use Mcp\Schema\Request\ListToolsRequest;
 use Mcp\Schema\Result\ListToolsResult;
 use Mcp\Schema\Tool;
+use Mcp\Server\Capability\RegistryInterface;
 use Mcp\Server\Handler\Request\RequestHandlerInterface;
 use Mcp\Server\Session\SessionInterface;
 

@@ -7,7 +7,7 @@ use App\Support\Finance\FinancePaymentQuery;
 use App\Support\Finance\FinancePayoutQuery;
 use App\Support\Finance\FinanceProcessorMovementQuery;
 use App\Support\Finance\ReconciliationTarget;
-use Mcp\Capability\Attribute\Schema;
+use Mcp\Server\Capability\Attribute\Schema;
 
 /**
  * Finance reconciliation over MCP (#457): each tool is its REST operation,

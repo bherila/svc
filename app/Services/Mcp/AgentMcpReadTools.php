@@ -19,8 +19,8 @@ use App\Support\AgentApi\AgentApiScopes;
 use App\Support\AgentApi\InvoiceListFilters;
 use Bherila\McpLaravelBridge\Http\InternalAgentApiTransport;
 use LogicException;
-use Mcp\Capability\Attribute\Schema;
-use Mcp\Exception\ToolCallException;
+use Mcp\Server\Capability\Attribute\Schema;
+use Mcp\Server\Exception\ToolCallException;
 
 /**
  * Thin MCP adapter over AgentReadService; it never re-enters an HTTP route.

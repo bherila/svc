@@ -13,9 +13,9 @@ use App\Support\AgentApi\AgentApiCursor;
 use App\Support\AgentApi\AgentPageBudget;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Mcp\Capability\Formatter\ToolResultFormatter;
 use Mcp\Schema\JsonRpc\Response;
 use Mcp\Schema\Result\CallToolResult;
+use Mcp\Server\Capability\Formatter\ToolResultFormatter;
 use Tests\Concerns\CallsMcp;
 use Tests\TestCase;
 

@@ -2,7 +2,7 @@
 
 namespace App\Services\Mcp;
 
-use Mcp\Capability\Attribute\Schema;
+use Mcp\Server\Capability\Attribute\Schema;
 
 /**
  * Payment reminders over MCP (#438): the same REST operations, receipts and

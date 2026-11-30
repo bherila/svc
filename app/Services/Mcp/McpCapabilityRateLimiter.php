@@ -12,8 +12,7 @@ use Throwable;
  * Every capability also draws on one aggregate bucket per credential
  * (`agent_api.mcp_total_rate_limit` per minute). The per-capability buckets are
  * keyed by capability, so on their own a credential could spend each tool's
- * ceiling in turn, and the HTTP throttle counts a POST rather than the
- * messages a legacy JSON-RPC batch carries in it.
+ * ceiling in turn.
  */
 final readonly class McpCapabilityRateLimiter
 {

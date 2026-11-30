@@ -13,7 +13,7 @@ use App\Support\Finance\ReconciliationReviewReason;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
-use Mcp\Capability\Discovery\SchemaValidator;
+use Mcp\Server\Capability\Discovery\SchemaValidator;
 use Tests\Concerns\IssuesAgentOAuthTokens;
 use Tests\TestCase;
 

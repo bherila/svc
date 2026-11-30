@@ -7,8 +7,8 @@ use App\Services\AgentApi\AgentAgreementReadService;
 use App\Services\Mcp\Context\McpAccountContextResolver;
 use App\Services\Mcp\Context\McpRequestContext;
 use LogicException;
-use Mcp\Capability\Attribute\Schema;
-use Mcp\Exception\ToolCallException;
+use Mcp\Server\Capability\Attribute\Schema;
+use Mcp\Server\Exception\ToolCallException;
 
 /** Thin MCP adapter over the manager-scoped agreement read workflow. */
 final class AgentMcpAgreementTools

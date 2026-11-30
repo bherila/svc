@@ -4,12 +4,12 @@ namespace App\Services\Mcp;
 
 use App\Services\Mcp\Toolsets\McpToolsetSelection;
 use App\Services\Mcp\Toolsets\McpToolVisibility;
-use Mcp\Exception\ToolNotFoundException;
 use Mcp\Schema\JsonRpc\Error;
 use Mcp\Schema\JsonRpc\Request;
 use Mcp\Schema\JsonRpc\Response;
 use Mcp\Schema\Request\CallToolRequest;
 use Mcp\Schema\Result\CallToolResult;
+use Mcp\Server\Exception\ToolNotFoundException;
 use Mcp\Server\Handler\Request\RequestHandlerInterface;
 use Mcp\Server\Session\SessionInterface;
 

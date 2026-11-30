@@ -8,8 +8,8 @@ use Bherila\McpLaravelBridge\Capabilities\OperationRegistry;
 use Bherila\McpLaravelBridge\Capabilities\RestBinding;
 use Bherila\McpLaravelBridge\Mcp\RequestArguments;
 use Illuminate\Http\Request;
-use Mcp\Capability\Attribute\Schema;
 use Mcp\Schema\Request\CallToolRequest;
+use Mcp\Server\Capability\Attribute\Schema;
 use Mcp\Server\RequestContext;
 use Mcp\Server\Session\InMemorySessionStore;
 use Mcp\Server\Session\Session;
@@ -161,7 +161,7 @@ final class AgentMcpTaskOrganizationToolsTest extends TestCase
     private function context(array $arguments): RequestContext
     {
         return new RequestContext(new Session(new InMemorySessionStore), CallToolRequest::fromArray([
-            'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => 'synthetic-organization', 'arguments' => $arguments],
+            'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => 'synthetic-organization', 'arguments' => $arguments === [] ? (object) [] : $arguments],
         ]));
     }
 }

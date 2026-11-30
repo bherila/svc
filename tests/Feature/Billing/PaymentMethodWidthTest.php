@@ -11,7 +11,7 @@ use App\Services\Mcp\AgentMcpWriteTools;
 use DomainException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Schema;
-use Mcp\Capability\Attribute\Schema as McpSchema;
+use Mcp\Server\Capability\Attribute\Schema as McpSchema;
 use ReflectionMethod;
 use ReflectionParameter;
 use Tests\Concerns\CallsInvoiceApi;

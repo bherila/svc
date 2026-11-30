@@ -4,7 +4,7 @@ namespace App\Services\Mcp;
 
 use App\Support\AgentApi\ClientMutationRules;
 use Bherila\McpLaravelBridge\Mcp\RequestArguments;
-use Mcp\Capability\Attribute\Schema;
+use Mcp\Server\Capability\Attribute\Schema;
 use Mcp\Server\RequestContext;
 
 /** MCP writes use the REST routes, including their authorization, versions and receipts. */

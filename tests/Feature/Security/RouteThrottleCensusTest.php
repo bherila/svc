@@ -3,8 +3,8 @@
 namespace Tests\Feature\Security;
 
 use App\Http\Controllers\Api\V1\AgentMcpController;
-use App\Http\Middleware\LimitMcpBatchSize;
 use App\Http\Middleware\ThrottleOuterAgentRequests;
+use Bherila\McpLaravelBridge\Http\McpHttpSecurityMiddleware;
 use Closure;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
@@ -40,7 +40,8 @@ use Tests\TestCase;
  *
  * It also fails on `throttle:name` for a limiter nobody registered (ThrottleRequests
  * then treats the name as a max-attempts count and throws on every request), and on
- * an MCP route that does not cap JSON-RPC batch size with LimitMcpBatchSize.
+ * an MCP route that does not refuse JSON-RPC batches (the bridge's
+ * McpHttpSecurityMiddleware) before its throttle counts the POST.
  *
  * Middleware is read from Router::gatherRouteMiddleware(), which expands groups and
  * aliases and drops withoutMiddleware() exclusions, plus the kernel's global
@@ -164,29 +165,39 @@ final class RouteThrottleCensusTest extends TestCase
     }
 
     /**
-     * An MCP endpoint must refuse an oversized JSON-RPC batch before the SDK runs it:
-     * the SDK accepts up to a hundred messages per POST while the HTTP throttle counts
-     * the POST once. LimitMcpBatchSize holds the bound (AgentMcpReadOnlyTest proves the
-     * behaviour); this proves every MCP route carries it.
+     * The HTTP throttle counts a POST, so it bounds JSON-RPC messages only while a batch is
+     * turned away first. The bridge's McpHttpSecurityMiddleware refuses one (400, -32600)
+     * before anything else runs, so every MCP POST route must carry it ahead of its
+     * throttle. AgentMcpReadOnlyTest proves the refusal itself.
      */
-    public function test_every_mcp_route_caps_json_rpc_batch_size(): void
+    public function test_every_mcp_route_refuses_json_rpc_batches_before_its_throttle(): void
     {
         $router = $this->app->make(Router::class);
         $mcpRoutes = [];
-        $uncapped = [];
+        $unguarded = [];
         foreach ($this->routes() as $route) {
             if (! $this->isMcpEndpoint($route) || ! in_array('POST', $route->methods(), true)) {
                 continue;
             }
             $mcpRoutes[] = $this->routeLabel($route);
-            if (! in_array(LimitMcpBatchSize::class, $router->gatherRouteMiddleware($route), true)) {
-                $uncapped[] = $this->routeLabel($route);
+            $middleware = array_values(array_filter($router->gatherRouteMiddleware($route), 'is_string'));
+            $edge = array_search(McpHttpSecurityMiddleware::class, $middleware, true);
+            $throttle = null;
+            foreach ($middleware as $index => $name) {
+                foreach (self::THROTTLE_CLASSES as $class) {
+                    if ($name === $class || str_starts_with($name, $class.':')) {
+                        $throttle ??= $index;
+                    }
+                }
+            }
+            if (! is_int($edge) || $throttle === null || $edge > $throttle) {
+                $unguarded[] = $this->routeLabel($route);
             }
         }
 
         self::assertNotSame([], $mcpRoutes, 'The census no longer finds the MCP endpoint; update isMcpEndpoint().');
-        self::assertSame([], $uncapped, 'These MCP routes accept a POST without LimitMcpBatchSize, so one request can '
-            .'run a whole JSON-RPC batch: '.implode(', ', $uncapped));
+        self::assertSame([], $unguarded, 'These MCP routes accept a POST without McpHttpSecurityMiddleware ahead of '
+            .'their throttle, so one request can carry a JSON-RPC batch past it: '.implode(', ', $unguarded));
     }
 
     /**

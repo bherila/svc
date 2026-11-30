@@ -2,7 +2,7 @@
 
 namespace App\Services\Mcp\Toolsets;
 
-use Mcp\Exception\InvalidCursorException;
+use Mcp\Server\Exception\InvalidCursorException;
 
 /**
  * One page of tool names, cut with the SDK's own cursor: the base64 of the

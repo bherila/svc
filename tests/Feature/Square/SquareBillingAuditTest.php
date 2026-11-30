@@ -30,7 +30,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
-use Mcp\Capability\Discovery\SchemaValidator;
+use Mcp\Server\Capability\Discovery\SchemaValidator;
 use Tests\Concerns\CallsMcp;
 use Tests\Concerns\FakesSquare;
 use Tests\Concerns\WritesLegacyCrossTenantRows;

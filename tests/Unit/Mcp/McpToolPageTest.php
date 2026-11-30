@@ -3,7 +3,7 @@
 namespace Tests\Unit\Mcp;
 
 use App\Services\Mcp\Toolsets\McpToolPage;
-use Mcp\Exception\InvalidCursorException;
+use Mcp\Server\Exception\InvalidCursorException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

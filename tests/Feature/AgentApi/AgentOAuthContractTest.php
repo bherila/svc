@@ -10,6 +10,7 @@ use BWH\Auth\OAuth\Server\OAuthResourceIndicator;
 use BWH\Auth\Testing\AssertsAgentOAuthContract;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 use League\OAuth2\Server\AuthorizationServer;
 use League\OAuth2\Server\ResourceServer;
@@ -87,6 +88,29 @@ final class AgentOAuthContractTest extends TestCase
             (string) $response->headers->get('WWW-Authenticate'),
         );
         $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+    }
+
+    /**
+     * The shared contract's challenge probe posts an empty JSON body, which encodes
+     * as `[]`: a JSON-RPC batch, refused with 400 at the MCP edge before
+     * authentication. The MCP endpoint is probed with the initialize request a
+     * client opens with instead; every other request is unchanged.
+     *
+     * @param  array<array-key, mixed>  $data
+     * @param  array<string, string>  $headers
+     * @param  int  $options
+     */
+    public function json($method, $uri, array $data = [], array $headers = [], $options = 0): TestResponse
+    {
+        if ($data === [] && strtoupper((string) $method) === 'POST' && parse_url((string) $uri, PHP_URL_PATH) === '/api/v1/mcp') {
+            $data = ['jsonrpc' => '2.0', 'id' => 0, 'method' => 'initialize', 'params' => [
+                'protocolVersion' => '2025-06-18',
+                'capabilities' => (object) [],
+                'clientInfo' => ['name' => 'SVC OAuth contract test', 'version' => '1'],
+            ]];
+        }
+
+        return parent::json($method, $uri, $data, $headers, $options);
     }
 
     private function configureSigningKeys(): void

@@ -269,7 +269,8 @@ final class RejectedBearerLogTest extends TestCase
         $tokens = $this->issueAgentTokens(User::factory()->create(), 'rest', [AgentApiScopes::IDENTITY_READ, AgentApiScopes::CLIENTS_READ]);
 
         $this->getJson('/api/v1/context')->assertUnauthorized();
-        $this->postJson('/api/v1/mcp', [], ['Mcp-Protocol-Version' => '2025-06-18'])->assertUnauthorized();
+        // A real message: an empty JSON array is a batch, refused with 400 before authentication.
+        $this->postJson('/api/v1/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'ping'], ['Mcp-Protocol-Version' => '2025-06-18'])->assertUnauthorized();
         // A workspace the caller cannot see is concealed, not a credential problem.
         $this->bearer($tokens['access_token'])->getJson('/api/v1/workspaces/'.Str::uuid().'/clients')->assertNotFound();
 

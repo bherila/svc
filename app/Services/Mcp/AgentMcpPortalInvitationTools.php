@@ -3,7 +3,7 @@
 namespace App\Services\Mcp;
 
 use Bherila\McpLaravelBridge\Mcp\RequestArguments;
-use Mcp\Capability\Attribute\Schema;
+use Mcp\Server\Capability\Attribute\Schema;
 use Mcp\Server\RequestContext;
 
 /** REST and MCP run the same portal invitation boundary and receipts; neither returns the link. */

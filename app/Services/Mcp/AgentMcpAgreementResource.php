@@ -8,8 +8,8 @@ use App\Services\Mcp\Context\McpRequestContext;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Str;
 use LogicException;
-use Mcp\Exception\ResourceNotFoundException;
-use Mcp\Exception\ResourceReadException;
+use Mcp\Server\Exception\ResourceNotFoundException;
+use Mcp\Server\Exception\ResourceReadException;
 
 /** Canonical agreement resource backed by the same scoped read as agreements.get. */
 final class AgentMcpAgreementResource

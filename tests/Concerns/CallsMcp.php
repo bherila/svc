@@ -4,6 +4,7 @@ namespace Tests\Concerns;
 
 use App\Services\Mcp\Toolsets\McpToolsetSelection;
 use Illuminate\Testing\TestResponse;
+use stdClass;
 use Symfony\Component\HttpFoundation\Response;
 
 /** Drives the JSON-RPC MCP endpoint the way a connected client does. */
@@ -84,13 +85,15 @@ trait CallsMcp
 
     /**
      * Call a tool inside an initialised session and return the JSON-RPC body.
+     * No arguments are sent as `{}`, as a client sends them: the SDK refuses
+     * `"arguments": []` with -32602.
      *
      * @param  array<string, mixed>  $arguments
      * @return array<string, mixed>
      */
     protected function callTool(string $session, string $name, array $arguments): array
     {
-        return $this->mcp(['jsonrpc' => '2.0', 'id' => 100, 'method' => 'tools/call', 'params' => ['name' => $name, 'arguments' => $arguments]], $session)
+        return $this->mcp(['jsonrpc' => '2.0', 'id' => 100, 'method' => 'tools/call', 'params' => ['name' => $name, 'arguments' => $arguments === [] ? new stdClass : $arguments]], $session)
             ->assertOk()->json();
     }
 

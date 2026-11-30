@@ -17,7 +17,7 @@ use Mcp\Server\Session\SessionInterface;
  * discovers toolsets progressively. The choice is made at connect time and
  * lives in the session from then on, so a later request cannot change it.
  *
- * mcp/sdk 0.9 strips every `listChanged` flag from the handshake `initialize`
+ * mcp/sdk (0.9 and later) strips every `listChanged` flag from the handshake `initialize`
  * result, because it only delivers list changes through `subscriptions/listen`.
  * Progressive discovery sends `notifications/tools/list_changed` on the
  * response stream of `toolsets.enable` and `toolsets.disable`, so the

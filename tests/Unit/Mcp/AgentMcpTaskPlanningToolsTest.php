@@ -7,7 +7,7 @@ use App\Services\Mcp\AgentMcpTaskPlanningTools;
 use App\Services\Mcp\AgentMcpToolSchemas;
 use Bherila\McpLaravelBridge\Capabilities\OperationRegistry;
 use Bherila\McpLaravelBridge\Capabilities\RestBinding;
-use Mcp\Capability\Discovery\SchemaValidator;
+use Mcp\Server\Capability\Discovery\SchemaValidator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Tests\Concerns\RecordingAgentApiTransport;
 use Tests\TestCase;

@@ -13,7 +13,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
-use Mcp\Capability\Discovery\SchemaValidator;
+use Mcp\Server\Capability\Discovery\SchemaValidator;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Concerns\IssuesAgentOAuthTokens;
 use Tests\TestCase;

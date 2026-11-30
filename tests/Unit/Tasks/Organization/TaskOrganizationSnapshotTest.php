@@ -11,9 +11,9 @@ use App\Services\Tasks\Organization\TaskGraph;
 use App\Services\Tasks\Organization\TaskOrganizationRecords;
 use App\Services\Tasks\Organization\TaskOrganizationSnapshot;
 use Illuminate\Database\Eloquent\Collection;
-use Mcp\Capability\Formatter\ToolResultFormatter;
 use Mcp\Schema\JsonRpc\Response;
 use Mcp\Schema\Result\CallToolResult;
+use Mcp\Server\Capability\Formatter\ToolResultFormatter;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Tests\TestCase;
 

@@ -8,7 +8,7 @@ use App\Services\Mcp\Context\McpPrincipal;
 use App\Services\Mcp\Context\McpRequestContext;
 use Bherila\McpLaravelBridge\Capabilities\OperationRegistry;
 use LogicException;
-use Mcp\Exception\ToolCallException;
+use Mcp\Server\Exception\ToolCallException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Tests\Concerns\RecordingAgentApiTransport;
 use Tests\TestCase;

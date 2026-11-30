@@ -36,15 +36,15 @@ least one of `due_date` or `lines` must be supplied.
 
 ## Pinned implementation and transport
 
-- `mcp/sdk` is locked to `v0.7.1` (`785fc3b9b7006ecc8a73322c939d96a4a7154345`).
+- `mcp/sdk` is locked to `v0.10.0` (`5701e69b3f8dcbaf481f8d1ee28a8796a0b7807f`).
   Its checked-in `ProtocolVersion` enum supports `2024-11-05`, `2025-03-26`,
-  `2025-06-18`, and `2025-11-25`. SVC's current tests negotiate
+  `2025-06-18`, `2025-11-25`, and `2026-07-28`. SVC's current tests negotiate
   `2025-06-18`; no other version is a separately tested SVC compatibility
   promise.
-- `bherila/mcp-laravel-bridge` is locked to `v0.2.0`
-  (`89736139aa7f1323bbe9dc361e239b175ac1fbe6`).
-- `bherila/auth-laravel` is locked to `v0.23.0`
-  (`dbf0363090a8efbeffe0f037965565d1838027f5`). Its opt-in Passport
+- `bherila/mcp-laravel-bridge` is locked to `v0.7.0`
+  (`b639371e03e5f13f0a4ef1c684cfd29585d4c8a7`).
+- `bherila/auth-laravel` is locked to `v0.32.2`
+  (`6fb840ec10c35cc646d1fc89ba92ba604f536372`). Its opt-in Passport
   repositories own authorization-code, access-token, and refresh-token resource
   binding; SVC does not maintain parallel repository implementations.
 - `POST /api/v1/mcp` is Streamable HTTP. `DELETE /api/v1/mcp` is available for
@@ -66,7 +66,15 @@ least one of `due_date` or `lines` must be supplied.
 - Sessions use the Laravel cache via `Psr16SessionStore`, expire after
   `AGENT_API_MCP_SESSION_TTL_SECONDS` (1800 seconds by default), and are
   namespaced by a SHA-256 digest of the bearer credential. A session cannot be
-  found from a request using a different bearer credential.
+  found from a request using a different bearer credential. Each session is
+  also bound to the credential that opened it (a one-way hash passed to the SDK
+  as the session principal), so another credential's request is answered `404`
+  even if it reaches the session. A new access token, after a refresh for
+  example, opens a new session.
+- JSON-RPC batches are refused with `400` and a `-32600` error by the bridge's
+  edge, before authentication, so the HTTP throttle counts messages.
+- `tools/call` with a top-level `"arguments": []` is refused with `-32602`;
+  send `{}` or omit `arguments`.
 
 The initialize response advertises the protocol groups implemented and enabled
 by the server. Discovery within those groups is filtered for the authenticated

@@ -3,6 +3,7 @@
 namespace Tests\Feature\Mcp;
 
 use App\Events\McpCapabilityInvoked;
+use App\Models\AgentPrincipal;
 use App\Models\ClientAgreement;
 use App\Models\ClientBillingSchedule;
 use App\Models\ClientCompany;
@@ -13,16 +14,19 @@ use App\Models\ClientTimeEntry;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMembership;
+use App\Services\Mcp\AgentMcpServerFactory;
 use App\Support\AgentApi\AgentApiCursor;
 use App\Support\AgentApi\AgentApiResponseSchemaCatalog;
 use App\Support\AgentApi\AgentApiScopes;
+use Bherila\McpLaravelBridge\Mcp\CredentialSessionNamespace;
 use Bherila\McpLaravelBridge\Testing\McpHttpConformanceAssertions;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Laravel\Passport\Token;
-use Mcp\Capability\Discovery\SchemaValidator;
+use Mcp\Server\Capability\Discovery\SchemaValidator;
 use Psr\Log\AbstractLogger;
 use Psr\Log\LoggerInterface;
 use Tests\Concerns\CallsMcp;
@@ -415,7 +419,7 @@ final class AgentMcpReadOnlyTest extends TestCase
         WorkspaceMembership::query()->create(['workspace_id' => $workspace->id, 'user_id' => $user->id, 'role' => 'admin']);
         $this->actingAsMcp($user, [AgentApiScopes::MCP_USE, AgentApiScopes::IDENTITY_READ, AgentApiScopes::PROJECTS_READ]);
         $session = $this->initialize();
-        $call = static fn (int $id, string $name, array $arguments): array => ['jsonrpc' => '2.0', 'id' => $id, 'method' => 'tools/call', 'params' => ['name' => $name, 'arguments' => $arguments]];
+        $call = static fn (int $id, string $name, array $arguments): array => ['jsonrpc' => '2.0', 'id' => $id, 'method' => 'tools/call', 'params' => ['name' => $name, 'arguments' => $arguments === [] ? (object) [] : $arguments]];
 
         $this->mcp($call(2, 'projects.list', ['workspace_id' => $workspace->public_id]), $session)->assertOk()->assertJsonPath('result.isError', false);
         $this->mcp($call(3, 'context.get', []), $session)->assertOk()->assertJsonPath('result.isError', false);
@@ -427,9 +431,14 @@ final class AgentMcpReadOnlyTest extends TestCase
         }
     }
 
-    public function test_a_json_rpc_batch_over_the_bound_is_refused_before_anything_runs(): void
+    /**
+     * The HTTP throttle counts a POST, so a JSON-RPC batch must not get through, even on
+     * the 2025-03-26 revision that still defined batching. The bridge edge refuses any
+     * JSON array body, a batch of one included, before authentication and before the
+     * server is built, as mcp/sdk 0.10 itself would.
+     */
+    public function test_a_json_rpc_batch_is_refused_before_anything_runs(): void
     {
-        config(['agent_api.mcp_max_batch_size' => 3]);
         Event::fake([McpCapabilityInvoked::class]);
         $user = User::factory()->create();
         $workspace = Workspace::query()->create(['name' => 'Batch Workspace', 'slug' => 'batch-workspace']);
@@ -438,16 +447,26 @@ final class AgentMcpReadOnlyTest extends TestCase
         $session = $this->initialize();
         $batch = array_map(static fn (int $id): array => ['jsonrpc' => '2.0', 'id' => $id, 'method' => 'tools/call', 'params' => ['name' => 'projects.list', 'arguments' => ['workspace_id' => $workspace->public_id]]], range(10, 13));
 
-        $this->postJson('/api/v1/mcp', $batch, ['Mcp-Protocol-Version' => '2025-03-26', 'Mcp-Session-Id' => $session])
-            ->assertStatus(400)
-            ->assertExactJson(['jsonrpc' => '2.0', 'id' => null, 'error' => ['code' => -32600, 'message' => 'JSON-RPC batch size 4 exceeds the maximum allowed batch size of 3.']]);
+        foreach ([$batch, [$batch[0]]] as $body) {
+            $this->postJson('/api/v1/mcp', $body, ['Mcp-Protocol-Version' => '2025-03-26', 'Mcp-Session-Id' => $session])
+                ->assertStatus(400)
+                ->assertJsonPath('jsonrpc', '2.0')
+                ->assertJsonPath('id', null)
+                ->assertJsonPath('error.code', -32600)
+                ->assertJsonMissingPath('result');
+        }
         Event::assertNotDispatched(McpCapabilityInvoked::class);
 
-        // Within the bound the middleware stays out of the way, and one message is never a batch.
-        $within = $this->postJson('/api/v1/mcp', array_slice($batch, 0, 3), ['Mcp-Protocol-Version' => '2025-03-26', 'Mcp-Session-Id' => $session]);
-        $this->assertStringNotContainsString('exceeds the maximum allowed batch size', (string) $within->getContent());
+        // One message is never a batch.
         $this->mcp($batch[0], $session)->assertOk()->assertJsonPath('result.isError', false);
         Event::assertDispatched(McpCapabilityInvoked::class);
+
+        // The refusal comes before authentication: an anonymous batch is a 400, not a challenge.
+        app('auth')->forgetGuards();
+        $this->postJson('/api/v1/mcp', [$this->initializeMessage()], ['Mcp-Protocol-Version' => '2025-06-18'])
+            ->assertStatus(400)
+            ->assertJsonPath('error.code', -32600)
+            ->assertHeaderMissing('WWW-Authenticate');
     }
 
     public function test_mcp_capability_rate_limits_apply_to_resources_and_prompts(): void
@@ -1065,6 +1084,33 @@ final class AgentMcpReadOnlyTest extends TestCase
             ->assertJsonPath('error.message', 'Session not found or has expired.');
     }
 
+    /**
+     * Each protocol session serves only the credential that opened it. The cache
+     * namespace per credential is the first wall; the SDK's principal binding
+     * (CredentialSessionNamespace::principal(), passed by AgentMcpController) is the
+     * second, so a session that reaches another credential's namespace is still refused.
+     */
+    public function test_a_session_copied_into_another_credentials_namespace_is_still_refused(): void
+    {
+        $opener = User::factory()->create();
+        $openerPrincipal = $this->actingAsMcp($opener, [AgentApiScopes::MCP_USE]);
+        $session = $this->initialize();
+        $list = ['jsonrpc' => '2.0', 'id' => 2, 'method' => 'tools/list', 'params' => []];
+        $this->mcp($list, $session)->assertOk()->assertJsonStructure(['result' => ['tools']]);
+        $openerPrefix = $this->sessionPrefix($openerPrincipal);
+        $stored = Cache::get($openerPrefix.$session);
+        $this->assertNotNull($stored, 'The session is stored under its credential\'s prefix.');
+
+        $otherPrincipal = $this->actingAsMcp(User::factory()->create(), [AgentApiScopes::MCP_USE]);
+        $otherPrefix = $this->sessionPrefix($otherPrincipal);
+        $this->assertNotSame($openerPrefix, $otherPrefix);
+        Cache::put($otherPrefix.$session, $stored, 600);
+
+        $this->mcp($list, $session)
+            ->assertNotFound()
+            ->assertJsonMissingPath('result');
+    }
+
     public function test_mcp_session_preserves_compatible_per_call_authorized_workspace_selection(): void
     {
         $user = User::factory()->create();
@@ -1381,5 +1427,13 @@ final class AgentMcpReadOnlyTest extends TestCase
         $this->assertTrue($replay->json('result.isError'));
         $this->assertSame('The SVC API request could not be completed.', $replay->json('result.content.0.text'));
         $this->assertDatabaseCount('client_time_entries', 1);
+    }
+
+    private function sessionPrefix(AgentPrincipal $principal): string
+    {
+        $request = Request::create('/api/v1/mcp', 'POST');
+        $request->setUserResolver(static fn (): AgentPrincipal => $principal);
+
+        return CredentialSessionNamespace::prefix($request, AgentMcpServerFactory::SESSION_PREFIX);
     }
 }

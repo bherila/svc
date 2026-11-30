@@ -2238,3 +2238,16 @@ specification, which SVC already advertised):
   the toolset gate in `McpToolsetCallGateHandler` was changed to match.
 - `initialize` no longer carries `listChanged` from the SDK. SVC restores
   `tools.listChanged` itself for progressive discovery.
+
+## MCP changes after mcp/sdk 0.10
+
+Client-visible changes from the `mcp/sdk` 0.10 and `bherila/mcp-laravel-bridge`
+0.7 upgrade:
+
+- A JSON-RPC batch (any JSON array body, a batch of one included) gets HTTP
+  `400` with `-32600` before authentication. Send one message per POST. The
+  former `LimitMcpBatchSize` cap and `AGENT_API_MCP_MAX_BATCH_SIZE` are gone.
+- Protocol sessions are kept, and each is bound to the credential that opened
+  it: another credential presenting its `Mcp-Session-Id` gets `404`. Sessions
+  opened before the upgrade get `404` too, and clients open new ones.
+- `tools/call` with `"arguments": []` gets `-32602`; send `{}` or omit it.
