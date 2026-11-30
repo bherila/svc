@@ -27,9 +27,10 @@ security review before the guard is changed.
 
 ## Security assumption: the identity provider verifies email changes
 
-SVC has no email verification of its own. Every sign-in stamps `email_verified_at` and
-refreshes the account's address from the email the identity provider asserts (the
-`bherila/auth-laravel` account defaults, configured through `App\Auth\OAuthAccounts`).
+SVC has no email verification of its own. Sign-in refreshes the account's address
+from the email the identity provider asserts. `App\Auth\OAuthAccounts` stamps
+`email_verified_at` only when `email_verified` was the native JSON boolean `true`;
+an absent or string claim leaves that local verification timestamp null.
 Accounts resolve on the provider subject, never on email, but several grants bind to
 whichever account currently holds an address:
 
@@ -48,9 +49,10 @@ control it would let them claim every grant above for that address.
 ### When the provider sends `email_verified`
 
 If the provider's identity (userinfo) response carries an `email_verified` claim, SVC
-honours it (`App\Auth\ProviderEmailVerification`, checked by `App\Auth\OAuthAccounts`):
+honours it through `App\Auth\OAuthAccounts`:
 
-- `true`, or the string `"true"` in any case, signs in as before;
+- Native `true` signs in and establishes local email verification. The string
+  `"true"` in any case still signs in but establishes no local verification;
 - any other value - `false`, `"false"`, `"0"`, `0`, `""`, `null` or anything unrecognised -
   refuses the sign-in with a 403 that tells the person to verify the address with the
   provider. The refusal happens before any write: no account is created, no subject is
@@ -58,10 +60,9 @@ honours it (`App\Auth\ProviderEmailVerification`, checked by `App\Auth\OAuthAcco
   were. No session is started, and the refusal is logged and audited as a failed sign-in.
 
 If the claim is **absent**, SVC keeps the behaviour above and trusts the provider's
-address. That is the case today: the provider SVC uses (`bherila/auth-manager`) sends
-`sub`, `name`, `email`, `credential_version`, `apps` and the authentication context, but
-no `email_verified`, so this assumption still carries the grants listed above. Sending the
-claim from the provider would let SVC enforce it with no change here.
+address for sign-in, while leaving local email verification null. The grants listed
+above still rely on the provider verifying the asserted address; the local timestamp
+alone does not change those grant policies.
 
 Before trusting a provider that does not verify address changes, SVC must go further:
 require the claim (refuse or leave unverified any sign-in without it) and bind these

@@ -73,7 +73,7 @@ final class OAuthProvisioningRaceTest extends TestCase
             Http::fake([
                 'https://identity.example.test/oauth/token' => Http::response(['access_token' => 'synthetic-access-token']),
                 'https://identity.example.test/api/oauth/user' => Http::response([
-                    'sub' => 'new-subject', 'name' => 'Synthetic Person', 'email' => 'person@example.test',
+                    'sub' => 'new-subject', 'name' => 'Synthetic Person', 'email' => 'person@example.test', 'email_verified' => true,
                 ]),
             ]);
             $response = $this->withSession([

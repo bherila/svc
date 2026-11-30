@@ -16,9 +16,9 @@ use Illuminate\Database\Eloquent\Model;
  * the subject's row first, then the holder of the address about to be written, which is the
  * order the shared rules take and the order this application's own sign-in always took.
  *
- * The inherited `newAccountAttributes()` and `refreshedAttributes()` stamp `email_verified_at`
- * and take the provider's email on every sign-in. Grants that bind by email rely on the
- * provider verifying address changes: see "Security assumption: the identity provider
+ * Account creation and refresh take the provider's email on every sign-in, but stamp
+ * `email_verified_at` only when the provider supplied the native boolean proof. Grants that
+ * bind by email rely on the provider verifying address changes: see "Security assumption: the identity provider
  * verifies email changes" in SECURITY.md before overriding them or adding a provider.
  *
  * Both refuse, before anything is written, an identity whose provider sent `email_verified`
@@ -32,7 +32,7 @@ final class OAuthAccounts extends RelyingPartyAccounts
     {
         $this->refuseUnverifiedEmail($identity);
 
-        return parent::newAccountAttributes($identity);
+        return [...parent::newAccountAttributes($identity), 'email_verified_at' => $identity->emailVerifiedNative ? now() : null];
     }
 
     /** @return array<string, mixed> */
@@ -40,7 +40,7 @@ final class OAuthAccounts extends RelyingPartyAccounts
     {
         $this->refuseUnverifiedEmail($identity);
 
-        return parent::refreshedAttributes($account, $identity);
+        return [...parent::refreshedAttributes($account, $identity), 'email_verified_at' => $identity->emailVerifiedNative ? now() : null];
     }
 
     /**
