@@ -4,7 +4,7 @@ namespace App\Services\Mcp;
 
 use App\Services\AgentApi\Operations\ServicePackageOperations;
 use Bherila\McpLaravelBridge\Mcp\RequestArguments;
-use Mcp\Capability\Attribute\Schema;
+use Mcp\Server\Capability\Attribute\Schema;
 use Mcp\Server\RequestContext;
 
 /**

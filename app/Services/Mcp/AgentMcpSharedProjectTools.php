@@ -4,7 +4,7 @@ namespace App\Services\Mcp;
 
 use App\Services\SharedProjects\SharedProjectCollaboration;
 use App\Services\SharedProjects\SharedProjectReadService;
-use Mcp\Capability\Attribute\Schema;
+use Mcp\Server\Capability\Attribute\Schema;
 
 /**
  * The shared project tools. Each calls its REST operation, so the host-or-

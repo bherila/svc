@@ -22,7 +22,7 @@ use Bherila\McpLaravelBridge\Http\GateOperation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
-use Mcp\Capability\Discovery\SchemaValidator;
+use Mcp\Server\Capability\Discovery\SchemaValidator;
 use stdClass;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Concerns\InspectsAgentOperations;

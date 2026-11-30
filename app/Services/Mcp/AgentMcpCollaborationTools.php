@@ -3,7 +3,7 @@
 namespace App\Services\Mcp;
 
 use Bherila\McpLaravelBridge\Mcp\RequestArguments;
-use Mcp\Capability\Attribute\Schema;
+use Mcp\Server\Capability\Attribute\Schema;
 use Mcp\Server\RequestContext;
 
 /** Every tool enters its registered REST operation, including scopes, cutovers and receipts. */

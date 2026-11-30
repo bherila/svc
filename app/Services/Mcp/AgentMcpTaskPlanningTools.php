@@ -2,7 +2,7 @@
 
 namespace App\Services\Mcp;
 
-use Mcp\Capability\Attribute\Schema;
+use Mcp\Server\Capability\Attribute\Schema;
 
 /**
  * Every planning tool enters the registered REST policy, receipt and response boundary.

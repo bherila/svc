@@ -3,7 +3,7 @@
 namespace App\Services\Mcp;
 
 use App\Services\Revenue\RevenueSummaries;
-use Mcp\Capability\Attribute\Schema;
+use Mcp\Server\Capability\Attribute\Schema;
 
 /**
  * The revenue planning reads over MCP: each tool is its REST operation,

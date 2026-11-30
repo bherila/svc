@@ -3,7 +3,7 @@
 namespace App\Services\Mcp;
 
 use App\Services\Submission\SubmissionService;
-use Mcp\Capability\Attribute\Schema;
+use Mcp\Server\Capability\Attribute\Schema;
 
 /**
  * The submission tools. Each calls its REST operation, so the author-only rule,

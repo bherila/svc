@@ -2,7 +2,7 @@
 
 namespace App\Services\Mcp;
 
-use Mcp\Capability\Attribute\Schema;
+use Mcp\Server\Capability\Attribute\Schema;
 
 /** File bytes travel only through the authenticated REST prepared URLs. */
 final class AgentMcpAttachmentSharingTools

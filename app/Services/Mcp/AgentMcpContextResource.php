@@ -5,7 +5,7 @@ namespace App\Services\Mcp;
 use App\Services\AgentApi\AgentReadService;
 use App\Services\Mcp\Context\McpRequestContext;
 use LogicException;
-use Mcp\Exception\ResourceReadException;
+use Mcp\Server\Exception\ResourceReadException;
 
 /** Bounded resource equivalent of context.get for clients that prefer resources. */
 final class AgentMcpContextResource

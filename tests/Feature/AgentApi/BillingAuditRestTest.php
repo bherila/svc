@@ -18,7 +18,7 @@ use App\Services\Engagement\UnlinkedProposalAgreementAuditor;
 use App\Support\AgentApi\AgentApiResponseSchemaCatalog;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Mcp\Capability\Discovery\SchemaValidator;
+use Mcp\Server\Capability\Discovery\SchemaValidator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\CallsMcp;
 use Tests\TestCase;

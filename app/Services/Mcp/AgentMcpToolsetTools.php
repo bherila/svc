@@ -6,8 +6,8 @@ use App\Services\Mcp\Context\McpRequestContext;
 use App\Services\Mcp\Toolsets\McpToolsets;
 use App\Services\Mcp\Toolsets\McpToolsetSelection;
 use App\Support\AgentApi\AgentApiScopes;
-use Mcp\Exception\ToolCallException;
 use Mcp\Schema\Notification\ToolListChangedNotification;
+use Mcp\Server\Exception\ToolCallException;
 use Mcp\Server\RequestContext;
 
 /**

@@ -2,7 +2,7 @@
 
 namespace App\Services\Mcp;
 
-use Mcp\Capability\Attribute\Schema;
+use Mcp\Server\Capability\Attribute\Schema;
 
 /**
  * Autopay over MCP (#636): the same REST operations, receipts and refusals.

@@ -8,8 +8,8 @@ use App\Services\Square\SquareReadService;
 use App\Support\Square\SquareIdentifiers;
 use Illuminate\Validation\ValidationException;
 use LogicException;
-use Mcp\Capability\Attribute\Schema;
-use Mcp\Exception\ToolCallException;
+use Mcp\Server\Capability\Attribute\Schema;
+use Mcp\Server\Exception\ToolCallException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 /**

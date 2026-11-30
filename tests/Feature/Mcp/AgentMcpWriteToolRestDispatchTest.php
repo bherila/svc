@@ -9,8 +9,8 @@ use Bherila\McpLaravelBridge\Http\AgentApiMultipart;
 use Bherila\McpLaravelBridge\Http\AgentApiTransport;
 use Bherila\McpLaravelBridge\Http\AgentApiTransportResponse;
 use Bherila\McpLaravelBridge\Http\InternalAgentApiTransport;
-use Mcp\Capability\Attribute\Schema;
 use Mcp\Schema\Request\CallToolRequest;
+use Mcp\Server\Capability\Attribute\Schema;
 use Mcp\Server\RequestContext;
 use Mcp\Server\Session\InMemorySessionStore;
 use Mcp\Server\Session\Session;
@@ -101,7 +101,7 @@ final class AgentMcpWriteToolRestDispatchTest extends TestCase
             $this->assertInstanceOf(ReflectionNamedType::class, $type);
             $schema = ($parameter->getAttributes(Schema::class)[0] ?? null)?->newInstance();
             $arguments[] = match ($type->getName()) {
-                RequestContext::class => new RequestContext(new Session(new InMemorySessionStore), CallToolRequest::fromArray(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => (string) $operation->mcpName(), 'arguments' => []]])),
+                RequestContext::class => new RequestContext(new Session(new InMemorySessionStore), CallToolRequest::fromArray(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => (string) $operation->mcpName(), 'arguments' => (object) []]])),
                 'string' => $schema?->enum[0] ?? ($schema?->format === 'uuid' ? '00000000-0000-4000-8000-000000000001' : 'synthetic'),
                 'int' => 1,
                 'bool' => true,

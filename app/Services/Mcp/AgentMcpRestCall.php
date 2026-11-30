@@ -6,7 +6,7 @@ use App\Services\Mcp\Context\McpRequestContext;
 use Bherila\McpLaravelBridge\Capabilities\OperationRegistry;
 use Bherila\McpLaravelBridge\Http\AgentApiTransport;
 use LogicException;
-use Mcp\Exception\ToolCallException;
+use Mcp\Server\Exception\ToolCallException;
 
 /**
  * An MCP tool's way into its REST operation (#459).

@@ -25,7 +25,7 @@ use Bherila\McpLaravelBridge\Capabilities\McpKind;
 use Bherila\McpLaravelBridge\Capabilities\Operation;
 use Bherila\McpLaravelBridge\Http\InternalAgentApiTransport;
 use Bherila\McpLaravelBridge\Mcp\CredentialSessionNamespace;
-use Bherila\McpLaravelBridge\Mcp\OriginalShapeSchemaValidator;
+use Bherila\McpLaravelBridge\Mcp\LocalOnlySchemaValidator;
 use Bherila\McpLaravelBridge\Mcp\RequestArguments;
 use Bherila\McpLaravelBridge\Mcp\ValidatedCallToolHandler;
 use Closure;
@@ -37,10 +37,6 @@ use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use LogicException;
-use Mcp\Capability\Discovery\SchemaValidator;
-use Mcp\Capability\Registry;
-use Mcp\Capability\Registry\ReferenceHandler;
-use Mcp\Capability\Registry\ResourceTemplateReference;
 use Mcp\Schema\Implementation;
 use Mcp\Schema\JsonRpc\Request as JsonRpcRequest;
 use Mcp\Schema\Request\GetPromptRequest;
@@ -48,18 +44,25 @@ use Mcp\Schema\Request\ReadResourceRequest;
 use Mcp\Schema\ResourceTemplate;
 use Mcp\Schema\ServerCapabilities;
 use Mcp\Schema\ToolAnnotations;
-use Mcp\Server;
+use Mcp\Server\Capability\Discovery\SchemaValidator;
+use Mcp\Server\Capability\Registry;
+use Mcp\Server\Capability\Registry\ReferenceHandler;
+use Mcp\Server\Capability\Registry\ResourceTemplateReference;
 use Mcp\Server\Configuration;
 use Mcp\Server\Handler\Request\CallToolHandler;
 use Mcp\Server\Handler\Request\GetPromptHandler;
 use Mcp\Server\Handler\Request\InitializeHandler;
 use Mcp\Server\Handler\Request\ReadResourceHandler;
+use Mcp\Server\Server;
 use Mcp\Server\Session\Psr16SessionStore;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
 final class AgentMcpServerFactory
 {
+    /** The cache-key prefix of protocol sessions, before the credential's hash. */
+    public const string SESSION_PREFIX = 'svc_mcp_';
+
     public function __construct(
         private readonly CacheRepository $cache,
         private readonly AgentOperationCatalog $catalog,
@@ -270,7 +273,7 @@ final class AgentMcpServerFactory
                 $capabilities,
             ))
             ->addRequestHandler(new McpToolsetListToolsHandler($registry, $visibility, $pageSize))
-            ->setSession(new Psr16SessionStore($this->cache, CredentialSessionNamespace::prefix($request, 'svc_mcp_'), (int) config('agent_api.mcp_session_ttl_seconds')))
+            ->setSession(new Psr16SessionStore($this->cache, CredentialSessionNamespace::prefix($request, self::SESSION_PREFIX), (int) config('agent_api.mcp_session_ttl_seconds')))
             // The SDK debug logger may contain tool arguments/results, so never enable it for agent traffic.
             ->setLogger($logger)
             ->setContainer(app())
@@ -279,7 +282,7 @@ final class AgentMcpServerFactory
             ->addRequestHandler(new McpRateLimitedCallToolHandler(
                 new McpToolsetCallGateHandler(
                     new ValidatedCallToolHandler(
-                        new CallToolHandler($registry, new ReferenceHandler(app()), $logger, new OriginalShapeSchemaValidator($logger, $this->requestArguments)),
+                        new CallToolHandler($registry, new ReferenceHandler(app()), $logger, new LocalOnlySchemaValidator($logger)),
                         $registry,
                         new SchemaValidator(logger: $logger),
                         $schemaIds,

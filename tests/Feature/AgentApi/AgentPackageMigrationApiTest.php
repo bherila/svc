@@ -19,7 +19,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
-use Mcp\Capability\Discovery\SchemaValidator;
+use Mcp\Server\Capability\Discovery\SchemaValidator;
 use Tests\Concerns\BootsServicePackages;
 use Tests\Concerns\BuildsServicePackages;
 use Tests\Concerns\CallsMcp;

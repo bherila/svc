@@ -4,8 +4,8 @@ namespace App\Services\Mcp;
 
 use App\Services\Square\Mirror\SquareMirrorReadService;
 use Bherila\McpLaravelBridge\Http\InternalAgentApiTransport;
-use Mcp\Capability\Attribute\Schema;
-use Mcp\Exception\ToolCallException;
+use Mcp\Server\Capability\Attribute\Schema;
+use Mcp\Server\Exception\ToolCallException;
 
 /**
  * svc's Square mirror over MCP (#438): the same REST operations, receipts and
