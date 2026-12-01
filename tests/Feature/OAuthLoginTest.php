@@ -491,6 +491,34 @@ class OAuthLoginTest extends TestCase
         $this->assertDatabaseMissing('users', ['oauth_subject' => 'synthetic-browser-denied']);
     }
 
+    public function test_json_admission_denials_stay_forbidden_even_with_an_inertia_header(): void
+    {
+        $this->withHeader('X-Inertia', 'true');
+
+        $this->signInWithEmailVerified('synthetic-json-inertia', 'synthetic-json-inertia@example.test', false, json: true)
+            ->assertForbidden()
+            ->assertHeaderMissing('X-Inertia-Location')
+            ->assertJsonPath('message', 'Your identity provider has not verified the email address on your account. Verify it with the provider, then sign in again.');
+
+        $this->assertGuest();
+    }
+
+    public function test_an_inertia_admission_denial_leaves_the_app_for_the_provider_launcher(): void
+    {
+        $this->withHeaders(['X-Inertia' => 'true', 'X-Requested-With' => 'XMLHttpRequest', 'Accept' => 'text/html,application/xhtml+xml'])
+            ->withSession([ProviderApplications::SESSION_KEY => [
+                ['key' => 'synthetic-app', 'name' => 'Synthetic Application', 'url' => 'https://app.example.test/oauth/redirect'],
+            ]]);
+
+        $this->signInWithEmailVerified('synthetic-inertia-denied', 'synthetic-inertia-denied@example.test', false)
+            ->assertStatus(409)
+            ->assertHeader('X-Inertia-Location', 'https://identity.example.test/applications?access_denied=1')
+            ->assertSessionMissing(ProviderApplications::SESSION_KEY);
+
+        $this->assertGuest();
+        $this->assertDatabaseMissing('users', ['oauth_subject' => 'synthetic-inertia-denied']);
+    }
+
     /**
      * Complete the callback with an identity response carrying `email_verified` as given; a
      * null claim is left out of the response unless `present` says it is sent as null.
