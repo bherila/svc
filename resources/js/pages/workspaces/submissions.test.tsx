@@ -92,7 +92,7 @@ function submissions(
                     dispute_note: 'Which ticket?',
                     can_submit: false,
                     why_not:
-                        'Add the client-facing description and show it to the client before submitting: a reviewer reads only that.',
+                        'Show this time to the client before submitting. Add a work description or a client-facing override for the reviewer to read.',
                     can_withdraw: false,
                 },
             ],
@@ -176,7 +176,7 @@ describe('Submit for review', () => {
             { time_entry_ids: ['time-2'] },
         );
         expect(
-            screen.getByText(/Add the client-facing description/),
+            screen.getByText(/Show this time to the client before submitting/),
         ).toBeInTheDocument();
     });
 

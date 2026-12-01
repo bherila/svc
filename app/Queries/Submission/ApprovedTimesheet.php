@@ -21,9 +21,8 @@ use Illuminate\Database\Eloquent\Builder;
  *
  * Only rows with a person's approval in force are on it. A submitted row nobody
  * has decided, a disputed row, a draft and an approval implied by payment are
- * not, however the month looks otherwise. No rate, amount, internal note or
- * invoice is read, so there is none to print; the words are the client-facing
- * description the approver read.
+ * not, however the month looks otherwise. Rates and invoices are not printed;
+ * the words use the effective client description for visible entries.
  *
  * Scoped like everything a member reads here: the workspace, and the projects
  * the viewer can see. A member who is not an owner or admin sees their own
@@ -75,7 +74,7 @@ final class ApprovedTimesheet
             'id' => $entry->public_id,
             'worked_on' => $entry->worked_on->toDateString(),
             'minutes' => $entry->minutes,
-            'description' => (string) $entry->client_visible_description,
+            'description' => (string) $entry->clientDescription(),
             'project' => $entry->project?->name,
             'task' => $entry->task?->title,
             'worked_by' => $people[$entry->user_id] ?? null,

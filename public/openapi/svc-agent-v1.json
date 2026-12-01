@@ -23000,7 +23000,7 @@
             },
             "post": {
                 "operationId": "time_entries.log",
-                "description": "Atomically log up to 20 completed time entries on projects the caller may log time on. client_visible_description without is_visible_to_client makes the entry client-visible; send false to stage the client text privately. A billing rate requires time:approve and the approver role. approve: true is deprecated and does nothing, because nobody approves their own time: the entries stay unapproved and meta.approval says so. It still requires time:approve, the approver role on every project and AGENT_API_WRITES_ENABLED. Requires AGENT_API_TIME_ENTRY_WRITES_ENABLED.",
+                "description": "Atomically log up to 20 completed time entries on projects the caller may log time on. client_visible_description without is_visible_to_client makes the entry client-visible; send false to stage the client text privately. A client-visible entry inherits its work description when the client-facing override is omitted or blank. A billing rate requires time:approve and the approver role. approve: true is deprecated and does nothing, because nobody approves their own time: the entries stay unapproved and meta.approval says so. It still requires time:approve, the approver role on every project and AGENT_API_WRITES_ENABLED. Requires AGENT_API_TIME_ENTRY_WRITES_ENABLED.",
                 "security": [
                     {
                         "oauth2": [
@@ -44810,7 +44810,7 @@
                             "string",
                             "null"
                         ],
-                        "description": "The text a client reads on the invoice. `description` stays the internal note for anyone on the worker's side of the entry; a portal client receives this text there too and never the internal note."
+                        "description": "Stored client-facing override; null or blank inherits the work description for client-visible entries. Staff description remains the work note; portal descriptions use the effective client-facing wording."
                     },
                     "status": {
                         "$ref": "#/components/schemas/TimeStatus"
@@ -44997,9 +44997,8 @@
                             "string",
                             "null"
                         ],
-                        "minLength": 1,
                         "maxLength": 10000,
-                        "description": "Client-facing text. When supplied without is_visible_to_client, the entry defaults to client-visible."
+                        "description": "Optional client-facing override. Null or blank inherits the work description when the entry is visible to the client. An explicit override replaces it."
                     },
                     "billing_rate_amount": {
                         "type": [
@@ -45016,32 +45015,7 @@
                         ],
                         "pattern": "^[A-Za-z]{3}$"
                     }
-                },
-                "allOf": [
-                    {
-                        "if": {
-                            "required": [
-                                "is_visible_to_client"
-                            ],
-                            "properties": {
-                                "is_visible_to_client": {
-                                    "const": true
-                                }
-                            }
-                        },
-                        "then": {
-                            "required": [
-                                "client_visible_description"
-                            ],
-                            "properties": {
-                                "client_visible_description": {
-                                    "type": "string",
-                                    "minLength": 1
-                                }
-                            }
-                        }
-                    }
-                ]
+                }
             },
             "TimeLogRequest": {
                 "type": "object",
@@ -45111,8 +45085,8 @@
                             "string",
                             "null"
                         ],
-                        "minLength": 1,
-                        "maxLength": 10000
+                        "maxLength": 10000,
+                        "description": "Optional client-facing override. Null or blank inherits the work description when the entry is visible to the client. An explicit override replaces it."
                     },
                     "task_id": {
                         "type": [
@@ -45122,32 +45096,7 @@
                         "format": "uuid",
                         "description": "Omit to preserve the task; null clears it. A task must belong to this entry’s project."
                     }
-                },
-                "allOf": [
-                    {
-                        "if": {
-                            "required": [
-                                "is_visible_to_client"
-                            ],
-                            "properties": {
-                                "is_visible_to_client": {
-                                    "const": true
-                                }
-                            }
-                        },
-                        "then": {
-                            "required": [
-                                "client_visible_description"
-                            ],
-                            "properties": {
-                                "client_visible_description": {
-                                    "type": "string",
-                                    "minLength": 1
-                                }
-                            }
-                        }
-                    }
-                ]
+                }
             },
             "UndatedCollectibleInvoiceAudit": {
                 "type": "object",

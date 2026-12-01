@@ -158,7 +158,7 @@ final class AgentTimeEntryMutationTest extends TestCase
         $this->assertDatabaseMissing('client_time_entries', ['user_id' => $other->id]);
     }
 
-    public function test_client_visible_time_requires_explicit_client_facing_text(): void
+    public function test_client_visible_time_inherits_work_text_when_created_or_updated_without_an_override(): void
     {
         config(['agent_api.writes_enabled' => true]);
         [$workspace, $project] = $this->project();
@@ -173,7 +173,9 @@ final class AgentTimeEntryMutationTest extends TestCase
             'minutes' => 30,
             'description' => 'Internal implementation detail',
             'is_visible_to_client' => true,
-        ]]])->assertUnprocessable()->assertJsonPath('message', 'Client-visible time requires an explicit client-facing description.');
+        ]]])->assertCreated()->assertJsonPath('data.0.client_visible_description', null);
+        $created = ClientTimeEntry::query()->where('workspace_id', $workspace->id)->latest('id')->firstOrFail();
+        $this->assertSame('Internal implementation detail', $created->clientDescription());
 
         $entry = ClientTimeEntry::query()->create([
             'workspace_id' => $workspace->id,
@@ -187,7 +189,8 @@ final class AgentTimeEntryMutationTest extends TestCase
         $this->withHeader('Idempotency-Key', 'visible-update-without-text')->patchJson("/api/v1/workspaces/{$workspace->public_id}/time-entries/{$entry->public_id}", [
             'expected_version' => AgentApiVersion::for($entry),
             'is_visible_to_client' => true,
-        ])->assertUnprocessable()->assertJsonPath('message', 'Client-visible time requires an explicit client-facing description.');
+        ])->assertOk()->assertJsonPath('data.client_visible_description', null);
+        $this->assertSame('Internal implementation detail', $entry->fresh()->clientDescription());
     }
 
     public function test_time_with_client_text_is_client_visible_unless_the_caller_says_otherwise(): void

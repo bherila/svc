@@ -1952,6 +1952,32 @@ try {
             await expect(
                 page.locator('[data-test="light-workspace"]'),
             ).toBeVisible();
+            const work = 'SyntheticInheritedWork'.repeat(12);
+            await page
+                .getByLabel('What did you do?', { exact: true })
+                .fill(work);
+            await page
+                .getByRole('switch', { name: 'Visible to client' })
+                .click();
+            await expect(
+                page.locator('p').filter({ hasText: work }),
+            ).toHaveCount(1);
+            await capture(screen, 'inherited-preview', width, false);
+            await page
+                .getByLabel('Client-facing description (optional)', {
+                    exact: true,
+                })
+                .fill('Synthetic client override');
+            await expect(
+                page.getByText('Synthetic client override', { exact: true }),
+            ).toBeVisible();
+            await capture(screen, 'override-preview', width, false);
+            await page
+                .getByRole('switch', { name: 'Visible to client' })
+                .click();
+            await expect(
+                page.getByText('Client preview', { exact: true }),
+            ).toHaveCount(0);
         }
 
         if (screen === 'light_submissions') {
@@ -4615,6 +4641,35 @@ try {
                     'The duration value must be readable without clipping',
                 ).toBeGreaterThanOrEqual(durationText.required);
                 await capture(screen, 'log-fields', width);
+                await page
+                    .getByRole('switch', { name: 'Visible to client' })
+                    .click();
+                await expect(
+                    page
+                        .locator('p')
+                        .filter({
+                            hasText: 'Synthetic explicit rate acceptance',
+                        }),
+                ).toHaveCount(1);
+                await capture(screen, 'inherited-preview', width);
+                await page
+                    .getByLabel('Client-facing description (optional)', {
+                        exact: true,
+                    })
+                    .fill('SyntheticClientOverride'.repeat(12));
+                await capture(screen, 'override-preview', width);
+                await page
+                    .getByLabel('Client-facing description (optional)', {
+                        exact: true,
+                    })
+                    .fill('');
+                await expect(
+                    page
+                        .locator('p')
+                        .filter({
+                            hasText: 'Synthetic explicit rate acceptance',
+                        }),
+                ).toHaveCount(1);
                 await page
                     .getByRole('button', { name: 'Cancel', exact: true })
                     .click();

@@ -9,10 +9,9 @@ use App\Support\AgentApi\Presenters\AgentTimeEntryPresenter;
  * One line of recent work.
  *
  * The description is nullable because the two adapters mean different things by
- * it: an operator reads the internal note, and a client reads only the
- * client-visible one - never a fallback to the internal text, which may say
- * anything. A row cleared for nobody arrives here with null rather than with
- * the operator's words.
+ * it: an operator reads the work description, and a client reads the effective
+ * client wording (override or inherited work description) for visible time.
+ * Private time arrives here with null.
  */
 final class TimeEntryRow
 {

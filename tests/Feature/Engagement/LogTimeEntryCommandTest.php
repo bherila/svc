@@ -63,6 +63,20 @@ final class LogTimeEntryCommandTest extends TestCase
         $this->assertSame('draft', $entry->status);
     }
 
+    public function test_explicit_client_visibility_can_inherit_without_a_second_description(): void
+    {
+        [$workspace, $project] = $this->fixture('manager');
+        $this->artisan('svc:engagement:log-time', [
+            '--apply' => true, 'workspace' => $workspace->public_id, 'project' => $project->public_id,
+            'minutes' => '30', 'description' => 'Synthetic inherited CLI work', '--user' => 'worker@example.test',
+            '--client-visible' => true,
+        ])->assertSuccessful();
+        $entry = ClientTimeEntry::query()->where('workspace_id', $workspace->id)->sole();
+        $this->assertTrue($entry->is_visible_to_client);
+        $this->assertNull($entry->client_visible_description);
+        $this->assertSame('Synthetic inherited CLI work', $entry->clientDescription());
+    }
+
     public function test_the_default_preview_runs_the_shared_rules_but_keeps_no_entry(): void
     {
         [$workspace, $project] = $this->fixture('manager');

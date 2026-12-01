@@ -33,8 +33,9 @@ workflow. It is intentionally provider-neutral and contains no production data.
 - workspace, client company, project, optional task, and worker user
 - `worked_on`, `minutes`, `description`
 - `is_billable`, `is_deferred`, optional `billing_rate_amount`, `currency`
-- client visibility requires an explicit client-facing description; internal
-  descriptions are never used as a client-facing fallback
+- visible entries use an optional client-facing override, inheriting the work
+  description when it is blank; private entries remain hidden. See
+  [time descriptions](time-descriptions.md).
 - status: `draft`, `approved`, or `invoiced`
 - lifecycle edges: `draft` → `approved`, `approved` → `draft`, `approved` →
   `invoiced` when its invoice is issued, and `invoiced` → `approved` when that

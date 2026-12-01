@@ -347,6 +347,41 @@ describe('My work', () => {
         ).toBeInTheDocument();
     });
 
+    it('keeps new time private until the author shares inherited wording', async () => {
+        const user = userEvent.setup();
+        api.apiRequest.mockResolvedValue({ ok: true, status: 201, data: {} });
+        render(<MyWork {...props()} />);
+
+        expect(
+            screen.getByRole('switch', { name: 'Visible to client' }),
+        ).not.toBeChecked();
+        await user.type(
+            screen.getByLabelText('What did you do?'),
+            'Synthetic shared work',
+        );
+        expect(screen.queryByText('Client preview')).not.toBeInTheDocument();
+        await user.click(
+            screen.getByRole('switch', { name: 'Visible to client' }),
+        );
+        expect(
+            screen.getByText('Synthetic shared work', { selector: 'p' }),
+        ).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: /Save hours/ }));
+
+        await waitFor(() => expect(api.apiRequest).toHaveBeenCalledTimes(1));
+        expect(api.apiRequest.mock.calls[0][2].entries[0]).toMatchObject({
+            description: 'Synthetic shared work',
+            is_visible_to_client: true,
+            client_visible_description: null,
+        });
+        await waitFor(() =>
+            expect(
+                screen.getByRole('switch', { name: 'Visible to client' }),
+            ).not.toBeChecked(),
+        );
+        expect(screen.queryByText('Client preview')).not.toBeInTheDocument();
+    });
+
     it('sends what the client reads so the hours can be submitted', async () => {
         const user = userEvent.setup();
         api.apiRequest.mockResolvedValue({ ok: true, status: 201, data: {} });
@@ -354,8 +389,11 @@ describe('My work', () => {
 
         await user.type(screen.getByLabelText('What did you do?'), 'Internal');
         await user.type(
-            screen.getByLabelText(/What the client reads/),
+            screen.getByLabelText(/Client-facing description/),
             'Fixed the synthetic thing',
+        );
+        await user.click(
+            screen.getByRole('switch', { name: 'Visible to client' }),
         );
         await user.click(screen.getByRole('button', { name: /Save hours/ }));
 

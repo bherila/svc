@@ -259,7 +259,7 @@ final class SubmissionTest extends TestCase
 
     public function test_only_eligible_rows_are_submitted_in_a_month_and_a_named_one_that_is_not_refuses_everything(): void
     {
-        $good = $this->draft($this->otherOwner, '2026-10-14');
+        $good = $this->draft($this->otherOwner, '2026-10-14', 60, ['client_visible_description' => null]);
         $unbilled = $this->draft($this->otherOwner, '2026-10-15', 30, ['is_billable' => false]);
         $private = $this->draft($this->otherOwner, '2026-10-16', 30, ['client_visible_description' => null, 'is_visible_to_client' => false]);
         $november = $this->draft($this->otherOwner, '2026-11-02');
@@ -274,7 +274,7 @@ final class SubmissionTest extends TestCase
         $this->assertNull($colleagues->fresh()->submitted_at, "Someone else's hours are never mine to submit.");
 
         $this->submit($this->otherOwner, ['time_entry_ids' => [$november->public_id, $private->public_id]])->assertStatus(409)
-            ->assertJsonPath('message', 'Add the client-facing description and show it to the client before submitting: a reviewer reads only that.');
+            ->assertJsonPath('message', 'Show this time to the client before submitting. Add a work description or a client-facing override for the reviewer to read.');
         $this->assertNull($november->fresh()->submitted_at, 'Nothing is half submitted.');
         $this->submit($this->otherOwner, ['time_entry_ids' => [$good->public_id]])->assertStatus(409)
             ->assertJsonPath('message', 'This is already submitted. Withdraw it first to change it.');

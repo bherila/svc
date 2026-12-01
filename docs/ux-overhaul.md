@@ -1683,7 +1683,8 @@ Answers the owner gave in an interview on 2026-11-06.
   - **Approved timesheet:** hours with a person's approval in force (a reviewer's, or
     the client's contact's in the portal) for a calendar month, never one implied by
     payment, pending, disputed or draft. Hours only; expenses are not on it. It
-    prints the client-facing line, never a rate or an internal note. An owner or admin
+    prints effective client wording (override or inherited work description for
+    visible time), never a rate or private description. An owner or admin
     reads the workspace's, a member their own. CSV (formula-safe) and PDF.
   - **Light workspace:** `workspaces.edition` is `full` or `light`. A light workspace
     hides Dashboard, Invoices, Time, Finance and a client's Agreements and Invoices

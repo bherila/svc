@@ -13,6 +13,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { useDurationStyle } from '@/hooks/use-duration-style';
 import WorkspaceShell from '@/layouts/workspace-shell';
@@ -202,6 +203,7 @@ function QuickLog({
     const [minutes, setMinutes] = useState(60);
     const [description, setDescription] = useState('');
     const [clientText, setClientText] = useState('');
+    const [visibleToClient, setVisibleToClient] = useState(false);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [saved, setSaved] = useState(false);
@@ -228,9 +230,7 @@ function QuickLog({
                     description,
                     is_billable: true,
                     is_deferred: false,
-                    // What the client reads is what a reviewer reads, so it is
-                    // what lets the hours be submitted for review.
-                    is_visible_to_client: clientText.trim() !== '',
+                    is_visible_to_client: visibleToClient,
                     client_visible_description:
                         clientText.trim() === '' ? null : clientText.trim(),
                 },
@@ -258,6 +258,7 @@ function QuickLog({
 
         setDescription('');
         setClientText('');
+        setVisibleToClient(false);
         setSaved(true);
         attempt.current = null;
         void refreshPageProps({ onFinish: () => setSaving(false) });
@@ -343,7 +344,7 @@ function QuickLog({
                         </div>
                         <div className="grid grid-cols-1 gap-1.5">
                             <Label htmlFor="quick-log-client-text">
-                                What the client reads (optional)
+                                Client-facing description (optional)
                             </Label>
                             <Input
                                 id="quick-log-client-text"
@@ -353,10 +354,29 @@ function QuickLog({
                                 }
                             />
                             <p className="text-xs text-muted-foreground">
-                                Hours need this before they can be submitted for
-                                review.
+                                Leave blank to use the work description. An
+                                override replaces it for the client.
                             </p>
                         </div>
+                        <Label className="flex items-center gap-2 font-normal">
+                            <Switch
+                                checked={visibleToClient}
+                                onCheckedChange={setVisibleToClient}
+                            />
+                            Visible to client
+                        </Label>
+                        {visibleToClient && (
+                            <blockquote className="border-l-2 pl-3 text-sm">
+                                <p className="mb-1 font-medium">
+                                    Client preview
+                                </p>
+                                <p className="wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+                                    {clientText.trim() ||
+                                        description.trim() ||
+                                        'Add a work description to preview it here.'}
+                                </p>
+                            </blockquote>
+                        )}
                         {error !== null && (
                             <p
                                 className="text-sm text-destructive"

@@ -3352,7 +3352,7 @@ export interface paths {
         };
         get: operations['time_entries.list'];
         put?: never;
-        /** @description Atomically log up to 20 completed time entries on projects the caller may log time on. client_visible_description without is_visible_to_client makes the entry client-visible; send false to stage the client text privately. A billing rate requires time:approve and the approver role. approve: true is deprecated and does nothing, because nobody approves their own time: the entries stay unapproved and meta.approval says so. It still requires time:approve, the approver role on every project and AGENT_API_WRITES_ENABLED. Requires AGENT_API_TIME_ENTRY_WRITES_ENABLED. */
+        /** @description Atomically log up to 20 completed time entries on projects the caller may log time on. client_visible_description without is_visible_to_client makes the entry client-visible; send false to stage the client text privately. A client-visible entry inherits its work description when the client-facing override is omitted or blank. A billing rate requires time:approve and the approver role. approve: true is deprecated and does nothing, because nobody approves their own time: the entries stay unapproved and meta.approval says so. It still requires time:approve, the approver role on every project and AGENT_API_WRITES_ENABLED. Requires AGENT_API_TIME_ENTRY_WRITES_ENABLED. */
         post: operations['time_entries.log'];
         delete?: never;
         options?: never;
@@ -8701,7 +8701,7 @@ export interface components {
             is_billable: boolean;
             is_deferred: boolean;
             is_visible_to_client: boolean;
-            /** @description The text a client reads on the invoice. `description` stays the internal note for anyone on the worker's side of the entry; a portal client receives this text there too and never the internal note. */
+            /** @description Stored client-facing override; null or blank inherits the work description for client-visible entries. Staff description remains the work note; portal descriptions use the effective client-facing wording. */
             client_visible_description: string | null;
             status: components['schemas']['TimeStatus'];
             version: components['schemas']['Version'];
@@ -8749,12 +8749,12 @@ export interface components {
             is_deferred?: boolean;
             /** @description When omitted, defaults to true if client_visible_description contains text. Send false to keep the entry hidden while staging client text. */
             is_visible_to_client?: boolean;
-            /** @description Client-facing text. When supplied without is_visible_to_client, the entry defaults to client-visible. */
+            /** @description Optional client-facing override. Null or blank inherits the work description when the entry is visible to the client. An explicit override replaces it. */
             client_visible_description?: string | null;
             /** @description Explicit rate in minor units; requires the time:approve OAuth scope and a user who can approve project time. */
             billing_rate_amount?: number | null;
             currency?: string | null;
-        } & unknown;
+        };
         /** @description Log entries within the workspace calendar time sheet window: the current month and the preceding eleven months. */
         TimeLogRequest: {
             entries: components['schemas']['TimeLogItem'][];
@@ -8775,13 +8775,14 @@ export interface components {
             is_billable?: boolean;
             is_deferred?: boolean;
             is_visible_to_client?: boolean;
+            /** @description Optional client-facing override. Null or blank inherits the work description when the entry is visible to the client. An explicit override replaces it. */
             client_visible_description?: string | null;
             /**
              * Format: uuid
              * @description Omit to preserve the task; null clears it. A task must belong to this entry’s project.
              */
             task_id?: string | null;
-        } & unknown;
+        };
         UndatedCollectibleInvoiceAudit: {
             invoices: number;
             collectible: number;

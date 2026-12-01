@@ -175,9 +175,11 @@ transactions: it supports workspace-counter and client/period numbering, and
 manual drafts may supply a workspace-unique number. Manual-line projects must belong to both the invoice
 workspace and client company.
 
-Client-visible time requires a non-empty, explicitly authored client-facing
-description. Client reads never fall back to an internal time description, including
-for legacy records that predate this invariant.
+Client-visible time uses the optional client-facing override, inheriting the work
+description when the override is omitted or blank. Visibility remains a separate
+publication decision; private entries expose neither field. This rule also applies
+to existing visible entries. See [time descriptions](time-descriptions.md) for the
+rendering surfaces and stored invoice behavior.
 
 ## Authorization
 

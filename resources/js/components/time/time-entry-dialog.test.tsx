@@ -170,6 +170,86 @@ describe('time entry dialog', () => {
         inertia.reload.mock.calls[0][0].onFinish();
         expect(onOpenChange).toHaveBeenCalledWith(false);
     });
+    it('previews inherited text and saves without a separate client-facing override', async () => {
+        vi.mocked(apiRequest).mockResolvedValueOnce({
+            ok: true,
+            status: 201,
+            data: [],
+        });
+        render(
+            <TimeEntryDialog
+                timezone="UTC"
+                company={company}
+                entry={null}
+                open
+                onOpenChange={vi.fn()}
+            />,
+        );
+        const user = userEvent.setup();
+        await user.type(
+            screen.getByLabelText('Work performed'),
+            'Synthetic inherited work',
+        );
+        await user.click(
+            screen.getByRole('switch', { name: 'Visible to client' }),
+        );
+        expect(screen.getByText('Client preview')).toBeInTheDocument();
+        expect(
+            screen.getByText('Synthetic inherited work', { selector: 'p' }),
+        ).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Log time' }));
+        expect(apiRequest).toHaveBeenCalledWith(
+            'POST',
+            '/synthetic/log-time',
+            {
+                entries: [
+                    expect.objectContaining({
+                        description: 'Synthetic inherited work',
+                        is_visible_to_client: true,
+                        client_visible_description: null,
+                    }),
+                ],
+            },
+            expect.any(String),
+        );
+    });
+
+    it('preserves an explicit override when an entry is made private', async () => {
+        vi.mocked(apiRequest).mockResolvedValueOnce({
+            ok: true,
+            status: 200,
+            data: [],
+        });
+        render(
+            <TimeEntryDialog
+                timezone="UTC"
+                company={company}
+                entry={{
+                    ...timeEntry,
+                    is_visible_to_client: true,
+                    client_visible_description: 'Keep this override',
+                }}
+                open
+                onOpenChange={vi.fn()}
+            />,
+        );
+        await userEvent.click(
+            screen.getByRole('switch', { name: 'Visible to client' }),
+        );
+        await userEvent.click(
+            screen.getByRole('button', { name: 'Save changes' }),
+        );
+        expect(apiRequest).toHaveBeenCalledWith(
+            'PATCH',
+            timeEntry.update_url,
+            expect.objectContaining({
+                is_visible_to_client: false,
+                client_visible_description: 'Keep this override',
+            }),
+            expect.any(String),
+        );
+    });
+
     it('lets an approver supply an explicit hourly rate for ad-hoc time', async () => {
         const ratedCompany = {
             ...company,

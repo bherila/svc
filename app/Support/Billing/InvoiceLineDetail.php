@@ -19,13 +19,11 @@ use App\Models\ClientTimeEntry;
  * ## Two audiences, and the difference is not cosmetic
  *
  * An operator sees every attached entry and its internal description. A client
- * never sees an internal description: an entry that is visible to the client
- * and carries a `client_visible_description` prints that text, and every other
- * entry prints {@see self::CLIENT_GENERIC_LABEL}. This is the wording rule the
- * portal's time sheet and client home already follow, and it has to hold here
- * too: the invoice PDF is served to portal users, so an appendix built for an
- * operator and handed to a client would publish every internal note behind a
- * bill.
+ * sees the effective client wording for visible entries: an explicit override,
+ * or the work description when the override is blank. Private entries print
+ * {@see self::CLIENT_GENERIC_LABEL}. Portal views use the same resolver, so
+ * hiding an entry or supplying an override also protects its work description
+ * in the client invoice.
  *
  * Labelled rather than withheld. An earlier version left such entries out of
  * the client's appendix entirely, on the view that a row saying work happened
@@ -135,18 +133,13 @@ final class InvoiceLineDetail
     }
 
     /**
-     * What a client reads for one time entry: its `client_visible_description`
-     * when it is visible to them and has one, and the neutral label otherwise;
-     * never the internal description. The appendix and every invoice line built from a single entry
+     * Effective client wording, or a neutral label for private/empty entries.
+     * The appendix and every invoice line built from a single entry
      * (`InvoiceFromTimeService`) use this one rule.
      */
     public static function clientWording(ClientTimeEntry $entry): string
     {
-        $written = $entry->client_visible_description;
-
-        return $entry->is_visible_to_client === true && is_string($written) && trim($written) !== ''
-            ? trim($written)
-            : self::CLIENT_GENERIC_LABEL;
+        return $entry->clientDescription() ?? self::CLIENT_GENERIC_LABEL;
     }
 
     /**

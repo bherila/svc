@@ -115,7 +115,7 @@ export type PortalApprovalHour = {
     id: string;
     worked_on: string;
     minutes: number;
-    /** The client-facing description; the internal note never reaches this page. */
+    /** Effective client wording, resolved on the server for visible time. */
     description: string | null;
     project: string | null;
     state: PortalApprovalState;

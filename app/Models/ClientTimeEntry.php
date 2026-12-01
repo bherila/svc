@@ -14,6 +14,7 @@ use App\Support\Billing\DeferredWorkDisposition;
 use App\Support\Billing\InvoiceLineType;
 use App\Support\Billing\InvoiceStatus;
 use App\Support\Billing\SubcontractorBillingMode;
+use App\Support\Engagement\TimeEntryDescription;
 use App\Support\Submission\SubmissionRules;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -75,6 +76,14 @@ use LogicException;
 class ClientTimeEntry extends Model implements WorkspaceOwned
 {
     use BelongsToWorkspace, HasPublicId, IncrementsAgentRevision, SoftDeletes;
+
+    /** Client-visible time inherits its work description until an override is supplied. */
+    public function clientDescription(): ?string
+    {
+        return TimeEntryDescription::forClient(
+            (string) $this->description, $this->client_visible_description, $this->is_visible_to_client === true,
+        );
+    }
 
     protected function casts(): array
     {
