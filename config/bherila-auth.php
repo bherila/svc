@@ -17,6 +17,8 @@ return [
     // Provider sign-in keeps its accounts through SVC's lock-ordering helper.
     'oauth_login' => [
         'accounts' => OAuthAccounts::class,
+        'reuse_existing_session' => true,
+        'redirect_denied_to_provider' => true,
     ],
 
     // Per-client limits key on Request::ip(). Behind a CDN that is only the
