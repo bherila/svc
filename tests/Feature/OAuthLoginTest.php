@@ -4,9 +4,13 @@ namespace Tests\Feature;
 
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Models\User;
+use BWH\Auth\Contracts\AuthUserPolicy;
+use BWH\Auth\OAuth\AuthenticationRequirement;
 use BWH\Auth\OAuth\ProviderApplications;
+use BWH\Auth\OAuth\Session\AuthenticationContext;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
@@ -224,6 +228,114 @@ class OAuthLoginTest extends TestCase
     public function test_protected_pages_redirect_guests_to_oauth_login(): void
     {
         $this->get('/app')->assertRedirect('/login');
+    }
+
+    public function test_an_app_launch_completes_the_flow_it_started_and_opens_its_intended_home(): void
+    {
+        $this->get('/oauth/redirect?redirect=/app')->assertRedirect();
+        $state = session('oauth.login.state');
+        $verifier = session('oauth.login.code_verifier');
+        $this->assertIsString($state);
+        $this->assertNotSame('', $state);
+        $this->assertIsString($verifier);
+        Http::fake(function (ClientRequest $request) use ($verifier) {
+            if ($request->url() === 'https://identity.example.test/oauth/token') {
+                $this->assertSame($verifier, $request['code_verifier']);
+
+                return Http::response(['access_token' => 'synthetic-access-token']);
+            }
+
+            return Http::response(['sub' => 'synthetic-launch', 'name' => 'Synthetic User', 'email' => 'synthetic-launch@example.test']);
+        });
+
+        $this->get('/oauth/callback?'.http_build_query(['state' => $state, 'code' => 'synthetic-code']))
+            ->assertRedirect('/app');
+
+        $this->assertAuthenticated();
+        $this->assertNull(session('oauth.login.state'));
+        Http::assertSentCount(2);
+    }
+
+    public function test_an_already_signed_in_launch_opens_home_without_another_provider_flow(): void
+    {
+        Http::fake();
+
+        $this->actingAs(User::factory()->create())->get('/oauth/redirect')
+            ->assertRedirect(route('workspaces.index'));
+
+        $this->assertNull(session('oauth.login.state'));
+        $this->assertNull(session('oauth.login.code_verifier'));
+        Http::assertNothingSent();
+    }
+
+    public function test_an_explicit_reauthentication_still_starts_a_provider_flow(): void
+    {
+        $requirement = new AuthenticationRequirement(forceLogin: true, maxAge: 0);
+        $response = $this->actingAs(User::factory()->create())
+            ->withSession([AuthenticationContext::PENDING_KEY => $requirement->toArray()])
+            ->get('/oauth/redirect')->assertRedirect();
+        parse_str((string) parse_url((string) $response->headers->get('Location'), PHP_URL_QUERY), $query);
+
+        $this->assertSame('login', $query['prompt'] ?? null);
+        $this->assertSame('0', $query['max_age'] ?? null);
+        $this->assertSame('S256', $query['code_challenge_method'] ?? null);
+        $this->assertNotSame('', session('oauth.login.state'));
+        $this->assertNull(session(AuthenticationContext::PENDING_KEY));
+    }
+
+    public function test_a_login_policy_refusal_is_not_skipped_by_an_existing_session(): void
+    {
+        $this->mock(AuthUserPolicy::class)->shouldReceive('canLogin')->andReturnFalse();
+
+        $this->actingAs(User::factory()->create())->get('/oauth/redirect')
+            ->assertRedirectContains('https://identity.example.test/oauth/authorize?');
+
+        $this->assertNotSame('', session('oauth.login.state'));
+    }
+
+    public function test_a_signed_in_launch_keeps_only_a_same_site_intended_page(): void
+    {
+        $this->actingAs(User::factory()->create())->get('/oauth/redirect?redirect=/app?from=launcher')
+            ->assertRedirect('/app?from=launcher');
+
+        $this->get('/oauth/redirect?redirect=https://untrusted.example.test/')
+            ->assertRedirect(route('workspaces.index'));
+        $this->assertNull(session('oauth.login.state'));
+    }
+
+    public function test_a_callback_missing_state_is_rejected_before_contacting_the_provider(): void
+    {
+        Http::fake();
+
+        $this->withSession(['oauth.login.state' => 'synthetic-state', 'oauth.login.code_verifier' => str_repeat('v', 64)])
+            ->get('/oauth/callback?code=synthetic-code')->assertForbidden();
+
+        $this->assertGuest();
+        Http::assertNothingSent();
+    }
+
+    public function test_an_unsolicited_callback_is_rejected_before_contacting_the_provider(): void
+    {
+        Http::fake();
+
+        $this->get('/oauth/callback?state=unsolicited&code=synthetic-code')->assertForbidden();
+
+        $this->assertGuest();
+        Http::assertNothingSent();
+    }
+
+    public function test_sign_out_then_launch_starts_a_new_flow_without_a_local_identity(): void
+    {
+        $this->actingAs(User::factory()->create())
+            ->withSession(['oauth.login.state' => 'old-state', 'oauth.login.code_verifier' => 'old-verifier'])
+            ->post('/logout')->assertRedirectContains('https://identity.example.test/oauth/end-session?');
+        $this->assertGuest();
+
+        $this->get('/oauth/redirect')->assertRedirectContains('https://identity.example.test/oauth/authorize?');
+
+        $this->assertGuest();
+        $this->assertNotSame('old-state', session('oauth.login.state'));
+        $this->assertNotSame('old-verifier', session('oauth.login.code_verifier'));
     }
 
     public function test_callback_provisions_subject_bound_user(): void
