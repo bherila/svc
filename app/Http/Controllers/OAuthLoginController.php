@@ -5,12 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use App\Services\Access\PortalInvitations;
 use App\Services\Navigation\WorkspaceReturnPoint;
-use BWH\Auth\Contracts\AuthUserPolicy;
 use BWH\Auth\Http\Controllers\RelyingPartyLoginController;
-use BWH\Auth\OAuth\OAuthClient;
 use BWH\Auth\OAuth\OAuthIdentity;
-use BWH\Auth\OAuth\Session\AuthenticationContext;
-use BWH\Auth\Support\IntendedUrl;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -26,21 +22,6 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class OAuthLoginController extends RelyingPartyLoginController
 {
-    public function redirect(Request $request, OAuthClient $oauth): Response
-    {
-        $account = $this->sessionGuard()->user();
-        if ($account !== null && app(AuthUserPolicy::class)->canLogin($account, $request)
-            && ! $request->session()->has(AuthenticationContext::PENDING_KEY)) {
-            if ($this->returnParameter !== null) {
-                IntendedUrl::remember($request, $this->returnParameter);
-            }
-
-            return redirect()->intended($this->landingUrl($request, $account));
-        }
-
-        return parent::redirect($request, $oauth);
-    }
-
     /** Keep the application log while the package audits and refuses the identity. */
     protected function unverifiedEmailResponse(Request $request, OAuthIdentity $identity): Response
     {

@@ -4,21 +4,15 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "362532811ab6b281238cbcbfdc23681a",
+    "content-hash": "ec119b73084a9b2e6b1b08157ee98bd6",
     "packages": [
         {
             "name": "bherila/auth-laravel",
-            "version": "v0.32.2",
+            "version": "dev-fix/provider-access-denials",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/auth-laravel.git",
-                "reference": "6fb840ec10c35cc646d1fc89ba92ba604f536372"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/bherila/auth-laravel/zipball/6fb840ec10c35cc646d1fc89ba92ba604f536372",
-                "reference": "6fb840ec10c35cc646d1fc89ba92ba604f536372",
-                "shasum": ""
+                "reference": "59cc724e3d8aab9e1d8e69b812ccb11cdd5485cd"
             },
             "require": {
                 "illuminate/auth": "^13.0",
@@ -31,14 +25,14 @@
                 "illuminate/routing": "^13.0",
                 "illuminate/support": "^13.0",
                 "illuminate/validation": "^13.0",
-                "lcobucci/jwt": "^5.6",
+                "lcobucci/jwt": "^5.6.2",
                 "php": "^8.5",
                 "symfony/uid": "^7.4 || ^8.0",
-                "web-auth/webauthn-lib": "^5.3.5"
+                "web-auth/webauthn-lib": "^5.3.17"
             },
             "require-dev": {
                 "laravel/passport": "^13.0",
-                "laravel/pint": "^1.29.3",
+                "laravel/pint": "^1.32.3",
                 "orchestra/testbench": "^11.0"
             },
             "suggest": {
@@ -57,7 +51,19 @@
                     "BWH\\Auth\\": "src/"
                 }
             },
-            "notification-url": "https://packagist.org/downloads/",
+            "autoload-dev": {
+                "psr-4": {
+                    "BWH\\Auth\\Tests\\": "tests/"
+                }
+            },
+            "scripts": {
+                "test": [
+                    "phpunit"
+                ],
+                "lint:migrations": [
+                    "pint --test --preset=laravel database"
+                ]
+            },
             "license": [
                 "MIT"
             ],
@@ -67,7 +73,7 @@
                 "issues": "https://github.com/bherila/auth-laravel/issues",
                 "source": "https://github.com/bherila/auth-laravel"
             },
-            "time": "2026-11-27T18:57:53+00:00"
+            "time": "2026-12-01T06:32:30+00:00"
         },
         {
             "name": "bherila/mcp-laravel-bridge",
@@ -13974,9 +13980,18 @@
             "time": "2026-11-26T14:19:01+00:00"
         }
     ],
-    "aliases": [],
+    "aliases": [
+        {
+            "package": "bherila/auth-laravel",
+            "version": "dev-fix/provider-access-denials",
+            "alias": "0.32.4",
+            "alias_normalized": "0.32.4.0"
+        }
+    ],
     "minimum-stability": "stable",
-    "stability-flags": {},
+    "stability-flags": {
+        "bherila/auth-laravel": 20
+    },
     "prefer-stable": false,
     "prefer-lowest": false,
     "platform": {

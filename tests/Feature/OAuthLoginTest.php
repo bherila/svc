@@ -40,6 +40,7 @@ class OAuthLoginTest extends TestCase
             // shallow merge, so an omitted key here would be blank rather than inherited and
             // `endSessionUrl()` would abort 503.
             'end_session_path' => '/oauth/end-session',
+            'application_launcher_path' => '/applications',
         ]]);
     }
 
@@ -444,7 +445,7 @@ class OAuthLoginTest extends TestCase
     #[DataProvider('unverifiedClaims')]
     public function test_callback_does_not_provision_an_account_from_an_unverified_address(mixed $claim): void
     {
-        $this->signInWithEmailVerified('person-unverified', 'unverified@example.test', $claim, present: true)
+        $this->signInWithEmailVerified('person-unverified', 'unverified@example.test', $claim, present: true, json: true)
             ->assertForbidden()
             ->assertSee('has not verified the email address');
 
@@ -460,7 +461,7 @@ class OAuthLoginTest extends TestCase
 
         // An address changed at the provider without proof of the mailbox must not reach the
         // account, where it would claim every grant bound to that address.
-        $this->signInWithEmailVerified('person-changed', 'claimed@example.test', false)
+        $this->signInWithEmailVerified('person-changed', 'claimed@example.test', false, json: true)
             ->assertForbidden();
 
         $this->assertGuest();
@@ -474,6 +475,20 @@ class OAuthLoginTest extends TestCase
         $this->signInWithEmailVerified('person-json', 'json@example.test', 'false', json: true)
             ->assertForbidden()
             ->assertJsonPath('message', 'Your identity provider has not verified the email address on your account. Verify it with the provider, then sign in again.');
+    }
+
+    public function test_a_browser_admission_denial_returns_to_the_provider_and_clears_cached_applications(): void
+    {
+        $this->withSession([ProviderApplications::SESSION_KEY => [
+            ['key' => 'synthetic-app', 'name' => 'Synthetic Application', 'url' => 'https://app.example.test/oauth/redirect'],
+        ]]);
+
+        $this->signInWithEmailVerified('synthetic-browser-denied', 'synthetic-browser-denied@example.test', false)
+            ->assertRedirect('https://identity.example.test/applications?access_denied=1')
+            ->assertSessionMissing(ProviderApplications::SESSION_KEY);
+
+        $this->assertGuest();
+        $this->assertDatabaseMissing('users', ['oauth_subject' => 'synthetic-browser-denied']);
     }
 
     /**

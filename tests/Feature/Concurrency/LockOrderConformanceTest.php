@@ -531,25 +531,32 @@ final class LockOrderConformanceTest extends TestCase
      */
     private function driveTheAutomaticPackageInvoices(User $contact): void
     {
-        [$company] = $this->secondaryCompany('auto-invoice');
-        ClientCompanyMembership::query()->create(['client_company_id' => $company->id, 'user_id' => $contact->id, 'role' => 'member', 'access_scope' => 'company']);
-        $packages = app(ServicePackageWorkflow::class);
-        $enrollments = app(PackageEnrollmentWorkflow::class);
-        $terms = [
-            'name' => 'Locks automatic invoices', 'currency' => 'USD', 'billing_cadence' => 'monthly', 'activation_mode' => 'automatic', 'invoice_issuing' => 'automatic',
-            'components' => [['kind' => 'recurring', 'description' => 'Synthetic hosting', 'cadence' => 'monthly', 'amount' => 4500]],
-        ];
-        $issued = $enrollments->accept($contact, $company, $offer = $enrollments->addFromPortal($contact, $company, $packages->publish($this->user, $this->workspace, $packages->create($this->user, $this->workspace, ['link_name' => 'locks-auto-issued', ...$terms]))), $this->signatureFor($offer, 'Synthetic Signer'));
-        $square = $enrollments->accept($contact, $company, $offer = $enrollments->addFromPortal($contact, $company, $packages->publish($this->user, $this->workspace, $packages->create($this->user, $this->workspace, ['link_name' => 'locks-auto-square', ...$terms]))), $this->signatureFor($offer, 'Synthetic Signer'));
-        ClientAgreement::query()->whereKey($square->client_agreement_id)->update(['square_series_key' => '000902']);
+        // Exercise the late-issued invoice writer even when CI runs on a month's first day.
+        $clock = Carbon::getTestNow();
+        Carbon::setTestNow('2026-11-15 12:00:00');
+        try {
+            [$company] = $this->secondaryCompany('auto-invoice');
+            ClientCompanyMembership::query()->create(['client_company_id' => $company->id, 'user_id' => $contact->id, 'role' => 'member', 'access_scope' => 'company']);
+            $packages = app(ServicePackageWorkflow::class);
+            $enrollments = app(PackageEnrollmentWorkflow::class);
+            $terms = [
+                'name' => 'Locks automatic invoices', 'currency' => 'USD', 'billing_cadence' => 'monthly', 'activation_mode' => 'automatic', 'invoice_issuing' => 'automatic',
+                'components' => [['kind' => 'recurring', 'description' => 'Synthetic hosting', 'cadence' => 'monthly', 'amount' => 4500]],
+            ];
+            $issued = $enrollments->accept($contact, $company, $offer = $enrollments->addFromPortal($contact, $company, $packages->publish($this->user, $this->workspace, $packages->create($this->user, $this->workspace, ['link_name' => 'locks-auto-issued', ...$terms]))), $this->signatureFor($offer, 'Synthetic Signer'));
+            $square = $enrollments->accept($contact, $company, $offer = $enrollments->addFromPortal($contact, $company, $packages->publish($this->user, $this->workspace, $packages->create($this->user, $this->workspace, ['link_name' => 'locks-auto-square', ...$terms]))), $this->signatureFor($offer, 'Synthetic Signer'));
+            ClientAgreement::query()->whereKey($square->client_agreement_id)->update(['square_series_key' => '000902']);
 
-        $recurring = app(PackageRecurringInvoices::class);
-        $outcomes = [];
-        foreach ($recurring->due($this->workspace, $recurring->automaticEnrollments($this->workspace)) as [$enrollment, $agreement, $cycle]) {
-            $outcomes[$enrollment->id] = $recurring->invoice($this->workspace, $enrollment, $agreement, $cycle)->label();
+            $recurring = app(PackageRecurringInvoices::class);
+            $outcomes = [];
+            foreach ($recurring->due($this->workspace, $recurring->automaticEnrollments($this->workspace)) as [$enrollment, $agreement, $cycle]) {
+                $outcomes[$enrollment->id] = $recurring->invoice($this->workspace, $enrollment, $agreement, $cycle)->label();
+            }
+            $this->assertSame('issued', $outcomes[$issued->id] ?? null, 'The automatic period must be issued to be measured.');
+            $this->assertSame('refused', $outcomes[$square->id] ?? null, 'The refusal must be recorded to be measured.');
+        } finally {
+            Carbon::setTestNow($clock);
         }
-        $this->assertSame('issued', $outcomes[$issued->id] ?? null, 'The automatic period must be issued to be measured.');
-        $this->assertSame('refused', $outcomes[$square->id] ?? null, 'The refusal must be recorded to be measured.');
     }
 
     /**

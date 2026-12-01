@@ -10,7 +10,7 @@
     "license": "MIT",
     "require": {
         "php": "^8.5",
-        "bherila/auth-laravel": "^0.32.2",
+        "bherila/auth-laravel": "dev-fix/provider-access-denials#59cc724e3d8aab9e1d8e69b812ccb11cdd5485cd as 0.32.4",
         "bherila/mcp-laravel-bridge": "^0.7.0",
         "dompdf/dompdf": "^3.1",
         "inertiajs/inertia-laravel": "^3.0",
@@ -160,5 +160,11 @@
             "php-http/discovery": true
         }
     },
-    "minimum-stability": "stable"
+    "minimum-stability": "stable",
+    "repositories": [
+        {
+            "type": "git",
+            "url": "https://github.com/bherila/auth-laravel.git"
+        }
+    ]
 }
