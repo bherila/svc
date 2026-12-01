@@ -16,6 +16,7 @@ use DomainException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -134,8 +135,9 @@ final class TimeDescriptionBackfillTest extends TestCase
         $first = $this->entry();
         $this->entry();
         $plan = $this->runRepair();
-        DB::connection()->beforeExecuting(function (string $query): void {
-            if (str_starts_with($query, 'insert') && str_contains($query, 'client_company_activity')) {
+        $audits = 0;
+        DB::connection()->beforeExecuting(function (string $query) use (&$audits): void {
+            if (str_starts_with($query, 'insert') && str_contains($query, 'client_company_activity') && ++$audits === 2) {
                 throw new DomainException('Synthetic audit failure');
             }
         });
@@ -146,6 +148,7 @@ final class TimeDescriptionBackfillTest extends TestCase
             $this->assertSame('Synthetic audit failure', $exception->getMessage());
         }
         $this->assertFalse($first->fresh()->is_visible_to_client);
+        $this->assertDatabaseCount('client_company_activity', 0);
     }
 
     public function test_command_previews_applies_and_refuses_foreign_actors_or_projects(): void
@@ -203,6 +206,28 @@ final class TimeDescriptionBackfillTest extends TestCase
             $this->assertStringContainsString('Project and company', $exception->getMessage());
         }
         $this->assertDatabaseCount('client_company_activity', 0);
+    }
+
+    public function test_the_project_limit_refuses_instead_of_silently_repairing_a_partial_selection(): void
+    {
+        $entry = $this->entry();
+        $rows = [];
+        for ($index = 1; $index < 2000; $index++) {
+            $rows[] = array_replace(Arr::except($entry->getAttributes(), ['id']), ['public_id' => (string) Str::uuid()]);
+        }
+        foreach (array_chunk($rows, 100) as $chunk) {
+            DB::table('client_time_entries')->insert($chunk);
+        }
+        $this->assertSame(2000, $this->runRepair()['changed']);
+        $this->entry();
+        try {
+            $this->runRepair(true, 'a stale plan must not permit a truncated repair');
+            $this->fail('Expected project limit refusal.');
+        } catch (DomainException $exception) {
+            $this->assertStringContainsString('2000-entry repair limit', $exception->getMessage());
+        }
+        $this->assertDatabaseCount('client_company_activity', 0);
+        $this->assertSame(0, ClientTimeEntry::query()->where('is_visible_to_client', true)->count());
     }
 
     /** @param array<string, mixed> $overrides */
