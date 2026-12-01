@@ -374,6 +374,12 @@ describe('My work', () => {
             is_visible_to_client: true,
             client_visible_description: null,
         });
+        await waitFor(() =>
+            expect(
+                screen.getByRole('switch', { name: 'Visible to client' }),
+            ).not.toBeChecked(),
+        );
+        expect(screen.queryByText('Client preview')).not.toBeInTheDocument();
     });
 
     it('sends what the client reads so the hours can be submitted', async () => {

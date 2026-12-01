@@ -258,6 +258,7 @@ function QuickLog({
 
         setDescription('');
         setClientText('');
+        setVisibleToClient(false);
         setSaved(true);
         attempt.current = null;
         void refreshPageProps({ onFinish: () => setSaving(false) });

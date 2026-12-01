@@ -99,12 +99,14 @@ Mark the prose column, and only it:
 its content; `min-w-64` on the header keeps the column from collapsing to a
 word per line.
 
-## Never truncate what a reader came to read
+## Time descriptions show what the client reads
 
 Time description editors show a client preview, and staff time lists distinguish
 inherited wording from an explicit override. Keep the separate visibility control
 visible and label optional client text as an override. See [time descriptions](time-descriptions.md)
 for the rendering audit and publication rules.
+
+## Never truncate what a reader came to read
 
 `truncate` is for an identity string in fixed chrome — the client's name in the
 switcher, where the full value is one click away and a tooltip carries it.
