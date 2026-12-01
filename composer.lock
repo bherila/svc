@@ -4,15 +4,21 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "bd2c0340988b995d36c3ca5e126f5a8b",
+    "content-hash": "81e9a886d2c1b04bd1d5814bd02542ac",
     "packages": [
         {
             "name": "bherila/auth-laravel",
-            "version": "dev-fix/provider-access-denials",
+            "version": "v0.32.4",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bherila/auth-laravel.git",
-                "reference": "ffc6f1a07f9a2f335683b9763b0e6fc90ebb78f5"
+                "reference": "b3a2c51fb0e66fcc2b50d29b6abc5eb4ed2f2436"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/bherila/auth-laravel/zipball/b3a2c51fb0e66fcc2b50d29b6abc5eb4ed2f2436",
+                "reference": "b3a2c51fb0e66fcc2b50d29b6abc5eb4ed2f2436",
+                "shasum": ""
             },
             "require": {
                 "illuminate/auth": "^13.0",
@@ -51,19 +57,7 @@
                     "BWH\\Auth\\": "src/"
                 }
             },
-            "autoload-dev": {
-                "psr-4": {
-                    "BWH\\Auth\\Tests\\": "tests/"
-                }
-            },
-            "scripts": {
-                "test": [
-                    "phpunit"
-                ],
-                "lint:migrations": [
-                    "pint --test --preset=laravel database"
-                ]
-            },
+            "notification-url": "https://packagist.org/downloads/",
             "license": [
                 "MIT"
             ],
@@ -73,7 +67,7 @@
                 "issues": "https://github.com/bherila/auth-laravel/issues",
                 "source": "https://github.com/bherila/auth-laravel"
             },
-            "time": "2026-12-01T06:54:50+00:00"
+            "time": "2026-12-01T07:29:39+00:00"
         },
         {
             "name": "bherila/mcp-laravel-bridge",
@@ -13980,18 +13974,9 @@
             "time": "2026-11-26T14:19:01+00:00"
         }
     ],
-    "aliases": [
-        {
-            "package": "bherila/auth-laravel",
-            "version": "dev-fix/provider-access-denials",
-            "alias": "0.32.4",
-            "alias_normalized": "0.32.4.0"
-        }
-    ],
+    "aliases": [],
     "minimum-stability": "stable",
-    "stability-flags": {
-        "bherila/auth-laravel": 20
-    },
+    "stability-flags": {},
     "prefer-stable": false,
     "prefer-lowest": false,
     "platform": {
