@@ -40,6 +40,7 @@ use App\Services\Billing\TimeEntrySplitter;
 use App\Services\Engagement\AgreementCancellations;
 use App\Services\Engagement\AgreementWorkflow;
 use App\Services\Engagement\ProposalWorkflow;
+use App\Services\Engagement\TimeDescriptionBackfill;
 use App\Services\Files\AttachmentAction;
 use App\Services\Finance\PaymentReconciliationService;
 use App\Services\Packages\PackageEnrollmentWorkflow;
@@ -152,6 +153,7 @@ final class LockOrderConformanceTest extends TestCase
         'App\\Services\\Billing\\InvoiceLineComposer::pricedEntry',
         'App\\Services\\Billing\\PricingBasisRecorder::time',
         'App\\Services\\Billing\\TimeEntrySplitter::assertCurrent',
+        'App\\Services\\Engagement\\TimeDescriptionBackfill::run',
         'App\\Services\\Files\\AttachmentAction::lockedRecord',
         'App\\Services\\Packages\\PackageRecurringInvoices::attempt',
         'App\\Services\\Tasks\\WorkspaceTaskRepository::find',
@@ -201,6 +203,8 @@ final class LockOrderConformanceTest extends TestCase
 
         $this->driveTheConcurrentWriters();
         $this->driveDeferredBuyDown();
+        $this->approvedEntry('2026-10-01', 30);
+        app(TimeDescriptionBackfill::class)->run($this->workspace, $this->project, $this->user, 'Synthetic disclosure', false, null);
         $this->stopRecordingSnapshotReads();
         $this->assertSnapshotReadsArePinned();
 

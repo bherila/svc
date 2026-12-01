@@ -751,9 +751,16 @@ if (getenv('SVC_LAYOUT_INVOICE_DOCUMENT') === '1') {
         'billing_cadence' => 'monthly', 'retainer_minutes' => 600, 'retainer_amount' => 100000, 'hourly_rate_amount' => 10000,
         'show_deferred_backlog_to_client' => true, 'is_visible_to_client' => true,
     ]);
-    // The agreement the proforma previews: active, with nothing billed under it yet.
+    // Keep the preview separate from the expense fixture's invoice dated
+    // yesterday: on the first of a month that overlaps this preview's work period.
+    $proformaCompany = ClientCompany::query()->create([
+        'workspace_id' => $workspace->id, 'name' => $company->name, 'slug' => 'synthetic-proforma-client',
+        'billing_address' => $company->billing_address, 'billing_email' => $company->billing_email,
+        'tax_id' => $company->tax_id, 'currency' => 'USD',
+    ]);
+    // The agreement the proforma previews: active, with nothing billed for this client.
     $proformaAgreement = ClientAgreement::query()->create([
-        'workspace_id' => $workspace->id, 'client_company_id' => $company->id, 'title' => str_repeat('SyntheticProformaRetainer', 5),
+        'workspace_id' => $workspace->id, 'client_company_id' => $proformaCompany->id, 'title' => str_repeat('SyntheticProformaRetainer', 5),
         'status' => 'active', 'currency' => 'USD', 'starts_on' => $documentToday->subMonths(1)->startOfMonth()->toDateString(),
         'billing_cadence' => 'monthly', 'retainer_minutes' => 600, 'retainer_amount' => 100000, 'hourly_rate_amount' => 10000,
     ]);
@@ -851,7 +858,7 @@ if (getenv('SVC_LAYOUT_INVOICE_DOCUMENT') === '1') {
     $documentPages = [
         'document_invoice' => route('clients.invoice', [$workspace, $company, $documentInvoice], absolute: false),
         'document_portal' => route('portal.invoice', [$company, $documentInvoice], absolute: false),
-        'document_proforma' => route('clients.proforma', [$workspace, $company, $proformaAgreement], absolute: false),
+        'document_proforma' => route('clients.proforma', [$workspace, $proformaCompany, $proformaAgreement], absolute: false),
     ];
 }
 
