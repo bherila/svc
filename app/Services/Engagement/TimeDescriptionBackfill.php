@@ -77,7 +77,7 @@ final class TimeDescriptionBackfill
                 }
             }
 
-            return ['plan' => $plan, 'entries' => $entries->pluck('public_id')->values()->all(), 'changed' => $entries->count(), 'dry_run' => ! $apply];
+            return ['plan' => $plan, 'entries' => array_values($entries->map(fn (ClientTimeEntry $entry): string => $entry->public_id)->all()), 'changed' => $entries->count(), 'dry_run' => ! $apply];
         });
     }
 }
