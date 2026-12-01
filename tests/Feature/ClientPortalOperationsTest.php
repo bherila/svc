@@ -281,9 +281,36 @@ class ClientPortalOperationsTest extends TestCase
             'worked_on' => '2026-08-21',
             'minutes' => 60,
             'description' => 'Hidden Time Description',
+            'client_visible_description' => 'Hidden Private Override',
             'is_visible_to_client' => false,
             'status' => 'approved',
         ]);
+
+        $inherited = [
+            'workspace_id' => $workspace->id,
+            'client_company_id' => $company->id,
+            'client_project_id' => $visibleProject->id,
+            'user_id' => $worker->id,
+            'worked_on' => '2026-08-22',
+            'minutes' => 30,
+            'description' => 'Inherited synthetic client wording',
+            'client_visible_description' => " \t\n ",
+            'is_visible_to_client' => true,
+            'status' => 'approved',
+        ];
+        ClientTimeEntry::query()->create($inherited);
+        ClientTimeEntry::query()->create(array_replace($inherited, [
+            'client_company_id' => $otherCompany->id,
+            'description' => 'Other Company Inherited Time',
+        ]));
+        ClientTimeEntry::query()->create(array_replace($inherited, [
+            'client_project_id' => $internalProject->id,
+            'description' => 'Hidden Project Inherited Time',
+        ]));
+        ClientTimeEntry::query()->create(array_replace($inherited, [
+            'status' => 'draft',
+            'description' => 'Draft Inherited Time',
+        ]));
 
         // Every client-reachable screen, not just the first one. Each is its
         // own query, and a condition remembered on one and forgotten on another
@@ -315,8 +342,18 @@ class ClientPortalOperationsTest extends TestCase
                 'INV-OTHER-1',
                 'Internal Note Never Shown',
                 'Hidden Time Description',
+                'Hidden Private Override',
+                'Other Company Inherited Time',
+                'Hidden Project Inherited Time',
+                'Draft Inherited Time',
                 'billing_rate_amount',
             ], $control);
+            if ($suffix === '' || $suffix === '/time') {
+                $response->assertInertia(function (Assert $page): void {
+                    $payload = json_encode($page->toArray()['props'], JSON_THROW_ON_ERROR);
+                    $this->assertStringContainsString('Inherited synthetic client wording', $payload);
+                });
+            }
         }
     }
 

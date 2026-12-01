@@ -300,6 +300,20 @@ final class PaletteKindsTest extends TestCase
         $this->assertSame(['zeppelin-foreign.pdf'], $found['file']);
     }
 
+    public function test_inherited_search_still_enforces_visibility_project_and_company_scope(): void
+    {
+        $this->time($this->workspace, $this->acme, $this->mine, $this->manager, 'Inheritedword visible work', 'approved', null, true);
+        $this->time($this->workspace, $this->acme, $this->mine, $this->manager, 'Inheritedword private work', 'approved', null, false);
+        $this->time($this->workspace, $this->acme, $this->notMine, $this->manager, 'Inheritedword other project', 'approved', null, true);
+        $this->time($this->workspace, $this->globex, $this->globexProject, $this->manager, 'Inheritedword other company', 'approved', null, true);
+        $this->time($this->workspace, $this->acme, $this->mine, $this->manager, 'Inheritedword draft work', 'draft', null, true);
+        $this->time($this->workspace, $this->acme, $this->mine, $this->manager, 'Inheritedword hidden behind override', 'approved', 'Public override', true);
+
+        $rows = collect($this->actingAs($this->narrowClient)->getJson('/search?q=inheritedword')->assertOk()->json('results'));
+
+        $this->assertSame(['Inheritedword visible work'], $rows->where('kind', 'time')->pluck('title')->all());
+    }
+
     public function test_the_rows_link_to_the_pages_that_exist(): void
     {
         $rows = collect($this->actingAs($this->manager)->getJson('/search?q=zeppelin')->assertOk()->json('results'))->groupBy('kind');

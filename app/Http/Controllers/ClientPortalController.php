@@ -382,7 +382,6 @@ class ClientPortalController extends Controller
             ->where('client_company_id', $clientCompany->id)
             ->where('is_visible_to_client', true)
             ->approved()
-            ->whereNotNull('client_visible_description')
             ->whereIn('client_project_id', $projects->pluck('id')->all())
             ->orderByDesc('worked_on')
             ->orderByDesc('id')

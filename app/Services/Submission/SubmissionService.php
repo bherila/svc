@@ -62,7 +62,7 @@ final class SubmissionService
             $eligibleTime = $time->filter(function (ClientTimeEntry $row) use ($actor, $explicit): bool {
                 $refusal = SubmissionRules::timeRefusal(
                     $row->user_id, $actor->id, $row->status, $row->submitted_at !== null,
-                    $row->is_billable, $row->is_visible_to_client && trim((string) $row->client_visible_description) !== '', $row->subcontractor_billing_mode,
+                    $row->is_billable, $row->clientDescription() !== null, $row->subcontractor_billing_mode,
                 );
                 abort_if($explicit && $refusal !== null, 409, $refusal?->message());
 

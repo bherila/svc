@@ -101,6 +101,11 @@ word per line.
 
 ## Never truncate what a reader came to read
 
+Time description editors show a client preview, and staff time lists distinguish
+inherited wording from an explicit override. Keep the separate visibility control
+visible and label optional client text as an override. See [time descriptions](time-descriptions.md)
+for the rendering audit and publication rules.
+
 `truncate` is for an identity string in fixed chrome — the client's name in the
 switcher, where the full value is one click away and a tooltip carries it.
 Applying it to content throws away the half of the row worth reading: Client

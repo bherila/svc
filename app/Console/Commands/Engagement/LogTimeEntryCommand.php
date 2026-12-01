@@ -49,6 +49,7 @@ class LogTimeEntryCommand extends MutationCommand
         {--deferred : Mark this entry deferred}
         {--defer : Alias for --deferred}
         {--client-description= : Client-facing description; makes the entry client-visible unless --internal is given}
+        {--client-visible : Share the entry using the work description when no client-facing override is provided}
         {--internal : Keep the entry hidden from the client even with a client-facing description}
         {--rate= : Billing rate in integer currency minor units (only those who may approve the time: project owners and managers, workspace owners and admins)}
         {--currency= : ISO 4217 currency code (default: the workspace currency)}
@@ -64,6 +65,11 @@ class LogTimeEntryCommand extends MutationCommand
 
         if ($this->option('billable') && $this->option('no-billable')) {
             $this->error('Give --billable or --no-billable, not both.');
+
+            return self::INVALID;
+        }
+        if ($this->option('client-visible') && $this->option('internal')) {
+            $this->error('Give --client-visible or --internal, not both.');
 
             return self::INVALID;
         }
@@ -181,6 +187,8 @@ class LogTimeEntryCommand extends MutationCommand
         }
         if ($this->option('internal')) {
             $payload['is_visible_to_client'] = false;
+        } elseif ($this->option('client-visible')) {
+            $payload['is_visible_to_client'] = true;
         }
         // A console argument is always a string. A whole number is passed as
         // the integer the API would have received; anything else is passed

@@ -131,18 +131,11 @@ export function TimeEntryDialog({
         setDraft((current) => ({ ...current, [key]: value }));
     };
 
-    const clientDescriptionMissing =
-        draft.is_visible_to_client &&
-        draft.client_visible_description.trim() === '';
+    const clientDescription =
+        draft.client_visible_description.trim() || draft.description.trim();
 
     const submit = async () => {
         if (saving) {
-            return;
-        }
-
-        if (clientDescriptionMissing) {
-            setError('Client-visible time needs a client-facing description.');
-
             return;
         }
 
@@ -156,9 +149,8 @@ export function TimeEntryDialog({
             is_billable: draft.is_billable,
             is_deferred: draft.is_deferred,
             is_visible_to_client: draft.is_visible_to_client,
-            client_visible_description: draft.is_visible_to_client
-                ? draft.client_visible_description
-                : null,
+            client_visible_description:
+                draft.client_visible_description.trim() || null,
         };
 
         const taskId = draft.task_id === '' ? null : draft.task_id;
@@ -427,6 +419,11 @@ export function TimeEntryDialog({
                             }
                             placeholder="What was done"
                         />
+                        <p className="text-xs text-muted-foreground">
+                            Also used as the client-facing description unless
+                            you enter an override below. Visibility decides
+                            whether the client can read it.
+                        </p>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
@@ -462,7 +459,7 @@ export function TimeEntryDialog({
                     {draft.is_visible_to_client && (
                         <div className="grid grid-cols-1 gap-1.5">
                             <Label htmlFor="client_description">
-                                Client-facing description
+                                Client-facing description (optional)
                             </Label>
                             <Textarea
                                 id="client_description"
@@ -474,13 +471,22 @@ export function TimeEntryDialog({
                                         event.target.value,
                                     )
                                 }
-                                placeholder="What the client sees instead of the internal note"
+                                placeholder="Leave blank to use the work description"
                             />
                             <p className="text-xs text-muted-foreground">
-                                Required. Without it the internal note would be
-                                the only thing to show, and it is not written
-                                for a client.
+                                An override replaces the work description for
+                                the client. Clear it to inherit future work
+                                description edits too.
                             </p>
+                            <blockquote className="border-l-2 pl-3 text-sm">
+                                <p className="mb-1 font-medium">
+                                    Client preview
+                                </p>
+                                <p className="wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+                                    {clientDescription ||
+                                        'Add a work description to preview it here.'}
+                                </p>
+                            </blockquote>
                         </div>
                     )}
 

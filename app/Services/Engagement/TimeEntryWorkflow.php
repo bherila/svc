@@ -11,6 +11,7 @@ use App\Models\Workspace;
 use App\Services\Billing\BillingEligibilityOrder;
 use App\Services\Billing\BillingMaintenance;
 use App\Services\WorkspaceAuthorization;
+use App\Support\Engagement\TimeEntryDescription;
 use Illuminate\Support\Facades\DB;
 
 class TimeEntryWorkflow
@@ -42,15 +43,11 @@ class TimeEntryWorkflow
             throw new EngagementException('The worker is not a member of this workspace.');
         }
 
-        // A client-visible entry with no client-facing description would show
-        // the internal note, which is not written for a client to read. The
-        // agent API refuses the same shape; both doors have to agree or the
-        // operator screen becomes the way around the rule.
         $visibleToClient = (bool) ($attributes['is_visible_to_client'] ?? false);
-        $clientDescription = $attributes['client_visible_description'] ?? null;
+        $clientDescription = TimeEntryDescription::override($attributes['client_visible_description'] ?? null);
 
-        if ($visibleToClient && (! is_string($clientDescription) || trim($clientDescription) === '')) {
-            throw new EngagementException('Client-visible time requires an explicit client-facing description.');
+        if ($visibleToClient && TimeEntryDescription::forClient((string) $attributes['description'], $clientDescription, true) === null) {
+            throw new EngagementException('Client-visible time needs a work description or a client-facing description.');
         }
 
         return DB::transaction(function () use ($workspace, $project, $company, $task, $worker, $attributes, $clientDescription, $visibleToClient): ClientTimeEntry {

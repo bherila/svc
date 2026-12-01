@@ -102,7 +102,7 @@ final class SubmissionsOverview
         $state = SubmissionState::of($entry->status, $entry->submitted_at !== null, $this->queue->verdictOfTime($entry));
         $refusal = SubmissionRules::timeRefusal(
             $entry->user_id, $viewer->id, $entry->status, $entry->submitted_at !== null,
-            $entry->is_billable, $entry->is_visible_to_client && trim((string) $entry->client_visible_description) !== '', $entry->subcontractor_billing_mode,
+            $entry->is_billable, $entry->clientDescription() !== null, $entry->subcontractor_billing_mode,
         );
 
         return [
@@ -110,7 +110,7 @@ final class SubmissionsOverview
             'worked_on' => $entry->worked_on->toDateString(),
             'minutes' => $entry->minutes,
             'description' => $entry->description,
-            'client_description' => $entry->client_visible_description,
+            'client_description' => $entry->clientDescription(),
             'project' => $entry->project?->name,
             'state' => $state->value,
             'dispute_note' => $state === SubmissionState::Disputed ? $entry->client_dispute_note : null,

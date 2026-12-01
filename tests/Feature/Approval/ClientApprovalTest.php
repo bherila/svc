@@ -197,10 +197,18 @@ final class ClientApprovalTest extends TestCase
         $this->hours('2026-10-06', 6, ['subcontractor_billing_mode' => 'direct']);
         $this->hours('2026-10-07', 7, ['subcontractor_billing_mode' => 'flat_hourly', 'subcontractor_cost_amount' => 100, 'subcontractor_cost_currency' => 'USD']);
         $this->hours('2026-10-08', 8, ['status' => 'invoiced']);
+        $hiddenProject = ClientProject::query()->create([
+            'workspace_id' => $this->workspace->id, 'client_company_id' => $this->company->id,
+            'name' => 'Synthetic hidden project', 'is_visible_to_client' => false,
+        ]);
+        $this->hours('2026-10-09', 9, ['client_project_id' => $hiddenProject->id, 'client_visible_description' => null]);
+        $this->hours('2026-10-10', 10, ['client_project_id' => $hiddenProject->id]);
 
         $minutes = $this->queue($this->contact())['groups'][0]['hours']['entries'];
 
-        $this->assertEqualsCanonicalizing([1, 7, 8], array_column($minutes, 'minutes'));
+        $this->assertEqualsCanonicalizing([1, 5, 7, 8], array_column($minutes, 'minutes'));
+        $inherited = collect($minutes)->firstWhere('minutes', 5);
+        $this->assertSame('Synthetic INTERNAL note', $inherited['description']);
     }
 
     public function test_expenses_not_ready_to_bill_are_not_listed(): void

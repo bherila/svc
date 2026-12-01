@@ -10,6 +10,7 @@ import {
 import { useMemo, useState } from 'react';
 import { SettleDisputeDialog } from '@/components/disputes/settle-dispute-dialog';
 import { InvoiceSelectionDialog } from '@/components/time/invoice-selection-dialog';
+import { TimeEntryDescription } from '@/components/time/time-entry-description';
 import { TimeEntryDialog } from '@/components/time/time-entry-dialog';
 import {
     AlertDialog,
@@ -788,7 +789,7 @@ export default function TimeSheet({
                             setResponding(null);
                         }
                     }}
-                    subject={`${formatShortDay(responding.worked_on)} · ${formatHours(responding.minutes)} · ${responding.client_visible_description ?? responding.description}`}
+                    subject={`${formatShortDay(responding.worked_on)} · ${formatHours(responding.minutes)} · ${responding.client_visible_description?.trim() || responding.description}`}
                     note={responding.client_review.dispute_note}
                     version={responding.version}
                     settle={responding.settle_dispute}
@@ -1028,9 +1029,15 @@ function MonthCard({
                                          * the screen entirely.
                                          */}
                                         <TableCell className="max-w-0 wrap-anywhere whitespace-normal">
-                                            <p className="font-medium wrap-anywhere">
-                                                {entry.description}
-                                            </p>
+                                            <TimeEntryDescription
+                                                description={entry.description}
+                                                clientDescription={
+                                                    entry.client_visible_description
+                                                }
+                                                visible={
+                                                    entry.is_visible_to_client
+                                                }
+                                            />
                                             <p className="text-xs wrap-anywhere text-muted-foreground">
                                                 {entry.project.name}
                                                 {entry.task !== null &&

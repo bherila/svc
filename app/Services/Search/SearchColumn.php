@@ -53,7 +53,9 @@ enum SearchColumn
             self::Title => "title LIKE ? ESCAPE '!'",
             self::InvoiceNumber => "invoice_number LIKE ? ESCAPE '!'",
             self::Description => "description LIKE ? ESCAPE '!'",
-            self::ClientVisibleDescription => "client_visible_description LIKE ? ESCAPE '!'",
+            // Normalize blank legacy overrides as the PHP wording resolver does.
+            // CHAR/REPLACE work on SQLite and MariaDB without driver-specific TRIM syntax.
+            self::ClientVisibleDescription => "CASE WHEN TRIM(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(client_visible_description, ''), CHAR(9), ' '), CHAR(10), ' '), CHAR(13), ' '), CHAR(11), ' '), CHAR(0), ' ')) = '' THEN description ELSE client_visible_description END LIKE ? ESCAPE '!'",
             self::FirstName => "first_name LIKE ? ESCAPE '!'",
             self::LastName => "last_name LIKE ? ESCAPE '!'",
             self::Email => "email LIKE ? ESCAPE '!'",

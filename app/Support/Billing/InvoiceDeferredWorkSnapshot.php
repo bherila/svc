@@ -7,8 +7,9 @@ use App\Models\ClientTimeEntry;
 /**
  * The deferred entries still waiting after a cadence invoice was composed.
  *
- * Client-facing wording is snapshotted only when it is explicitly visible;
- * internal descriptions are never stored in this document snapshot.
+ * Effective client wording is snapshotted only for visible entries, including
+ * inherited work descriptions. Private entries store no description. Reading
+ * an existing snapshot never resolves its wording again from today's entries.
  *
  * Version 2 also freezes each entry's project at capture (#610), so the
  * invoice's portal grant decision can include the projects whose work the
@@ -54,17 +55,11 @@ final readonly class InvoiceDeferredWorkSnapshot
     /** @return array{id: int, workedOn: string, minutes: int, description: string|null, projectId: int|null, lineageKnown: bool, disputed: bool} */
     private static function row(ClientTimeEntry $entry, bool $disputed): array
     {
-        $description = $entry->client_visible_description;
-
         return [
             'id' => $entry->id,
             'workedOn' => $entry->worked_on->toDateString(),
             'minutes' => $entry->minutes,
-            'description' => $entry->is_visible_to_client === true
-                && is_string($description)
-                && trim($description) !== ''
-                ? trim($description)
-                : null,
+            'description' => $entry->clientDescription(),
             'projectId' => $entry->client_project_id,
             'lineageKnown' => true,
             'disputed' => $disputed,

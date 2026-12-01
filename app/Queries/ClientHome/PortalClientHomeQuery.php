@@ -71,7 +71,7 @@ final class PortalClientHomeQuery
             companyId: $identity['id'],
             companyName: $identity['name'],
             latestInvoice: $this->latestInvoice($company, $viewer),
-            recentTime: $this->recentTime($company, $visibleProjectIds, $projectNames),
+            recentTime: $this->recentTime($company, $projectNames),
             openTasks: $this->openTasks($company, $projectIds, $projectNames),
             engagement: $this->engagement($company, $visibleProjectIds),
             links: [
@@ -100,11 +100,10 @@ final class PortalClientHomeQuery
     }
 
     /**
-     * @param  list<int>|null  $visibleProjectIds
      * @param  array<int, string>  $projectNames
      * @return list<TimeEntryRow>
      */
-    private function recentTime(ClientCompany $company, ?array $visibleProjectIds, array $projectNames): array
+    private function recentTime(ClientCompany $company, array $projectNames): array
     {
         return array_values(ClientTimeEntry::query()
             ->where('workspace_id', $company->workspace_id)
@@ -114,14 +113,11 @@ final class PortalClientHomeQuery
             // is created as a draft, so filtering on visibility alone showed
             // clients work nobody had approved - and work later rejected.
             ->approved()
-            // A row with no client-safe description has not been cleared for
-            // the client at all, whatever the visibility flag says. Excluded
-            // rather than shown blank, because a blank row still discloses that
-            // work happened on a day, and the internal note is never the
-            // fallback.
-            ->whereNotNull('client_visible_description')
-            ->when($visibleProjectIds !== null, fn (Builder $query): Builder => $query
-                ->whereIn('client_project_id', $visibleProjectIds ?? []))
+            // The visibility decision is explicit; a missing wording override
+            // inherits the work description on every client-facing surface.
+            // These projects already enforce visibility and membership, even
+            // for company-wide contacts whose access scope itself is null.
+            ->whereIn('client_project_id', array_keys($projectNames))
             ->orderByDesc('worked_on')
             ->orderByDesc('id')
             ->limit(ClientHomeViewModel::RECENT_TIME)

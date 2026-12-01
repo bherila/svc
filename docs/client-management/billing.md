@@ -441,9 +441,11 @@ The appendix lists every time entry on each line, with a per-line total, so it
 adds up to the hours the lines and the statement report.
 [InvoiceLineDetail](../../app/Support/Billing/InvoiceLineDetail.php) decides the
 wording per audience. The administrator copy prints the internal description,
-as it always has. The client copy never does: an entry visible to the client
-with a `client_visible_description` prints that text, and every other entry
-prints the neutral label `Professional services` (`InvoiceLineDetail::CLIENT_GENERIC_LABEL`).
+as it always has. The client copy uses the [effective client wording](../time-descriptions.md):
+a visible entry prints its nonblank `client_visible_description` override, or
+inherits its work description when the override is blank. Private entries and
+entries with no meaningful wording print the neutral label `Professional services`
+(`InvoiceLineDetail::CLIENT_GENERIC_LABEL`).
 Such entries used to be left out of the client's appendix entirely; they are
 billed work, and an appendix that silently dropped them totalled fewer hours
 than the line above it.
@@ -452,9 +454,8 @@ Line descriptions are stored on the invoice line and printed as they are. A
 line the ad-hoc path builds from one time entry (`InvoiceFromTimeService`,
 when it is created and whenever the draft is rebuilt) takes its description
 from the same client wording rule, `InvoiceLineDetail::clientWording()`: the
-entry's `client_visible_description` when it is visible to the client and has
-one, and `Professional services` otherwise - never the internal description,
-which a document sent to the client must not carry. The wording belongs to the
+entry's override or inherited work description when it is visible to the client,
+and `Professional services` otherwise. The wording belongs to the
 entry: time-linked lines are derived and every rebuild writes them again, so
 different wording is written as the entry's client description. The operator's
 screens keep the internal notes in the line's appendix. A draft built before

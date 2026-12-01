@@ -20,7 +20,7 @@ final class AgentTimeEntryPresenter
     public static function summary(ClientTimeEntry $entry, bool $useClientDescription = false, bool $compact = false): array
     {
         return ['id' => $entry->public_id, 'worked_on' => $entry->worked_on->toDateString(),
-            'minutes' => $entry->minutes, 'description' => $compact ? null : ($useClientDescription ? $entry->client_visible_description : $entry->description),
+            'minutes' => $entry->minutes, 'description' => $compact ? null : ($useClientDescription ? $entry->clientDescription() : $entry->description),
             'status' => $entry->status, 'is_billable' => $entry->is_billable, 'is_deferred' => $entry->is_deferred];
     }
 

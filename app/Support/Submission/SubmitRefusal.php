@@ -30,7 +30,7 @@ enum SubmitRefusal: string
             self::AlreadySubmitted => 'This is already submitted. Withdraw it first to change it.',
             self::NotDraft => 'This is already marked ready to bill or has been billed, so it is not waiting on a submission.',
             self::NotBillable => 'Only billable time is submitted for review.',
-            self::NotShownToClient => 'Add the client-facing description and show it to the client before submitting: a reviewer reads only that.',
+            self::NotShownToClient => 'Show this time to the client before submitting. Add a work description or a client-facing override for the reviewer to read.',
             self::DirectTime => 'Direct subcontractor time is not billed to this client, so there is nothing to submit.',
         };
     }

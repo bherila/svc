@@ -133,7 +133,7 @@ final class PaletteRecordSearch
                     SearchResultKind::Proposal => $row instanceof ClientProposal ? $make($kind, $row->public_id, (string) $row->title, $company->name,
                         $isPortal ? route('portal.proposal', [$company, $row], absolute: false) : route('clients.proposal', [$workspace, $company, $row], absolute: false)) : null,
                     SearchResultKind::Time => $row instanceof ClientTimeEntry ? $make($kind, $row->public_id,
-                        Str::limit((string) ($isPortal ? $row->client_visible_description : $row->description), 120),
+                        Str::limit((string) ($isPortal ? $row->clientDescription() : $row->description), 120),
                         $row->worked_on->toDateString().' - '.($row->project instanceof ClientProject ? $row->project->name.' - ' : '').$company->name,
                         $isPortal ? route('portal.time', $company, absolute: false) : route('clients.time', [$workspace, $company], absolute: false)) : null,
                     SearchResultKind::Contact => $row instanceof ClientContact ? $make($kind, $row->public_id, trim($row->first_name.' '.$row->last_name),
@@ -229,11 +229,10 @@ final class PaletteRecordSearch
     private function timeEntries(User $user, Workspace $workspace, SearchLookup $lookup, Builder $companies, bool $isPortal, ?array $viewable): Collection
     {
         if ($isPortal) {
-            // The portal time page's three conditions: approved, cleared for the
-            // client, and a client-safe description. The internal note is never
-            // matched, so a search cannot confirm text the client may not read.
+            // Search the same effective wording the client can read. An
+            // explicit override still excludes the internal note from matches.
             $query = ClientTimeEntry::query()->where('workspace_id', $workspace->id)->whereIn('client_company_id', $companies)
-                ->where('is_visible_to_client', true)->approved()->whereNotNull('client_visible_description')
+                ->where('is_visible_to_client', true)->approved()
                 ->whereIn('client_project_id', ClientProject::query()
                     ->whereColumn('client_projects.client_company_id', 'client_time_entries.client_company_id')
                     ->whereIn('client_projects.id', $viewable ?? [])->select('client_projects.id'));

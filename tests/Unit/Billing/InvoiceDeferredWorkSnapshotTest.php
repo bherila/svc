@@ -11,7 +11,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(InvoiceDeferredWorkSnapshot::class)]
 final class InvoiceDeferredWorkSnapshotTest extends TestCase
 {
-    public function test_entries_sort_by_date_then_identity_and_only_explicit_client_text_is_kept(): void
+    public function test_entries_sort_by_date_then_identity_and_visible_wording_inherits_without_an_override(): void
     {
         $entries = [
             $this->entry(3, '2026-05-02', 4, true, '  Visible synthetic work  ', project: 7),
@@ -23,7 +23,7 @@ final class InvoiceDeferredWorkSnapshotTest extends TestCase
         self::assertSame([
             'version' => 2,
             'entries' => [
-                ['id' => 1, 'workedOn' => '2026-05-01', 'minutes' => 1, 'description' => null, 'projectId' => 7],
+                ['id' => 1, 'workedOn' => '2026-05-01', 'minutes' => 1, 'description' => 'Internal synthetic work', 'projectId' => 7],
                 ['id' => 2, 'workedOn' => '2026-05-01', 'minutes' => 3, 'description' => null, 'projectId' => 9],
                 ['id' => 3, 'workedOn' => '2026-05-02', 'minutes' => 4, 'description' => 'Visible synthetic work', 'projectId' => 7],
             ],
@@ -34,7 +34,7 @@ final class InvoiceDeferredWorkSnapshotTest extends TestCase
         self::assertSame([
             'entry_count' => 3, 'total_hours' => 0.1333, 'oldest_worked_on' => '2026-05-01',
             'entries' => [
-                ['worked_on' => '2026-05-01', 'hours' => 0.0167, 'description' => null, 'disputed' => false],
+                ['worked_on' => '2026-05-01', 'hours' => 0.0167, 'description' => 'Internal synthetic work', 'disputed' => false],
                 ['worked_on' => '2026-05-01', 'hours' => 0.05, 'description' => null, 'disputed' => false],
                 ['worked_on' => '2026-05-02', 'hours' => 0.0667, 'description' => 'Visible synthetic work', 'disputed' => false],
             ],

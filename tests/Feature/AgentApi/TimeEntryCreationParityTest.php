@@ -142,15 +142,19 @@ final class TimeEntryCreationParityTest extends TestCase
         $this->assertDatabaseCount('client_time_entries', 0);
     }
 
-    public function test_visible_time_requires_a_client_description_on_every_transport(): void
+    public function test_visible_time_inherits_the_work_description_on_every_transport(): void
     {
         [$user, $workspace, $project, $task] = $this->fixture('manager');
         foreach (['web', 'rest', 'mcp'] as $transport) {
             $this->submit($transport, $user, $workspace, $project, $this->payload($project, $task) + [
                 'is_visible_to_client' => true, 'client_visible_description' => ' ',
-            ], 422, 'domain');
+            ]);
+            $entry = ClientTimeEntry::query()->where('workspace_id', $workspace->id)->latest('id')->firstOrFail();
+            $this->assertNull($entry->client_visible_description);
+            $this->assertSame($entry->description, $entry->clientDescription());
+            $this->assertTrue($entry->is_visible_to_client);
         }
-        $this->assertDatabaseCount('client_time_entries', 0);
+        $this->assertDatabaseCount('client_time_entries', 3);
     }
 
     public function test_foreign_projects_and_tasks_are_not_resolved_on_any_transport(): void

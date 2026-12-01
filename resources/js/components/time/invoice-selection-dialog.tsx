@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { TimeEntryDescription } from '@/components/time/time-entry-description';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -131,9 +132,13 @@ export function InvoiceSelectionDialog(props: {
                                 className="grid min-w-0 grid-cols-1 gap-1 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-3"
                             >
                                 <div className="min-w-0">
-                                    <p className="font-medium wrap-anywhere">
-                                        {entry.description}
-                                    </p>
+                                    <TimeEntryDescription
+                                        description={entry.description}
+                                        clientDescription={
+                                            entry.client_visible_description
+                                        }
+                                        visible={entry.is_visible_to_client}
+                                    />
                                     <p className="text-xs wrap-anywhere text-muted-foreground">
                                         {entry.project.name} ·{' '}
                                         {formatShortDay(entry.worked_on)} ·{' '}

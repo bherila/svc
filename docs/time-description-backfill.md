@@ -2,8 +2,9 @@
 
 `svc:engagement:backfill-time-descriptions` is an operator-only, explicit
 disclosure of internal time descriptions for one project. Review those notes
-before applying. Normal time logging still requires explicit client wording;
-internal descriptions never become a PDF fallback.
+before applying. This command publishes previously hidden entries. Normal time
+logging leaves new entries private unless shared; [visible entries inherit their
+work description](time-descriptions.md) when no client override is supplied.
 
 Preview with workspace and project public UUIDs, `--actor` naming a workspace
 owner/admin public UUID, and a required `--reason`. Add `--format=json` for the

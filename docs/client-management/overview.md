@@ -337,8 +337,9 @@ There is no `due_date`, `assignee_user_id`, `is_high_priority`, or
   from, never an intermediate fragment
 - `worked_on` (date), `minutes` (unsigned integer)
 - `description`, `client_visible_description` (nullable),
-  `is_visible_to_client` — client visibility requires an explicit client-facing
-  description; the internal one is never used as a fallback
+  `is_visible_to_client` — visible entries use the optional client-facing override,
+  falling back to the work description when it is blank. Private entries remain
+  private regardless of either field. See [time descriptions](../time-descriptions.md).
 - `job_type` (nullable)
 - `is_billable` (default true), `is_deferred` (default false)
 - `billing_rate_amount` + `currency` — the immutable price snapshot;

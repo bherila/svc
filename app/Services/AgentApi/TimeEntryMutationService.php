@@ -24,6 +24,7 @@ use App\Support\Approval\DisputeSettlement;
 use App\Support\Approval\SelfApproval;
 use App\Support\Billing\SubcontractorBillingMode;
 use App\Support\Concurrency\Locks;
+use App\Support\Engagement\TimeEntryDescription;
 use App\Support\Submission\SubmissionRules;
 use App\Support\WorkspaceClock;
 use DomainException;
@@ -101,12 +102,15 @@ final class TimeEntryMutationService
             }
             $lineageRootId = $entry->split_from_time_entry_id ?? $entry->id;
             $visible = array_key_exists('is_visible_to_client', $data) ? (bool) $data['is_visible_to_client'] : $entry->is_visible_to_client;
-            $clientDescription = array_key_exists('client_visible_description', $data) ? $data['client_visible_description'] : $entry->client_visible_description;
-            $this->assertClientDescription($visible, $clientDescription);
+            $clientDescription = TimeEntryDescription::override(array_key_exists('client_visible_description', $data) ? $data['client_visible_description'] : $entry->client_visible_description);
+            $this->assertClientDescription($visible, (string) ($data['description'] ?? $entry->description), $clientDescription);
             $attributes = Arr::only($data, [
                 'worked_on', 'minutes', 'description', 'is_billable', 'is_deferred',
                 'is_visible_to_client', 'client_visible_description',
             ]);
+            if (array_key_exists('client_visible_description', $attributes)) {
+                $attributes['client_visible_description'] = $clientDescription;
+            }
 
             // Task attribution is optional, so an entry saved against the
             // wrong one has to be correctable while it is still a draft -
@@ -642,10 +646,10 @@ final class TimeEntryMutationService
         return $invoice;
     }
 
-    private function assertClientDescription(bool $visible, mixed $description): void
+    private function assertClientDescription(bool $visible, string $internal, ?string $override): void
     {
-        if ($visible && (! is_string($description) || trim($description) === '')) {
-            throw new DomainException('Client-visible time requires an explicit client-facing description.');
+        if ($visible && TimeEntryDescription::forClient($internal, $override, true) === null) {
+            throw new DomainException('Client-visible time needs a work description or a client-facing description.');
         }
     }
 }

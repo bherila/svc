@@ -35,8 +35,8 @@ use Illuminate\Support\Collection;
  *
  * - Anything the viewer's membership does not reach (the same project scope as
  *   the rest of the portal), anything not billable, and anything the client
- *   was never shown: an entry with no client-facing description is not
- *   disclosed, exactly as on the home's recent time.
+ *   was never shown: private entries are excluded. Visible entries use the
+ *   override or inherited work description, as on the home's recent time.
  * - Direct subcontractor time, which is not on this vendor's invoice.
  * - Hours with no rate and no amount: only minutes are sent. Expenses carry
  *   their amount because that is what the client is approving.
@@ -224,7 +224,10 @@ final class PortalApprovalQueue
                 ->orWhere('client_dispute_settlement', DisputeSettlement::WrittenOff->value))
             ->where(fn (Builder $settled) => $this->recentWriteOffsOnly($settled))
             ->where('is_visible_to_client', true)
-            ->whereNotNull('client_visible_description')
+            ->whereHas('project', fn (Builder $project) => $project
+                ->where('workspace_id', $company->workspace_id)
+                ->where('client_company_id', $company->id)
+                ->where('is_visible_to_client', true))
             // Every mode but direct, spelled as the pure rule decides it.
             ->where(fn (Builder $mode) => $mode->whereNull('subcontractor_billing_mode')
                 ->orWhereIn('subcontractor_billing_mode', array_values(array_map(
@@ -327,8 +330,7 @@ final class PortalApprovalQueue
             'id' => $entry->public_id,
             'worked_on' => $entry->worked_on->toDateString(),
             'minutes' => $entry->minutes,
-            // Never the internal note: the query already requires this one.
-            'description' => $entry->client_visible_description,
+            'description' => $entry->clientDescription(),
             'project' => $entry->project?->name,
             'state' => $verdict->value,
             'dispute_note' => $verdict === ClientApprovalVerdict::Disputed ? $entry->client_dispute_note : null,
