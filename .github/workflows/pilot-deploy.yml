@@ -74,7 +74,7 @@ jobs:
         run: |
           set -euo pipefail
           corepack enable
-          corepack prepare pnpm@12.11.2 --activate
+          corepack prepare pnpm@12.26.0 --activate
           composer install --no-dev --no-interaction --optimize-autoloader
           pnpm install --frozen-lockfile --prefer-offline
           pnpm run build
