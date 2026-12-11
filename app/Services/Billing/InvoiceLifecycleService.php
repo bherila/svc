@@ -1991,7 +1991,7 @@ final class InvoiceLifecycleService
                 throw new LogicException('The manual payment guard did not run.');
             }
             $entry = null;
-            if ($kind !== null && $entryId !== null && $decision !== null) {
+            if ($kind !== null && $decision !== null) {
                 $moved = match ($kind) {
                     PaymentRefundKind::Refund => $decision['refunded_amount'] - $observed['refunded_amount'],
                     PaymentRefundKind::Reversal => $observed['refunded_amount'] - $decision['refunded_amount'],

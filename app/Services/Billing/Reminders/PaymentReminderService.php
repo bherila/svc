@@ -308,7 +308,7 @@ final class PaymentReminderService
         } catch (Throwable $exception) {
             return $this->failed($workspace, $invoice, $reminder, $exception, 'Not sent: the reminder could not be checked before sending');
         }
-        if ($current === null || $decision === null || $decision->refusal !== null
+        if ($current === null || $decision->refusal !== null
             || $decision->payLink !== $reminder->pay_link || $decision->squareInvoiceNumber !== $reminder->square_invoice_number) {
             return $this->resolve($workspace, $invoice, $reminder, PaymentReminderStatus::Cancelled, [
                 'error_summary' => 'Not sent: '.($decision?->refusal?->message() ?? 'the invoice changed after the reminder was claimed.'),

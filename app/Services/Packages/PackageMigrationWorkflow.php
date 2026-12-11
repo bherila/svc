@@ -82,7 +82,7 @@ final class PackageMigrationWorkflow
             $fromTerms = PackageTerms::fromVersion($from);
             $toTerms = $to === null ? null : PackageTerms::fromVersion($to);
             $refusal = PackageMigrationPlanner::packageRefusal($locked, $from, $to, $fromTerms, $toTerms);
-            if ($refusal !== null || $to === null || $toTerms === null) {
+            if ($refusal !== null || $to === null) {
                 throw PackageMigrationRefused::because($refusal ?? MigrationRefusal::NotNewer);
             }
 
