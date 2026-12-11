@@ -92,3 +92,6 @@ Schedule::command('svc:square:prune-pending-settlements --apply')->daily()->with
 $processorMovementsScheduled = static fn (): bool => (bool) config('svc.processor_movements.scheduled_apply');
 Schedule::command('svc:finance:sync-processor-movements --provider=stripe --apply')->dailyAt('02:10')->when($processorMovementsScheduled)->withoutOverlapping(30);
 Schedule::command('svc:finance:sync-processor-movements --provider=square --apply')->dailyAt('02:25')->when($processorMovementsScheduled)->withoutOverlapping(30);
+
+// Keep refresh-token reuse evidence until every token in its family has expired.
+Schedule::command('bherila-auth:prune-refresh-token-families')->daily()->withoutOverlapping();

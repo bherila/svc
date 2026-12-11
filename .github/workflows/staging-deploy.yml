@@ -111,7 +111,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$STAGING_SHA"
           echo "Deploying $STAGING_SHA"
           corepack enable
-          corepack prepare pnpm@12.15.0 --activate
+          corepack prepare pnpm@12.29.0 --activate
           composer install --no-dev --no-interaction --optimize-autoloader
           pnpm install --frozen-lockfile --prefer-offline
           pnpm run build
