@@ -225,8 +225,8 @@ importers:
         specifier: ^1.9.0
         version: 1.9.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@fontsource/instrument-sans':
-        specifier: 5.3.0
-        version: 5.3.0
+        specifier: 5.3.1
+        version: 5.3.1
       '@inertiajs/react':
         specifier: ^3.11.0
         version: 3.11.0(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -371,8 +371,8 @@ importers:
         specifier: ^0.4.5
         version: 0.4.5(@types/react@19.3.3)
       '@rollup/rollup-linux-x64-gnu':
-        specifier: 4.70.0
-        version: 4.70.0
+        specifier: 4.70.2
+        version: 4.70.2
       '@tailwindcss/oxide-linux-x64-gnu':
         specifier: ^4.3.5
         version: 4.3.5
@@ -586,8 +586,8 @@ packages:
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
 
-  '@fontsource/instrument-sans@5.3.0':
-    resolution: {integrity: sha512-QwXc4hb/px3XvSPS2CPAOgey8nyrQFxgxrmXQQ+pN+P51hKdAcchxpg8rSbjANFfPu6VKXhDqkVDucXMZ9CM5g==}
+  '@fontsource/instrument-sans@5.3.1':
+    resolution: {integrity: sha512-7hsh0pFGn3jEAUkN5cxGUurdRQiUr/6RTdDbLMVpSk7Xj5gNnp2U81cwghtlzsb7cUJhZB5/ahVDzJhthaZcvg==}
 
   '@hono/node-server@2.1.11':
     resolution: {integrity: sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog==}
@@ -1143,8 +1143,8 @@ packages:
   '@rolldown/pluginutils@1.1.2':
     resolution: {integrity: sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA==}
 
-  '@rollup/rollup-linux-x64-gnu@4.70.0':
-    resolution: {integrity: sha512-HtW1O4zOk0cxfRk4U2WLz1D3K7xYkSFj5uNo3ggK1yCS8qt08q5lQxSwkJifS8QF1TmbkikaY3ScoMt4vITWeg==}
+  '@rollup/rollup-linux-x64-gnu@4.70.2':
+    resolution: {integrity: sha512-CSinGpzV571qR8QVGzfWCcI2HTuy6iIA/xyJslHbaG10Cv4nD7aGklxLwJNozEmE6kxe2zPsKp1MC2HTW73meA==}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
@@ -3790,7 +3790,7 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
-  '@fontsource/instrument-sans@5.3.0': {}
+  '@fontsource/instrument-sans@5.3.1': {}
 
   '@hono/node-server@2.1.11(hono@4.13.24)':
     dependencies:
@@ -4216,7 +4216,7 @@ snapshots:
 
   '@rolldown/pluginutils@1.1.2': {}
 
-  '@rollup/rollup-linux-x64-gnu@4.70.0':
+  '@rollup/rollup-linux-x64-gnu@4.70.2':
     optional: true
 
   '@rtsao/scc@1.1.0': {}
