@@ -10,7 +10,7 @@
     "license": "MIT",
     "require": {
         "php": "^8.5",
-        "bherila/auth-laravel": "^0.33.1",
+        "bherila/auth-laravel": "^0.33.2",
         "bherila/mcp-laravel-bridge": "^0.7.0",
         "dompdf/dompdf": "^3.1",
         "inertiajs/inertia-laravel": "^3.0",
