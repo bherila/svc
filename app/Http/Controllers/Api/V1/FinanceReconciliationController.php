@@ -22,6 +22,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Laravel\Passport\AccessToken;
+use Laravel\Sanctum\Contracts\HasAbilities;
 
 /**
  * The finance reconciliation routes (#457): a thin REST door over
@@ -108,8 +109,10 @@ final class FinanceReconciliationController extends Controller
 
             return FinanceCaller::oauth(User::query()->findOrFail($user->id), $clientId);
         }
+        // Sanctum's generic PHPDoc omits the uninitialized token of a browser-only user.
+        /** @var HasAbilities|null $token */
         $token = $user instanceof User ? $user->currentAccessToken() : null;
-        abort_unless($user instanceof User && $token !== null, 401);
+        abort_unless($user instanceof User && $token instanceof HasAbilities, 401);
 
         return FinanceCaller::financeToken($user, $token);
     }
