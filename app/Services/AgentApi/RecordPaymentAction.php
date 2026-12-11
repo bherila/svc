@@ -130,8 +130,11 @@ final class RecordPaymentAction
                 $payment = ClientInvoicePayment::query()->where('workspace_id', $workspace->id)
                     ->where('public_id', $ids[0] ?? '')->first(['id']);
                 abort_unless($payment !== null && count($ids) === ($reconciling ? 2 : 1), 404);
-                abort_unless(! $reconciling || PaymentReconciliation::query()->where('workspace_id', $workspace->id)
-                    ->where('client_invoice_payment_id', $payment->id)->where('public_id', $ids[1])->exists(), 404);
+                if ($reconciling) {
+                    $reconciliationId = $ids[1] ?? null;
+                    abort_unless($reconciliationId !== null && PaymentReconciliation::query()->where('workspace_id', $workspace->id)
+                        ->where('client_invoice_payment_id', $payment->id)->where('public_id', $reconciliationId)->exists(), 404);
+                }
             },
             $reconciling ? FinanceReconciliationOperations::UPSERT : null,
             auditIds: static fn (string $operation, array $ids): array => $operation === FinanceReconciliationOperations::UPSERT

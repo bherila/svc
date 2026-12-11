@@ -88,7 +88,6 @@ final class WorkspaceNavigationFactory
         }
 
         $currentIsOperated = $currentIsAnOption
-            && $current instanceof ClientCompany
             && ($operatorIds === null || in_array((int) $current->id, $operatorIds, true));
 
         return new WorkspaceNavigation(

@@ -58,8 +58,41 @@ final class PassportConnectionIsolationTest extends TestCase
 
         foreach ($files as $file) {
             $migration = require $file;
+            if (basename($file) === '2026_12_05_000000_add_bherila_auth_columns_on_passport_connection.php') {
+                // This repair explicitly addresses both connections. The behavior
+                // test below keeps remembered-login writes on the application DB.
+                $this->assertNull($migration->getConnection());
+
+                continue;
+            }
             $this->assertSame('passport_test', $migration->getConnection(), basename($file));
         }
+    }
+
+    public function test_package_repair_keeps_passport_columns_and_remembered_logins_on_their_own_connections(): void
+    {
+        $this->configurePassportConnection();
+        $this->createConnectionTables();
+        $passport = Schema::connection('passport_test');
+        $passport->create('provider_remembered_logins', static function (Blueprint $table): void {
+            $table->id();
+        });
+        Schema::table('provider_remembered_logins', static function (Blueprint $table): void {
+            $table->dropColumn('epoch');
+        });
+        $before = Schema::getColumnListing('oauth_clients');
+
+        $migration = require database_path('migrations/2026_12_05_000000_add_bherila_auth_columns_on_passport_connection.php');
+        $migration->up();
+
+        $this->assertTrue($passport->hasColumns('oauth_clients', ['dynamically_registered_at', 'last_used_at', 'scopes']));
+        foreach (['oauth_access_tokens', 'oauth_refresh_tokens'] as $table) {
+            $this->assertTrue($passport->hasColumns($table, ['resource_uri', 'provider_subject', 'provider_generation', 'provider_epoch']));
+        }
+        $this->assertTrue($passport->hasColumn('oauth_refresh_tokens', 'provider_user_id'));
+        $this->assertSame($before, Schema::getColumnListing('oauth_clients'));
+        $this->assertTrue(Schema::hasColumn('provider_remembered_logins', 'epoch'));
+        $this->assertFalse($passport->hasColumn('provider_remembered_logins', 'epoch'));
     }
 
     public function test_oauth_column_migrations_alter_only_the_passport_connection(): void

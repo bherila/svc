@@ -67,7 +67,12 @@ final class StripeDisputeRecovery
         $currency = $payment->currency;
         unset($payment);
         $filter = str_starts_with($identifier, 'pi_') ? 'payment_intent' : 'charge';
-        $params = [$filter => $identifier, 'limit' => self::PAGE_SIZE];
+        $params = ['limit' => self::PAGE_SIZE];
+        if ($filter === 'payment_intent') {
+            $params['payment_intent'] = $identifier;
+        } else {
+            $params['charge'] = $identifier;
+        }
         $disputes = [];
         $seen = [];
         $withheld = 0;

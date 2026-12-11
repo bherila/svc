@@ -52,6 +52,14 @@ final class AgentOAuthContractTest extends TestCase
         );
     }
 
+    public function test_reusing_a_rotated_refresh_token_revokes_the_whole_grant(): void
+    {
+        $this->configureSigningKeys();
+        $user = User::factory()->create(['email' => 'refresh-reuse@example.test']);
+
+        $this->assertRefreshTokenReuseRevokesGrant($user, AgentApiScopes::IDENTITY_READ, 'GET', '/api/v1/context');
+    }
+
     /**
      * Each endpoint's 401 names its own resource's metadata, which names that
      * resource exactly, as a strict client following the challenge checks.

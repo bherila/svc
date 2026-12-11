@@ -342,7 +342,8 @@ final class DraftCatchUpDependencies
     public function assertIssuable(ClientInvoice $invoice): void
     {
         $agreement = $this->agreementOf($invoice);
-        if (! $agreement instanceof ClientAgreement || $invoice->service_period_end === null) {
+        $periodEnd = $invoice->service_period_end;
+        if (! $agreement instanceof ClientAgreement || $periodEnd === null) {
             return;
         }
 
@@ -355,7 +356,7 @@ final class DraftCatchUpDependencies
             // stricter.
             ->where(fn (Builder $query): Builder => $this->endingBefore(
                 $query,
-                Carbon::instance($invoice->service_period_end),
+                Carbon::instance($periodEnd),
                 $invoice->id,
             ))
             ->where(fn (Builder $query): Builder => $this->billingCatchUp($query))
@@ -380,8 +381,9 @@ final class DraftCatchUpDependencies
     public function assertDiscardable(ClientInvoice $draft): void
     {
         $agreement = $this->agreementOf($draft);
+        $periodEnd = $draft->service_period_end;
         if (! $agreement instanceof ClientAgreement
-            || $draft->service_period_end === null
+            || $periodEnd === null
             || ! $this->billingCatchUp(
                 // The current row, not the snapshot: the caller holds its
                 // lock, and a regeneration committed while it waited may
@@ -397,7 +399,7 @@ final class DraftCatchUpDependencies
             ->whereKeyNot($draft->getKey())
             ->where(fn (Builder $query): Builder => $this->endingAfter(
                 $query,
-                Carbon::instance($draft->service_period_end),
+                Carbon::instance($periodEnd),
                 $draft->id,
             ))
             ->orderBy('service_period_end')

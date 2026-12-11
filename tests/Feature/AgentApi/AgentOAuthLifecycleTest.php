@@ -89,10 +89,6 @@ final class AgentOAuthLifecycleTest extends TestCase
             ->assertJsonStructure(['access_token', 'refresh_token'])
             ->json();
         $this->assertNotSame($tokens['refresh_token'], $rotated['refresh_token']);
-        $this->refresh($clientId, $tokens['refresh_token'], OAuthResourceIndicator::resource(self::MCP))
-            ->assertBadRequest()
-            ->assertJsonPath('error', 'invalid_grant');
-
         $newAccess = Passport::token()->newQuery()->where('client_id', $clientId)->where('id', '!=', $firstAccess->id)->sole();
         $revocation = $this->withToken($rotated['access_token'])
             ->deleteJson("/api/v1/connections/{$newAccess->id}")
@@ -100,6 +96,11 @@ final class AgentOAuthLifecycleTest extends TestCase
         $this->assertStringContainsString('no-store', (string) $revocation->headers->get('Cache-Control'));
         $this->assertTrue((bool) $newAccess->fresh()->revoked);
 
+        // Reuse is covered independently by AgentOAuthContractTest. Here the
+        // caller explicitly disconnects while its rotated credential is live.
+        $this->refresh($clientId, $tokens['refresh_token'], OAuthResourceIndicator::resource(self::MCP))
+            ->assertBadRequest()
+            ->assertJsonPath('error', 'invalid_grant');
         $this->refresh($clientId, $rotated['refresh_token'], OAuthResourceIndicator::resource(self::MCP))
             ->assertBadRequest()
             ->assertJsonPath('error', 'invalid_grant');

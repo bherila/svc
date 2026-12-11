@@ -202,7 +202,7 @@ final class StripeWebhookService
         $snapshot = $workspace !== null ? $this->disputes->read($workspace, $probe->id) : null;
 
         return DB::transaction(function () use ($event, $ledger, $workspace, $snapshot): bool {
-            if ($workspace !== null && $snapshot !== null) {
+            if ($workspace !== null) {
                 $this->disputes->apply($workspace, $snapshot, true);
                 if ($snapshot->disputes !== []) {
                     // apply() keeps the payment lock until this outer transaction

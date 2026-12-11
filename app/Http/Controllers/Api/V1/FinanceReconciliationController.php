@@ -109,6 +109,8 @@ final class FinanceReconciliationController extends Controller
 
             return FinanceCaller::oauth(User::query()->findOrFail($user->id), $clientId);
         }
+        // Sanctum's generic PHPDoc omits the uninitialized token of a browser-only user.
+        /** @var HasAbilities|null $token */
         $token = $user instanceof User ? $user->currentAccessToken() : null;
         abort_unless($user instanceof User && $token instanceof HasAbilities, 401);
 

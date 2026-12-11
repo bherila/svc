@@ -82,7 +82,7 @@ final class PackageMigrationPlanner
             'to_version' => $to === null ? null : ['id' => $to->public_id, 'number' => $to->number],
             'refusal' => $refusal?->toArray(),
             'changes' => $toTerms === null ? [] : MigrationTermChanges::forOwner($fromTerms, $toTerms),
-            'new_price' => $toTerms === null || $price === null ? null : [
+            'new_price' => $toTerms === null ? null : [
                 'amount' => $price, 'currency' => $toTerms->currency, 'label' => AutopayWording::money($price, $toTerms->currency),
             ],
             'effective_dates' => array_map(static fn (string $day, int $count): array => ['date' => $day, 'subscribers' => $count], array_keys($dates), array_values($dates)),
