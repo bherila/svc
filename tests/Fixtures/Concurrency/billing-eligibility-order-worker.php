@@ -42,7 +42,16 @@ Carbon::setTestNow('2026-02-01 12:00:00');
 Mail::fake();
 $workspace = Workspace::query()->whereKey((int) $input['workspace'])->firstOrFail();
 $connectionId = (int) DB::selectOne('SELECT CONNECTION_ID() AS id')->id;
-if (! file_put_contents($input['started'], json_encode(['connection_id' => $connectionId], JSON_THROW_ON_ERROR))) {
+// The parent reads as soon as the path exists. Publish complete JSON
+// with a same-directory rename so it never sees an empty or partial file.
+function publishEligibilityBarrier(string $path, string $json): bool
+{
+    $pending = $path.'.pending';
+
+    return file_put_contents($pending, $json) === strlen($json) && rename($pending, $path);
+}
+
+if (! publishEligibilityBarrier($input['started'], json_encode(['connection_id' => $connectionId], JSON_THROW_ON_ERROR))) {
     exit(3);
 }
 
@@ -78,7 +87,7 @@ try {
             throw new LogicException('The outer transaction must still own an unsequenced event.');
         }
         if (($input['ready'] ?? null) !== null) {
-            if (! file_put_contents($input['ready'], json_encode(['event_id' => $eventId, 'sequence' => $sequence, 'connection_id' => $connectionId], JSON_THROW_ON_ERROR))) {
+            if (! publishEligibilityBarrier($input['ready'], json_encode(['event_id' => $eventId, 'sequence' => $sequence, 'connection_id' => $connectionId], JSON_THROW_ON_ERROR))) {
                 throw new RuntimeException('Could not publish the synthetic allocation barrier.');
             }
             $deadline = microtime(true) + 30;
