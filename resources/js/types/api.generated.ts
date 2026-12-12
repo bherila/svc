@@ -5283,6 +5283,13 @@ export interface components {
              * @default false
              */
             is_visible_to_client: boolean;
+            credit_purchase?: {
+                amount: number;
+                /** @default true */
+                can_cover_retainer: boolean;
+                /** @default true */
+                can_cover_expenses: boolean;
+            };
         };
         InvoiceDeliveryHoldRequest: {
             expected_version: components['schemas']['Version'];
@@ -5405,7 +5412,8 @@ export interface components {
             | 'interim_overage'
             | 'terminal'
             | 'ad_hoc'
-            | 'deferred_buydown';
+            | 'deferred_buydown'
+            | 'credit_purchase';
         InvoiceLine: {
             id: components['schemas']['Uuid'];
             /** Format: uuid */

@@ -64,6 +64,7 @@ final class CreditAllocator
     public static function plan(array $lots, array $lines): array
     {
         $cap = 0;
+        /** @var list<array{id:int, type:string, gross:int, tax:int, category:string, discount?:string}> $charges */
         $charges = [];
         $discounts = [];
         $ambiguous = false;
@@ -112,10 +113,12 @@ final class CreditAllocator
                     }
                     $cumulative += $weight;
                     $target = self::share($amount, $cumulative, $total);
-                    $charges[$i]['gross'] -= $target - $assigned;
+                    $current = $charges[$i];
+                    $current['gross'] -= $target - $assigned;
                     if ($component === 'tax') {
-                        $charges[$i]['tax'] -= $target - $assigned;
+                        $current['tax'] -= $target - $assigned;
                     }
+                    $charges[$i] = $current;
                     $assigned = $target;
                 }
             }

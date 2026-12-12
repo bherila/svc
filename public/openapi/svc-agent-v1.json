@@ -30813,6 +30813,28 @@
                         "type": "boolean",
                         "default": false,
                         "description": "Whether the client portal shows the draft. Issuing always makes the invoice visible."
+                    },
+                    "credit_purchase": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                            "amount"
+                        ],
+                        "properties": {
+                            "amount": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 999999999
+                            },
+                            "can_cover_retainer": {
+                                "type": "boolean",
+                                "default": true
+                            },
+                            "can_cover_expenses": {
+                                "type": "boolean",
+                                "default": true
+                            }
+                        }
                     }
                 }
             },
@@ -31249,7 +31271,8 @@
                     "interim_overage",
                     "terminal",
                     "ad_hoc",
-                    "deferred_buydown"
+                    "deferred_buydown",
+                    "credit_purchase"
                 ]
             },
             "InvoiceLine": {
