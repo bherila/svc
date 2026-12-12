@@ -11529,6 +11529,66 @@
                 "x-mcp-tool": "invoices.list"
             }
         },
+        "/workspaces/{workspace}/credit-decisions": {
+            "post": {
+                "operationId": "invoices.credit_decision",
+                "description": "Record a workspace manager decision on a prepaid balance. No money is sent.",
+                "security": [
+                    {
+                        "oauth2": [
+                            "billing:write",
+                            "billing:read"
+                        ]
+                    },
+                    {
+                        "apiToken": []
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CreditDecisionRequest"
+                            }
+                        }
+                    }
+                },
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/WorkspaceId"
+                    },
+                    {
+                        "$ref": "#/components/parameters/IdempotencyKey"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Authorized result",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/InvoiceMutationResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                },
+                "x-agent-effect": "local_write",
+                "x-agent-idempotent": true,
+                "x-agent-write-safety": {
+                    "idempotency_key": "header",
+                    "expected_version": true
+                },
+                "x-svc-flags": [
+                    "AGENT_API_WRITES_ENABLED",
+                    "AGENT_API_INVOICE_WRITES_ENABLED"
+                ]
+            }
+        },
         "/workspaces/{workspace}/invoices/{invoice}/discard": {
             "post": {
                 "operationId": "invoices.discard_draft",
@@ -27962,6 +28022,66 @@
                 "properties": {
                     "data": {
                         "$ref": "#/components/schemas/Context"
+                    }
+                }
+            },
+            "CreditDecisionRequest": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "invoice",
+                    "action",
+                    "expected_version",
+                    "reason"
+                ],
+                "properties": {
+                    "invoice": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "action": {
+                        "type": "string",
+                        "enum": [
+                            "cancel",
+                            "reserve",
+                            "release",
+                            "writeoff",
+                            "recovery",
+                            "terms"
+                        ]
+                    },
+                    "expected_version": {
+                        "type": "string",
+                        "minLength": 64,
+                        "maxLength": 64
+                    },
+                    "payment": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "uuid"
+                    },
+                    "receipt": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "uuid"
+                    },
+                    "amount": {
+                        "type": "integer",
+                        "minimum": 1
+                    },
+                    "reason": {
+                        "type": "string",
+                        "maxLength": 500
+                    },
+                    "can_cover_retainer": {
+                        "type": "boolean"
+                    },
+                    "can_cover_expenses": {
+                        "type": "boolean"
                     }
                 }
             },

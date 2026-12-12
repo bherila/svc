@@ -4,6 +4,7 @@ namespace App\Services\Billing\Balances;
 
 use App\Models\ClientCompany;
 use App\Models\ClientInvoice;
+use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Billing\CreditPoolChanged;
 use App\Support\Billing\InvoiceKind;
 use App\Support\Billing\InvoiceLineType;
@@ -165,6 +166,7 @@ final class CreditJournal
             $hold = $latePayment ? $amount : ($reserved[$key] ?? 0);
             $available = max(0, $amount - $spent - $hold);
             $positions[$key] = [
+                'version' => AgentApiVersion::for($source),
                 'invoice' => $source->public_id, 'number' => $source->invoice_number, 'payment' => $payment->public_id,
                 'purchased' => str_starts_with($key, 'purchase:'), 'retainer' => $lot['retainer'], 'expenses' => $lot['expenses'],
                 'refunded' => $payment->refunded_amount, 'funded' => $amount, 'used' => $spent, 'available' => $available, 'reserved' => $hold, 'shortfall' => $shortfall,

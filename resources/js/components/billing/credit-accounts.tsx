@@ -1,11 +1,12 @@
 import { useForm } from '@inertiajs/react';
-import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { useInvoiceMutation } from '@/hooks/use-invoice-mutation';
 import { formatMoney, toMinorUnits } from '@/lib/money';
 
 type Source = {
+    version?: string;
     invoice?: string;
     payment?: string;
     number: string;
@@ -40,7 +41,7 @@ function Decision({
     action: string;
     label: string;
 }) {
-    const [key, setKey] = useState(() => crypto.randomUUID());
+    const mutation = useInvoiceMutation();
     const form = useForm({ amount: '', reason: '', credit: '', receipt: '' });
 
     return (
@@ -58,22 +59,20 @@ function Decision({
                         return;
                     }
 
-                    form.transform(({ reason, receipt }) => ({
-                        receipt: receipt || null,
-                        key,
-                        invoice: source.invoice,
-                        payment: source.payment,
-                        reason,
-                        amount,
-                        action,
-                    }));
-                    form.post(href, {
-                        preserveScroll: true,
-                        onSuccess: () => {
-                            form.reset();
-                            setKey(crypto.randomUUID());
+                    void mutation.submit(
+                        'POST',
+                        href,
+                        {
+                            receipt: form.data.receipt || null,
+                            expected_version: source.version,
+                            invoice: source.invoice,
+                            payment: source.payment,
+                            reason: form.data.reason,
+                            amount,
+                            action,
                         },
-                    });
+                        () => form.reset(),
+                    );
                 }}
             >
                 <label>
@@ -109,10 +108,20 @@ function Decision({
                 <Button
                     type="submit"
                     variant="outline"
-                    disabled={form.processing}
+                    disabled={mutation.locked}
                 >
                     {label}
                 </Button>
+                {mutation.error && <p role="alert">{mutation.error}</p>}
+                {mutation.locked && !mutation.busy && (
+                    <Button
+                        type="button"
+                        variant="outline"
+                        onClick={mutation.retry}
+                    >
+                        Check original request
+                    </Button>
+                )}
                 {Object.values(form.errors).map((message) => (
                     <p role="alert" key={message}>
                         {message}

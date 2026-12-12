@@ -58,7 +58,7 @@ class OverpaymentCreditService
             }
             if (! $operator) {
                 foreach ($positions as $i => $position) {
-                    unset($positions[$i]['payment'], $positions[$i]['invoice']);
+                    unset($positions[$i]['version'], $positions[$i]['payment'], $positions[$i]['invoice']);
                 }
             }
             $statements[] = [

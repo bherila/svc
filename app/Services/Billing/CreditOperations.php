@@ -7,6 +7,7 @@ use App\Models\ClientInvoice;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Billing\Balances\CreditJournal;
+use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Concurrency\Locks;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -34,7 +35,7 @@ final readonly class CreditOperations
                 throw new DomainException('Unknown credit account.');
             }
             $kind = (string) $input['action'];
-            $amount = (int) $input['amount'];
+            $amount = (int) ($input['amount'] ?? 0);
             $reference = 'operator:'.$actor->id.':'.$input['key'];
             ksort($input);
             $digest = hash('sha256', json_encode($input, JSON_THROW_ON_ERROR));
@@ -49,6 +50,20 @@ final readonly class CreditOperations
             }
 
             $evidence = ['actor' => $actor->id, 'reason' => $input['reason'], 'reference' => $reference, 'digest' => $digest];
+            abort_unless(AgentApiVersion::matches($invoice, $input['expected_version']), 409, 'Refresh the purchase before making this decision.');
+            if ($kind === 'terms') {
+                if ($invoice->status !== 'draft') {
+                    throw new DomainException('Issued purchase permissions are fixed.');
+                }
+                $invoice->forceFill([
+                    'can_cover_retainer' => $input['can_cover_retainer'], 'can_cover_expenses' => $input['can_cover_expenses'],
+                ])->save();
+                $invoice->lines()->where('workspace_id', $workspace->id)->where('type', 'credit_purchase')->update([
+                    'description' => CreditPurchase::description($input['can_cover_retainer'], $input['can_cover_expenses']),
+                ]);
+
+                return;
+            }
             if ($amount <= 0 || trim((string) $input['reason']) === '') {
                 throw new DomainException('Enter an amount and a reason.');
             }
@@ -107,6 +122,7 @@ final readonly class CreditOperations
             }
             $this->credits->account($locked, $invoice->currency, true);
             $this->journal->append($invoice, 'decision', $reference, 0, $evidence);
+            $invoice->forceFill(['lock_version' => $invoice->lock_version + 1])->save();
             $this->credits->recordPoolChange($workspace->id, $company->id);
         });
     }

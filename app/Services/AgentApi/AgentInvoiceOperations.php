@@ -12,6 +12,7 @@ use App\Models\Workspace;
 use App\Services\Authorization\AgentAccess;
 use App\Services\Billing\CadencePeriodGuard;
 use App\Services\Billing\ClientInvoicingService;
+use App\Services\Billing\CreditOperations;
 use App\Services\Billing\CreditPurchase;
 use App\Services\Billing\InvoiceCorrectionService;
 use App\Services\Billing\InvoiceDocumentBuilder;
@@ -400,6 +401,29 @@ final class AgentInvoiceOperations
             'service_period_end' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
             'is_visible_to_client' => ['sometimes', 'boolean:strict'],
         ];
+    }
+
+    /** @param array<string, mixed> $body */
+    public function creditDecision(User $actor, Workspace $workspace, string $client, string $key, array $body): ClientInvoice
+    {
+        $ids = $this->run('invoices.credit_decision', $actor, $workspace, $client, $key, $body, function () use ($workspace, $actor, $key, $client, $body): string {
+            $input = $this->validateFields($body, [
+                'expected_version' => ['required', 'string', 'size:64'],
+                'invoice' => ['required', 'uuid'], 'payment' => ['nullable', 'uuid'],
+                'action' => ['required', 'in:cancel,reserve,release,writeoff,recovery,terms'],
+                'amount' => ['required_unless:action,terms', 'integer', 'min:1'],
+                'can_cover_retainer' => ['required_if:action,terms', 'boolean:strict'],
+                'can_cover_expenses' => ['required_if:action,terms', 'boolean:strict'],
+                'receipt' => ['nullable', 'uuid'], 'reason' => ['required', 'string', 'max:500'],
+            ]);
+            $invoice = $this->invoice($workspace, $input['invoice']);
+            $input['key'] = hash('sha256', json_encode([$client, $key], JSON_THROW_ON_ERROR));
+            app(CreditOperations::class)->record($workspace, $invoice->clientCompany, $actor, $input);
+
+            return $invoice->public_id;
+        });
+
+        return $this->invoice($workspace, $ids[0]);
     }
 
     private function authorize(User $actor, Workspace $workspace): void

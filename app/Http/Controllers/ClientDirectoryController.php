@@ -310,7 +310,7 @@ class ClientDirectoryController extends Controller
 
         return Inertia::render('clients/invoices', [
             'credit_accounts' => $manager ? app(OverpaymentCreditService::class)->statements($clientCompany, true) : [],
-            'credit_decision_href' => $manager ? route('clients.credit.decisions', [$workspace, $clientCompany], absolute: false) : null,
+            'credit_decision_href' => $manager ? route('agent-api.v1.invoices.credit-decision', $workspace, absolute: false) : null,
             'month' => $month,
             'clear_month_href' => $month === null ? null : route('clients.invoices', [$workspace, $clientCompany], absolute: false),
             'company' => AgentClientPresenter::identity($clientCompany),

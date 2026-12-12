@@ -1623,6 +1623,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    '/workspaces/{workspace}/credit-decisions': {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Record a workspace manager decision on a prepaid balance. No money is sent. */
+        post: operations['invoices.credit_decision'];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     '/workspaces/{workspace}/invoices/{invoice}/discard': {
         parameters: {
             query?: never;
@@ -4490,6 +4507,27 @@ export interface components {
         };
         ContextResponse: {
             data: components['schemas']['Context'];
+        };
+        CreditDecisionRequest: {
+            /** Format: uuid */
+            invoice: string;
+            /** @enum {string} */
+            action:
+                | 'cancel'
+                | 'reserve'
+                | 'release'
+                | 'writeoff'
+                | 'recovery'
+                | 'terms';
+            expected_version: string;
+            /** Format: uuid */
+            payment?: string | null;
+            /** Format: uuid */
+            receipt?: string | null;
+            amount?: number;
+            reason: string;
+            can_cover_retainer?: boolean;
+            can_cover_expenses?: boolean;
         };
         Currency: string;
         CurrencyAmount: {
@@ -15440,6 +15478,35 @@ export interface operations {
         responses: {
             /** @description Invoice draft created */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['InvoiceMutationResponse'];
+                };
+            };
+            default: components['responses']['Error'];
+        };
+    };
+    'invoices.credit_decision': {
+        parameters: {
+            query?: never;
+            header: {
+                'Idempotency-Key': components['parameters']['IdempotencyKey'];
+            };
+            path: {
+                workspace: components['parameters']['WorkspaceId'];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                'application/json': components['schemas']['CreditDecisionRequest'];
+            };
+        };
+        responses: {
+            /** @description Authorized result */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
