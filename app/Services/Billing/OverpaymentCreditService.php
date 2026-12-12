@@ -8,6 +8,7 @@ use App\Models\ClientInvoiceLine;
 use App\Models\ClientInvoicePayment;
 use App\Services\Billing\Balances\CreditJournal;
 use App\Services\Billing\Balances\OverpaymentLedger;
+use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Billing\CreditPoolChanged;
 use App\Support\Billing\InvoiceKind;
 use App\Support\Billing\InvoiceLineType;
@@ -41,6 +42,41 @@ class OverpaymentCreditService
         $ledger = $this->buildLedger($company, $currency);
 
         return $ledger->totalRemaining;
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function requests(ClientCompany $company): array
+    {
+        $rows = ClientInvoice::query()->where('workspace_id', $company->workspace_id)->where('client_company_id', $company->id)
+            ->whereIn('status', InvoiceStatus::live())->where(function (Builder $query): void {
+                $query->where('invoice_kind', 'credit_purchase')->orWhere('status', 'draft');
+            })->orderByDesc('id')->get();
+        $accounts = [];
+        $result = [];
+        foreach ($rows as $invoice) {
+            $purchase = $invoice->invoice_kind === 'credit_purchase';
+            $currency = $invoice->currency;
+            if (! $purchase && $invoice->status !== 'draft') {
+                continue;
+            }
+            $accounts[$currency] ??= $this->account($company, $currency);
+            $account = $accounts[$currency];
+            $unspent = array_sum(array_column($account['positions'], 'available'));
+            if (! $purchase && $unspent === 0 && $invoice->getAttribute('credit_preview') === null) {
+                continue;
+            }
+            $plan = $purchase ? null : app(CreditJournal::class)->preview($invoice, $account['lots']);
+            $result[] = [
+                'invoice' => $invoice->public_id, 'version' => AgentApiVersion::for($invoice),
+                'number' => $invoice->invoice_number, 'currency' => $currency, 'purchase' => $purchase,
+                'draft' => $invoice->status === 'draft', 'requested' => $invoice->total_amount, 'paid' => $invoice->paid_amount,
+                'outstanding' => $invoice->balance_amount, 'cancelled' => (int) $invoice->getAttribute('purchase_cancelled'),
+                'retainer' => (bool) $invoice->getAttribute('can_cover_retainer'), 'expenses' => (bool) $invoice->getAttribute('can_cover_expenses'),
+                'unspent' => $unspent, 'eligible' => $plan['applied'] ?? 0, 'ambiguous' => $plan['ambiguous'] ?? false,
+            ];
+        }
+
+        return $result;
     }
 
     /** @return list<array<string, mixed>> */
@@ -261,6 +297,12 @@ class OverpaymentCreditService
             return;
         }
         $account = $this->account($company, $invoice->currency);
+        if ($account['ledger']->totalRemaining <= 0) {
+            $invoice->setAttribute('credit_preview', null);
+            $this->recalculateTotals($invoice);
+
+            return;
+        }
         $preview = app(CreditJournal::class)->preview($invoice, $account['lots']);
         $appliedMinor = $preview['applied'];
         $invoice->setAttribute('credit_preview', $appliedMinor > 0 ? $preview['digest'] : null);

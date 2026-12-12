@@ -410,8 +410,8 @@ final class AgentInvoiceOperations
             $input = $this->validateFields($body, [
                 'expected_version' => ['required', 'string', 'size:64'],
                 'invoice' => ['required', 'uuid'], 'payment' => ['nullable', 'uuid'],
-                'action' => ['required', 'in:cancel,reserve,release,writeoff,recovery,terms'],
-                'amount' => ['required_unless:action,terms', 'integer', 'min:1'],
+                'action' => ['required', 'in:cancel,reserve,release,writeoff,recovery,terms,refresh'],
+                'amount' => ['required_unless:action,terms,refresh', 'integer', 'min:1'],
                 'can_cover_retainer' => ['required_if:action,terms', 'boolean:strict'],
                 'can_cover_expenses' => ['required_if:action,terms', 'boolean:strict'],
                 'receipt' => ['nullable', 'uuid'], 'reason' => ['required', 'string', 'max:500'],

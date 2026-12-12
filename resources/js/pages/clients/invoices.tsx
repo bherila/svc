@@ -1,6 +1,12 @@
 import { Head } from '@inertiajs/react';
-import { CreditAccounts } from '@/components/billing/credit-accounts';
-import type { CreditAccount } from '@/components/billing/credit-accounts';
+import {
+    CreditAccounts,
+    RequestDetail,
+} from '@/components/billing/credit-accounts';
+import type {
+    CreditAccount,
+    CreditRequest,
+} from '@/components/billing/credit-accounts';
 import { InvoiceForm } from '@/components/billing/invoice-draft-form';
 import { PurchaseForm } from '@/components/billing/purchase-form';
 import { InvoiceTable } from '@/components/clients/invoice-table';
@@ -27,6 +33,7 @@ export default function ClientInvoices({
     company,
     invoice_base_href: invoiceBaseHref,
     invoice_create_href: invoiceCreateHref = null,
+    credit_requests: requests = [],
     credit_accounts: accounts = [],
     credit_decision_href: decisionHref = null,
     invoices,
@@ -39,6 +46,7 @@ export default function ClientInvoices({
      * the client's own copy of this page), and then the form is not drawn.
      */
     invoice_create_href?: string | null;
+    credit_requests?: CreditRequest[];
     credit_accounts?: CreditAccount[];
     credit_decision_href?: string | null;
     invoices: CompanyInvoice[];
@@ -53,6 +61,14 @@ export default function ClientInvoices({
                     Invoices
                 </h1>
                 <CreditAccounts accounts={accounts} href={decisionHref} />
+                {decisionHref &&
+                    requests.map((request) => (
+                        <RequestDetail
+                            key={request.invoice}
+                            href={decisionHref}
+                            request={request}
+                        />
+                    ))}
                 {invoiceCreateHref !== null && (
                     <Card>
                         <CardHeader>

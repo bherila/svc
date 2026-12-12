@@ -541,6 +541,9 @@ abstract class BillingHistorySequenceCase extends TestCase
                 }
             }
             if ($current !== null) {
+                // Review settlement again after each preceding issue. No
+                // work is selected or removed by a credit refresh.
+                app(OverpaymentCreditService::class)->applyCreditsToDraftInvoice($current);
                 $this->attemptStep('close: issue #'.$current->id, fn (): string => $this->issue($current));
             }
         }

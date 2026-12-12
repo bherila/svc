@@ -37,7 +37,7 @@ function Decision({
     label,
 }: {
     href: string;
-    source: Source;
+    source: Pick<Source, 'invoice' | 'payment' | 'version'>;
     action: string;
     label: string;
 }) {
@@ -258,4 +258,145 @@ export function CreditAccounts({
             </Card>
         );
     });
+}
+
+export type CreditRequest = {
+    invoice: string;
+    version: string;
+    number: string;
+    currency: string;
+    purchase: boolean;
+    draft: boolean;
+    requested: number;
+    paid: number;
+    outstanding: number;
+    cancelled: number;
+    retainer: boolean;
+    expenses: boolean;
+    unspent: number;
+    eligible: number;
+    ambiguous: boolean;
+};
+
+export function RequestDetail({
+    request,
+    href,
+}: {
+    request: CreditRequest;
+    href: string;
+}) {
+    const mutation = useInvoiceMutation();
+    const money = (value: number) => formatMoney(value, request.currency);
+
+    return (
+        <Card className="wrap-anywhere">
+            <CardHeader>
+                <CardTitle>
+                    {request.number} ·{' '}
+                    {request.purchase
+                        ? 'Prepayment request'
+                        : 'Draft credit preview'}
+                </CardTitle>
+            </CardHeader>
+            <CardContent className="grid grid-cols-1 gap-3">
+                {request.purchase ? (
+                    <p>
+                        Requested {money(request.requested)} · Paid{' '}
+                        {money(request.paid)} · Cancelled{' '}
+                        {money(request.cancelled)} · Outstanding{' '}
+                        {money(request.outstanding)}
+                    </p>
+                ) : (
+                    <p>
+                        Unreserved {money(request.unspent)} · Eligible now{' '}
+                        {money(request.eligible)}
+                    </p>
+                )}
+                {request.ambiguous && (
+                    <p>
+                        We cannot match a discount to its charges. Only
+                        unrestricted credit can apply.
+                    </p>
+                )}
+                {request.draft && (
+                    <form
+                        className="flex flex-wrap items-center gap-4"
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            const data = new FormData(e.currentTarget);
+                            void mutation.submit('POST', href, {
+                                invoice: request.invoice,
+                                expected_version: request.version,
+                                ...(request.purchase
+                                    ? {
+                                          action: 'terms',
+                                          reason: 'Update draft permissions',
+                                          can_cover_retainer:
+                                              data.has('retainer'),
+                                          can_cover_expenses:
+                                              data.has('expenses'),
+                                      }
+                                    : {
+                                          action: 'refresh',
+                                          reason: 'Refresh draft settlement',
+                                      }),
+                            });
+                        }}
+                    >
+                        {request.purchase && (
+                            <>
+                                <label>
+                                    <input
+                                        type="checkbox"
+                                        name="retainer"
+                                        disabled={mutation.locked}
+                                        defaultChecked={request.retainer}
+                                    />{' '}
+                                    Cover retainers
+                                </label>
+                                <label>
+                                    <input
+                                        type="checkbox"
+                                        name="expenses"
+                                        disabled={mutation.locked}
+                                        defaultChecked={request.expenses}
+                                    />{' '}
+                                    Cover expenses
+                                </label>
+                            </>
+                        )}
+                        <Button
+                            type="submit"
+                            variant="outline"
+                            disabled={mutation.locked}
+                        >
+                            {request.purchase
+                                ? 'Save permissions'
+                                : 'Refresh draft credit'}
+                        </Button>
+                        {mutation.error && <p role="alert">{mutation.error}</p>}
+                        {mutation.locked && !mutation.busy && (
+                            <Button
+                                variant="outline"
+                                type="button"
+                                onClick={mutation.retry}
+                            >
+                                Check original request
+                            </Button>
+                        )}
+                    </form>
+                )}
+                {request.purchase &&
+                    !request.draft &&
+                    request.outstanding > 0 && (
+                        <Decision
+                            href={href}
+                            source={request}
+                            action="cancel"
+                            label="Cancel unfunded amount"
+                        />
+                    )}
+            </CardContent>
+        </Card>
+    );
 }

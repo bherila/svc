@@ -4518,7 +4518,8 @@ export interface components {
                 | 'release'
                 | 'writeoff'
                 | 'recovery'
-                | 'terms';
+                | 'terms'
+                | 'refresh';
             expected_version: string;
             /** Format: uuid */
             payment?: string | null;

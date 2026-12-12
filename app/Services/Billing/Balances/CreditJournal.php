@@ -9,6 +9,7 @@ use App\Support\Billing\CreditPoolChanged;
 use App\Support\Billing\InvoiceKind;
 use App\Support\Billing\InvoiceLineType;
 use App\Support\Billing\InvoiceStatus;
+use App\Support\WorkspaceClock;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -37,7 +38,7 @@ final class CreditJournal
             'currency' => $invoice->currency, 'invoice_id' => $invoice->id,
             'revision' => $revision ?? $invoice->document_revision,
             'kind' => $kind, 'lot' => $lot, 'amount' => $amount,
-            'evidence' => json_encode($evidence, JSON_THROW_ON_ERROR), 'created_at' => now(),
+            'evidence' => json_encode($evidence, JSON_THROW_ON_ERROR), 'created_at' => (new WorkspaceClock)->instant(),
         ]);
     }
 

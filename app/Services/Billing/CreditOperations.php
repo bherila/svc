@@ -29,7 +29,7 @@ final readonly class CreditOperations
             BillingMaintenance::share($workspace->id);
             $invoice = ClientInvoice::query()->where('workspace_id', $workspace->id)
                 ->where('client_company_id', $company->id)->where('public_id', $input['invoice'])
-                ->where('invoice_kind', 'credit_purchase')->tap(Locks::forUpdate())->firstOrFail();
+                ->tap(Locks::forUpdate())->firstOrFail();
             $locked = $this->credits->lockForSpending($workspace->id, $company->id);
             if (! $locked instanceof ClientCompany) {
                 throw new DomainException('Unknown credit account.');
@@ -51,6 +51,14 @@ final readonly class CreditOperations
 
             $evidence = ['actor' => $actor->id, 'reason' => $input['reason'], 'reference' => $reference, 'digest' => $digest];
             abort_unless(AgentApiVersion::matches($invoice, $input['expected_version']), 409, 'Refresh the purchase before making this decision.');
+            if ($kind === 'refresh' && $invoice->status === 'draft' && $invoice->invoice_kind !== 'credit_purchase') {
+                $this->credits->applyCreditsToDraftInvoice($invoice);
+
+                return;
+            }
+            if ($invoice->invoice_kind !== 'credit_purchase') {
+                throw new DomainException('Select a prepayment request.');
+            }
             if ($kind === 'terms') {
                 if ($invoice->status !== 'draft') {
                     throw new DomainException('Issued purchase permissions are fixed.');
@@ -90,7 +98,7 @@ final readonly class CreditOperations
                         break;
                     }
                 }
-                if ($position === null || ! isset($lot)) {
+                if ($position === null) {
                     throw new DomainException('Select a funded purchase payment.');
                 }
                 $limit = match ($kind) {
