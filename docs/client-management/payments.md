@@ -454,3 +454,7 @@ method, status, finance transaction and (when given) date; anything else is a
 different payment and is refused. `--received-on` is bounded by the same rule
 the screens are: `YYYY-MM-DD`, not
 in the future, not more than two years back, on the workspace's calendar.
+
+## Prepaid balance requests
+
+A successful purchase payment funds [account credit](overpayment-credits.md) immediately. The remaining commitment is the original face less cancellation adjustments and paid contributions, floored at zero. A recorded return cancels the corresponding principal. A failed return withdraws its adjustment. A disputed payment is unavailable in full for new settlements. Refund preparation reserves principal only. No part of this workflow issues a processor refund or initiates a stored-card top-up.

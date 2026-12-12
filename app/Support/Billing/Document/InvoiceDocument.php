@@ -30,6 +30,7 @@ final readonly class InvoiceDocument
      * @param  list<StatementSection>  $statement
      * @param  DeferredWork|null  $deferredWork
      * @param  list<AppendixBlock>  $appendix
+     * @param  array<string, int>  $purchase  Live purchase amounts for company-wide viewers.
      * @param  list<InvoiceReceiptEntry>  $receipts  Appendix B; empty when the reader may be told of no receipt.
      */
     public function __construct(
@@ -64,6 +65,7 @@ final readonly class InvoiceDocument
         public ?string $autopayNotice = null,
         public int $creditApplied = 0,
         public ?int $creditAfterIssue = null,
+        public array $purchase = [],
     ) {}
 
     public function statusLabel(): string
@@ -129,6 +131,7 @@ final readonly class InvoiceDocument
                 'total' => $this->total,
                 'paid' => $this->paid,
                 'balance' => $this->balance,
+                ...($this->purchase !== [] ? ['purchase' => $this->purchase] : []),
                 ...($this->creditApplied > 0 ? ['credit_applied' => $this->creditApplied] : []),
                 ...($this->creditAfterIssue !== null ? ['credit_after_issue' => $this->creditAfterIssue] : []),
             ],

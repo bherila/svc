@@ -88,6 +88,7 @@ export type InvoiceDocumentData = {
         balance: number;
         credit_applied?: number;
         credit_after_issue?: number;
+        purchase?: Record<string, number>;
     };
     statement: {
         intro: string;
@@ -410,6 +411,12 @@ export function InvoiceDocument({
                     {(
                         [
                             ['Paid', document.totals.paid],
+                            ...Object.entries(
+                                document.totals.purchase ?? {},
+                            ).map(
+                                ([label, value]) =>
+                                    [`Current · ${label}`, value] as const,
+                            ),
                             ...(document.totals.credit_after_issue !== undefined
                                 ? [
                                       [

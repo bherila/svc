@@ -7,6 +7,7 @@ use App\Models\ClientInvoice;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Billing\Balances\CreditJournal;
+use App\Services\Square\SquareLinkRepository;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Billing\InvoiceStatus;
 use App\Support\Concurrency\Locks;
@@ -87,6 +88,12 @@ final readonly class CreditOperations
                 throw new DomainException('Enter an amount and a reason.');
             }
             $account = $this->credits->account($locked, $invoice->currency, true);
+            if (in_array($kind, ['reserve', 'cancel'], true)) {
+                $links = app(SquareLinkRepository::class);
+                if ($links->hasStripePaymentInFlight($invoice) || ($invoice->balance_amount > 0 && $links->activeLink($invoice) !== null)) {
+                    throw new DomainException('Stop active provider collection before changing the request.');
+                }
+            }
             if ($kind === 'cancel') {
                 if (! in_array($invoice->status, InvoiceStatus::collectible(), true) || $amount > $invoice->balance_amount
                     || $invoice->payments()->where('workspace_id', $workspace->id)->whereIn('status', ['pending', 'disputed'])->exists()

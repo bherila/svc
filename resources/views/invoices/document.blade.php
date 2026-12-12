@@ -156,6 +156,9 @@
     @endif
     <tr class="total"><td>Total</td><td class="right">{{ F::money($document->total) }}</td></tr>
     <tr><td>Paid</td><td class="right">{{ F::money($document->paid) }}</td></tr>
+    @foreach ($document->purchase as $label => $amount)
+        <tr><td>Current · {{ $label }}</td><td class="right">{{ F::money($amount) }}</td></tr>
+    @endforeach
     @if ($document->creditAfterIssue !== null)
         <tr><td>Account balance after issue</td><td class="right">{{ F::money($document->creditAfterIssue) }}</td></tr>
     @endif

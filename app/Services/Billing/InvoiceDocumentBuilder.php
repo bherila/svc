@@ -85,6 +85,24 @@ final class InvoiceDocumentBuilder
                 $applied -= $line->total_amount;
             }
         }
+        $canSeeAccount = ($invoice->credit_after_issue !== null || $invoice->invoice_kind === 'credit_purchase')
+            && $company instanceof ClientCompany && $viewer instanceof User
+            && app(PortalAccess::class)->visibleProjectIds($company, $viewer) === null;
+        $purchase = [];
+        if ($invoice->invoice_kind === 'credit_purchase' && $canSeeAccount && $company instanceof ClientCompany) {
+            $account = app(OverpaymentCreditService::class)->account($company, $invoice->currency);
+            $purchase = ['Canceled principal' => $invoice->purchase_cancelled, 'Refunded' => 0, 'Funded' => 0, 'Used' => 0, 'Unreserved' => 0];
+            foreach ($invoice->payments()->where('workspace_id', $invoice->workspace_id)->get() as $payment) {
+                $purchase['Refunded'] += $payment->refunded_amount;
+            }
+            foreach ($account['positions'] as $source) {
+                if ($source['invoice'] === $invoice->public_id && is_int($source['funded']) && is_int($source['used']) && is_int($source['available'])) {
+                    $purchase['Funded'] += $source['funded'];
+                    $purchase['Used'] += $source['used'];
+                    $purchase['Unreserved'] += $source['available'];
+                }
+            }
+        }
         $payUrl = $company !== null && ! CreditPurchase::collectionHeld($invoice) && InvoiceDocumentNotices::offersPayLink(
             $mode,
             (string) $invoice->status,
@@ -111,9 +129,8 @@ final class InvoiceDocumentBuilder
             sections: InvoiceDocumentGrouper::group($lines),
             lines: $lines,
             creditApplied: $applied,
-            creditAfterIssue: $invoice->credit_after_issue !== null && $company instanceof ClientCompany
-                && $viewer instanceof User && app(PortalAccess::class)->visibleProjectIds($company, $viewer) === null
-                ? $invoice->credit_after_issue : null,
+            creditAfterIssue: $canSeeAccount ? $invoice->credit_after_issue : null,
+            purchase: $purchase,
             subtotal: (int) $invoice->subtotal_amount,
             tax: (int) $invoice->tax_amount,
             total: (int) $invoice->total_amount,

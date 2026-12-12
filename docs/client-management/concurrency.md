@@ -314,10 +314,7 @@ second waits on the agreement and finds the first one's invoice.
 
 ## Spending overpayment credit
 
-`issue()` spends credit: it caps the draft's credit line at what the company's
-pool still holds, then issues. The pool is derived, not stored — settled money
-over each live invoice's total, less the credit lines on charged invoices — and
-it is derived with ordinary reads. Under REPEATABLE READ an ordinary read returns
+At issue the system checks the reviewed source-to-charge allocation against current eligible funds. A different allocation requires refreshing the draft. Funding comes from canonical payments. The append-only journal fixes issue attribution and records holds and reversals. Under REPEATABLE READ an ordinary read returns
 the snapshot fixed by the transaction's *first* ordinary read, and taking a lock
 later does not refresh it. So before this section existed, the company lock
 serialised spenders without making them see each other: a transaction whose
@@ -346,7 +343,7 @@ Two shapes of stale snapshot, and what each now does:
 
 - **`issue()` owns its transaction.** The company is locked before its first
   ordinary read, so the snapshot starts after any competitor has committed. The
-  revision check passes by construction and the existing cap applies unchanged.
+  revision check passes by construction and the allocation must match the preview.
 - **The caller's transaction already read something** — `generateDue()` plans
   inside its transaction and then issues, and any caller can do the same. The
   snapshot predates `issue()`; if a pool change committed after it, the issue
@@ -356,27 +353,7 @@ Two shapes of stale snapshot, and what each now does:
 advances `credit_revision` through `recordPoolChange()`, in the same transaction
 as its change and under the company lock:
 
-| Writer | Pool effect | Participates |
-| --- | --- | --- |
-| `InvoiceLifecycleService::issue()` | Spends credit when it issues with a credit line | Yes, when a credit line survives the cap |
-| `InvoiceLifecycleService::setPaymentStatus()` (and the Stripe webhook, which calls it) | A payment leaving `succeeded` shrinks funding; entering it cannot create credit, because the total is capped | Yes, on every status change |
-| `InvoiceLifecycleService::setRefundedAmount()` (and the Stripe webhook) | A larger refund shrinks funding | Yes, on every change |
-| `InvoiceLifecycleService::applyPayment()` | A succeeded payment is capped at the balance, so it cannot create or remove credit | No |
-| `InvoiceLifecycleService::void()` | Releases credit a charged invoice spent (grows the pool); a paid invoice cannot be voided, so no funding is removed | No — growth only |
-| `InvoiceCorrectionService::correct()` | Credit lines are not correctable, and only an issued invoice with no payment attempt can be corrected, so neither side moves | No |
-| Draft regeneration (`applyCreditsToDraftInvoice()`) | Drafts do not consume | No |
-
-A writer that only *grows* the pool need not participate: a stale snapshot can
-then only under-state the credit, and the cap spends less than it could — the
-remainder stays in the pool for the next invoice, which is the cap's existing
-behaviour. The claim is therefore exactly this: **no participating shrink can be
-missed by a spend**. A new writer that can shrink the pool must call
-`recordPoolChange()`, or that claim no longer holds.
-
-**Credit sources today.** `applyPayment()` and `setPaymentStatus()` both cap a
-succeeded payment at the invoice, so the application cannot create new
-overpayment credit. The credit a pool holds is overpayment carried in from
-imported history, which is why the tests seed it as rows.
+An issue writes the allocation in the same transaction as its invoice. A permitted void or reopen records compensating movements. Purchase receipts, status changes, refund updates and operator decisions use the same account lock. Reservations and holds are part of available credit. A draft refresh replaces its preview without consuming funds. An unchanged amount from a different source still requires review.
 
 **Auditing a pool.** `svc:billing:audit-overpayment-credit` compares funded with
 consumed per workspace, company and currency in integer minor units. The ledger

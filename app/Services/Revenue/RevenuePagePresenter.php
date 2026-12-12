@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Support\Revenue\RevenueDashboard;
 use App\Support\Revenue\RevenueQuery;
+use Carbon\CarbonImmutable;
 
 /**
  * The revenue props of the Dashboard and of Client Overview, with every link
@@ -26,12 +27,13 @@ final class RevenuePagePresenter
     /** @return list<array{currency:string, amount:int}> */
     private function prepayments(Workspace $workspace, string $asOf): array
     {
+        $through = CarbonImmutable::parse($asOf);
         $rows = ClientInvoicePayment::query()
             ->join('client_invoices', 'client_invoices.id', '=', 'client_invoice_payments.client_invoice_id')
             ->where('client_invoice_payments.workspace_id', $workspace->id)->where('client_invoices.workspace_id', $workspace->id)
             ->where('client_invoices.invoice_kind', 'credit_purchase')
             ->whereIn('client_invoice_payments.status', ['succeeded', 'refunded', 'disputed'])
-            ->whereBetween('client_invoice_payments.received_on', [substr($asOf, 0, 7).'-01', $asOf])
+            ->whereBetween('client_invoice_payments.received_on', [$through->startOfMonth()->toDateString(), $through->toDateString()])
             ->groupBy('client_invoice_payments.currency')->orderBy('client_invoice_payments.currency')
             ->selectRaw('client_invoice_payments.currency, SUM(client_invoice_payments.amount) as gross')->get();
         $result = [];

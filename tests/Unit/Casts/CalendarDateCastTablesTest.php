@@ -112,6 +112,8 @@ final class CalendarDateCastTablesTest extends TestCase
             ClientInvoice::class => [
                 'id' => 'int',
                 'billing_eligibility_event_id' => 'integer',
+                'purchase_cancelled' => 'integer',
+                'credit_after_issue' => 'integer',
                 'issue_date' => DateOnly::class,
                 'due_date' => DateOnly::class,
                 'scheduled_issue_date' => DateOnly::class,
