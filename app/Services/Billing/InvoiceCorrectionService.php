@@ -410,6 +410,7 @@ final class InvoiceCorrectionService
     private function isMoneyCorrectable(ClientInvoiceLine $line, array $allocated): bool
     {
         return ! in_array((string) $line->type, InvoiceLineType::systemGeneratedValues(), true)
+            && (string) $line->type !== InvoiceLineType::CreditPurchase->value
             && (string) $line->type !== InvoiceLineType::Credit->value
             && ! in_array($line->id, $allocated, true);
     }

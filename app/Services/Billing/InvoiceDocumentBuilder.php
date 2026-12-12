@@ -103,6 +103,8 @@ final class InvoiceDocumentBuilder
             voidedOn: $invoice->voided_at?->format('Y-m-d'),
             sections: InvoiceDocumentGrouper::group($lines),
             lines: $lines,
+            creditApplied: -(int) $lineModels->where('type', 'credit')->sum('total_amount'),
+            creditAfterIssue: $invoice->getAttribute('credit_after_issue') === null ? null : (int) $invoice->getAttribute('credit_after_issue'),
             subtotal: (int) $invoice->subtotal_amount,
             tax: (int) $invoice->tax_amount,
             total: (int) $invoice->total_amount,

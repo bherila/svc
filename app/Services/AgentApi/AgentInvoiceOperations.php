@@ -62,6 +62,23 @@ final class AgentInvoiceOperations
     public function createDraft(User $actor, Workspace $workspace, string $client, string $key, array $body): ClientInvoice
     {
         $ids = $this->run('invoices.create_draft', $actor, $workspace, $client, $key, $body, function () use ($workspace, $body): string {
+            if (array_key_exists('credit_purchase', $body)) {
+                $data = $this->validateFields($body, [
+                    'company_id' => ['required', 'uuid'],
+                    'currency' => ['required', 'string', 'regex:/^[A-Z]{3}$/'],
+                    'credit_purchase' => ['required', 'array:amount,can_cover_retainer,can_cover_expenses'],
+                    'credit_purchase.amount' => ['required', 'integer', 'min:1', 'max:999999999'],
+                    'credit_purchase.can_cover_retainer' => ['sometimes', 'boolean:strict'],
+                    'credit_purchase.can_cover_expenses' => ['sometimes', 'boolean:strict'],
+                ]);
+                $company = ClientCompany::query()->where('workspace_id', $workspace->id)->where('public_id', $data['company_id'])->firstOrFail();
+                $purchase = $data['credit_purchase'];
+
+                return app(\App\Services\Billing\CreditPurchase::class)->draft(
+                    $workspace, $company, $data['currency'], (int) $purchase['amount'],
+                    $purchase['can_cover_retainer'] ?? true, $purchase['can_cover_expenses'] ?? true,
+                )->public_id;
+            }
             $rules = $this->draftRules(updating: false);
             // A number is unique within its workspace; asked here so a taken
             // one is a field error rather than a constraint violation.

@@ -1,4 +1,5 @@
 import { Head } from '@inertiajs/react';
+import { PurchaseForm } from '@/components/billing/purchase-form';
 import { InvoiceForm } from '@/components/billing/invoice-draft-form';
 import { InvoiceTable } from '@/components/clients/invoice-table';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -57,6 +58,13 @@ export default function ClientInvoices({
                             />
                         </CardContent>
                     </Card>
+                )}
+                {invoiceCreateHref && (
+                    <PurchaseForm
+                        key={company.id}
+                        href={invoiceCreateHref}
+                        clientId={company.id}
+                    />
                 )}
                 <InvoiceTable
                     invoices={invoices}

@@ -331,7 +331,7 @@ final class InvoiceFromTimeService
                 $line->timeEntries()->attach($entry->id, ['workspace_id' => $workspace->id]);
             }
 
-            $locked->refresh()->recalculateTotals();
+            app(OverpaymentCreditService::class)->applyCreditsToDraftInvoice($locked->refresh());
             // A selection a dispute took off is listed, tagged, so the draft
             // says what was left off and why (docs/ux-overhaul.md 7b″).
             $this->heldWork->adHoc($locked, $dropped);

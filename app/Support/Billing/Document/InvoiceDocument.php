@@ -62,6 +62,8 @@ final readonly class InvoiceDocument
         public ?string $payUrl,
         /** "Will be charged to Visa ending 4242 on 2026-12-01." when autopay will apply (#636). */
         public ?string $autopayNotice = null,
+        public int $creditApplied = 0,
+        public ?int $creditAfterIssue = null,
     ) {}
 
     public function statusLabel(): string
@@ -127,6 +129,8 @@ final readonly class InvoiceDocument
                 'total' => $this->total,
                 'paid' => $this->paid,
                 'balance' => $this->balance,
+                ...($this->creditApplied > 0 ? ['credit_applied' => $this->creditApplied] : []),
+                ...($this->creditAfterIssue !== null ? ['credit_after_issue' => $this->creditAfterIssue] : []),
             ],
             'statement' => $this->statement === [] ? null : [
                 'intro' => $this->statementIntro,

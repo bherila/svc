@@ -1,0 +1,197 @@
+<?php
+
+namespace App\Services\Billing\Balances;
+
+use App\Models\ClientCompany;
+use App\Models\ClientInvoice;
+use App\Support\Billing\InvoiceKind;
+use App\Support\Billing\InvoiceLineType;
+use App\Support\Billing\InvoiceStatus;
+use DomainException;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Scope all reads to one account. Canonical payment rows determine funding.
+ * Issued allocations fix attribution even when another payment is backdated.
+ *
+ * @phpstan-import-type Lot from CreditAllocator
+ * @phpstan-import-type Allocation from CreditAllocator
+ */
+final class CreditJournal
+{
+    private function events(ClientCompany $company, string $currency): Builder
+    {
+        return DB::table('account_credit_events')
+            ->where('workspace_id', $company->workspace_id)
+            ->where('client_company_id', $company->id)
+            ->where('currency', $currency);
+    }
+
+    /** @param  array<string, mixed>  $evidence */
+    public function append(ClientInvoice $invoice, string $kind, string $lot, int $amount, array $evidence, ?int $revision = null): void
+    {
+        DB::table('account_credit_events')->insert([
+            'workspace_id' => $invoice->workspace_id, 'client_company_id' => $invoice->client_company_id,
+            'currency' => $invoice->currency, 'invoice_id' => $invoice->id,
+            'revision' => $revision ?? $invoice->document_revision,
+            'kind' => $kind, 'lot' => $lot, 'amount' => $amount,
+            'evidence' => json_encode($evidence, JSON_THROW_ON_ERROR), 'created_at' => now(),
+        ]);
+    }
+
+    /**
+     * @param  iterable<ClientInvoice>  $invoices
+     * @return array{lots:list<Lot>, ledger:OverpaymentLedger, deficit:int}
+     */
+    public function account(ClientCompany $company, string $currency, iterable $invoices, int $consumed, bool $commit = false): array
+    {
+        $used = $funded = $order = $sources = $entries = $lots = [];
+        foreach ($this->events($company, $currency)->orderBy('id')->get() as $event) {
+            $key = (string) $event->lot;
+            if ($event->kind === 'funding') {
+                $order[$key] ??= (int) $event->id;
+                $funded[$key] = ($funded[$key] ?? 0) + (int) $event->amount;
+            } elseif (in_array($event->kind, ['apply', 'reverse'], true)) {
+                $used[$key] = ($used[$key] ?? 0) + (int) $event->amount;
+            }
+        }
+
+        foreach ($invoices as $invoice) {
+            $purchase = $invoice->invoice_kind === InvoiceKind::CreditPurchase->value;
+            $principal = max(0, $invoice->total_amount - (int) $invoice->getAttribute('purchase_cancelled'));
+            foreach ($invoice->payments->sortBy('id') as $payment) {
+                $net = $payment->status === 'succeeded' && $payment->currency === $currency
+                    ? max(0, $payment->amount - $payment->refunded_amount) : 0;
+                $face = min($net, $principal);
+                $principal -= $face;
+                $parts = ['overpayment' => $net - $face];
+                if ($purchase) {
+                    $parts = ['purchase' => $face] + $parts;
+                }
+                foreach ($parts as $kind => $amount) {
+                    $key = $kind.':'.$invoice->id.':'.$payment->id;
+                    if ($amount === 0 && ! isset($funded[$key])) {
+                        continue;
+                    }
+                    $sources[$key] = $invoice;
+                    $lots[$key] = [
+                        'key' => $key, 'available' => $amount,
+                        'retainer' => ! $purchase || (bool) $invoice->getAttribute('can_cover_retainer'),
+                        'expenses' => ! $purchase || (bool) $invoice->getAttribute('can_cover_expenses'),
+                    ];
+                    $delta = $amount - ($funded[$key] ?? 0);
+                    if ($commit && $delta !== 0) {
+                        $this->append($invoice, 'funding', $key, $delta, $lots[$key] + [
+                            'payment' => $payment->public_id, 'status' => $payment->status,
+                            'refunded' => $payment->refunded_amount, 'disputed' => $payment->disputed_amount,
+                        ]);
+                    }
+                }
+            }
+        }
+
+        // Stable sort retains invoice/payment order for the opening pool.
+        uksort($lots, static fn (string $a, string $b): int => ($order[$a] ?? PHP_INT_MAX) <=> ($order[$b] ?? PHP_INT_MAX));
+        $legacy = max(0, $consumed - array_sum($used));
+        $remaining = $deficit = 0;
+        foreach ($lots as $key => $lot) {
+            $source = $sources[$key];
+            $amount = $lot['available'];
+            $spent = $used[$key] ?? 0;
+            $opening = min($legacy, max(0, $amount - $spent));
+            $legacy -= $opening;
+            $spent += $opening;
+            $deficit += max(0, $spent - $amount);
+            $available = max(0, $amount - $spent);
+            $lots[$key]['available'] = $available;
+            $remaining += $available;
+            if ($amount > 0 || $spent > 0) {
+                $id = $source->id;
+                $entries[$id] ??= [
+                    'invoice_id' => $id, 'invoice_number' => $source->invoice_number,
+                    'overpaid' => 0.0, 'consumed' => 0.0, 'remaining' => 0.0,
+                ];
+                $entries[$id]['overpaid'] += $amount / 100;
+                $entries[$id]['consumed'] += $spent / 100;
+                $entries[$id]['remaining'] += $available / 100;
+            }
+        }
+        $deficit += $legacy + array_sum(array_diff_key($used, $lots));
+        if ($deficit > 0) {
+            foreach ($lots as $key => $lot) {
+                $lots[$key]['available'] = 0;
+            }
+        }
+
+        return [
+            'lots' => array_values($lots), 'deficit' => $deficit,
+            'ledger' => new OverpaymentLedger(array_values($entries), $deficit > 0 ? 0.0 : $remaining / 100),
+        ];
+    }
+
+    /**
+     * @param  list<Lot>  $lots
+     * @return array{allocations:list<Allocation>, applied:int, ambiguous:bool, digest:string}
+     */
+    public function preview(ClientInvoice $invoice, array $lots): array
+    {
+        $charges = [];
+        foreach ($invoice->lines()->where('workspace_id', $invoice->workspace_id)->orderBy('sort_order')->orderBy('id')->get() as $line) {
+            if ($line->type === 'credit') {
+                continue;
+            }
+            $charge = ['id' => $line->id, 'gross' => (int) $line->total_amount, 'tax' => (int) $line->tax_amount, 'type' => $line->type];
+            if ($invoice->invoice_kind === InvoiceKind::DeferredBuyDown->value && $line->type === 'adjustment'
+                && $line->sort_order === InvoiceLineType::DEFERRED_BUYDOWN_ADJUSTMENT_SORT_ORDER) {
+                $charge['discount'] = 'deferred_buydown';
+            }
+            $charges[] = $charge;
+        }
+        $plan = CreditAllocator::plan($lots, $charges);
+
+        return $plan + ['digest' => hash('sha256', json_encode([$charges, $plan], JSON_THROW_ON_ERROR))];
+    }
+
+    /** @param  list<Lot>  $lots */
+    public function spend(ClientInvoice $invoice, array $lots, int $expected): void
+    {
+        $plan = $this->preview($invoice, $lots);
+        if ($plan['applied'] !== $expected || $plan['digest'] !== $invoice->getAttribute('credit_preview')) {
+            throw new DomainException('Account credit changed. Regenerate the draft and review the amount due.');
+        }
+        $purchased = 0;
+        $components = [];
+        $policies = array_column($lots, null, 'key');
+        foreach ($plan['allocations'] as $allocation) {
+            $key = $allocation['key'];
+            $this->append($invoice, 'apply', $key, $allocation['gross'], $allocation + $policies[$key] + [
+                'provenance' => 'exact',
+            ], $invoice->reopened_at === null ? 1 : $invoice->document_revision + 1);
+            $id = $allocation['line'];
+            $components[$id] ??= ['settled_net' => 0, 'settled_tax' => 0];
+            $components[$id]['settled_net'] += $allocation['net'];
+            $components[$id]['settled_tax'] += $allocation['tax'];
+            if (str_starts_with($key, 'purchase:')) {
+                $purchased += $allocation['gross'];
+            }
+        }
+        foreach ($components as $id => $values) {
+            $invoice->lines()->where('workspace_id', $invoice->workspace_id)->whereKey($id)->update($values);
+        }
+        $invoice->lines()->where('workspace_id', $invoice->workspace_id)->where('type', 'credit')
+            ->update(['purchased_settlement' => $purchased]);
+        $invoice->setAttribute('credit_after_issue', array_sum(array_column($lots, 'available')) - $expected);
+    }
+
+    public function reverse(ClientInvoice $invoice, ClientCompany $company): void
+    {
+        $net = $this->events($company, $invoice->currency)->where('invoice_id', $invoice->id)
+            ->whereIn('kind', ['apply', 'reverse'])->groupBy('lot')->selectRaw('lot, SUM(amount) as spent')->get();
+        foreach ($net as $row) {
+            if ((int) $row->spent > 0) {
+                $this->append($invoice, 'reverse', (string) $row->lot, -(int) $row->spent, ['revision' => $invoice->document_revision]);
+            }
+        }
+    }
+}

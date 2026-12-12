@@ -7,6 +7,7 @@ use App\Exceptions\DisputedWorkChanged;
 use App\Exceptions\WorkOutsideAgreementSegment;
 use App\Models\ClientAgreement;
 use App\Models\ClientCompany;
+use App\Services\Billing\Balances\CreditJournal;
 use App\Models\ClientExpense;
 use App\Models\ClientInvoice;
 use App\Models\ClientInvoiceCorrection;
@@ -147,6 +148,9 @@ final class InvoiceLifecycleService
             if ($beforeGenerationRecorded !== null) {
                 $beforeGenerationRecorded($invoice);
             }
+            if (in_array($invoice->invoice_kind, [InvoiceKind::AdHoc->value, InvoiceKind::DeferredBuyDown->value], true)) {
+                $this->overpaymentCreditService->applyCreditsToDraftInvoice($invoice);
+            }
             $this->activities->record($workspace, $company, 'invoice.generated', $invoice, [
                 'invoice_kind' => $invoice->invoiceKindValue(),
                 'status' => 'draft',
@@ -170,6 +174,9 @@ final class InvoiceLifecycleService
             $locked = $this->lockInvoice($invoice, $workspace);
             if ($locked->status !== 'draft') {
                 throw new DomainException('Only draft invoices can be updated.');
+            }
+            if ($locked->invoice_kind === InvoiceKind::CreditPurchase->value) {
+                throw new DomainException('Edit a prepayment request through the purchase action.');
             }
             app(ExpenseInvoiceAllocations::class)->assertReplaceable($locked);
             $currency = MoneyService::currency($attributes['currency'] ?? $locked->currency);
@@ -200,6 +207,7 @@ final class InvoiceLifecycleService
             $locked->forceFill($updates)->save();
             $this->deferredWorkStatements->write($locked, null);
             $this->createLines($locked, $workspace, $lines, $subtotalOverrides);
+            $this->overpaymentCreditService->applyCreditsToDraftInvoice($locked);
             $this->activities->record(
                 $workspace,
                 $locked->clientCompany,
@@ -653,7 +661,15 @@ final class InvoiceLifecycleService
                 // ledger through a snapshot that starts after all of them.
                 $this->interimOverageGenerator()->assertClaimIssuable($locked, $agreement, $interimClaims[0], $interimClaims[1], $interimTime, $interimLedger);
             }
-            if ($this->capOverpaymentCreditAtIssue($locked)) {
+            if ($locked->invoice_kind === InvoiceKind::CreditPurchase->value) {
+                $only = $locked->lines()->where('workspace_id', $locked->workspace_id)->sole();
+                if ($only->type !== 'credit_purchase' || (float) $only->quantity !== 1.0 || $only->tax_amount !== 0
+                    || $locked->total_amount <= 0 || $locked->total_amount !== $only->unit_amount || $only->total_amount !== $only->unit_amount) {
+                    throw new DomainException('A purchase requires a single untaxed principal line.');
+                }
+            }
+            $spent = $this->commitCreditAtIssue($locked);
+            if ($spent) {
                 $this->overpaymentCreditService->recordPoolChange((int) $locked->workspace_id, (int) $company->id);
             }
 
@@ -690,7 +706,7 @@ final class InvoiceLifecycleService
                 'issue_date' => $issueDate,
                 'due_date' => $locked->due_date ?? $issueDate,
                 'issued_at' => $issuedAt,
-                'status' => 'issued',
+                'status' => $spent && $locked->total_amount === 0 ? 'paid' : 'issued',
                 'document_revision' => $revision,
                 'reissued_at' => $reissue ? $issuedAt : $locked->reissued_at,
                 'is_visible_to_client' => true,
@@ -1230,7 +1246,7 @@ final class InvoiceLifecycleService
      * Returns whether the invoice leaves here still spending credit - the
      * caller then records the pool change under the company lock it holds.
      */
-    private function capOverpaymentCreditAtIssue(ClientInvoice $invoice): bool
+    private function commitCreditAtIssue(ClientInvoice $invoice): bool
     {
         $creditLine = $invoice->lines()
             ->where('type', InvoiceLineType::Credit->value)
@@ -1245,27 +1261,22 @@ final class InvoiceLifecycleService
             return false;
         }
 
-        $applied = abs((int) $creditLine->total_amount);
-        $available = (int) round($this->overpaymentCreditService
-            ->availableCreditForCompany($company, (string) $invoice->currency) * 100);
+        $account = $this->overpaymentCreditService->account($company, $invoice->currency, true);
+        app(CreditJournal::class)->spend($invoice, $account['lots'], abs((int) $creditLine->total_amount));
 
-        if ($applied <= $available) {
-            return $applied > 0;
+        return true;
+    }
+
+    private function releaseCredit(ClientInvoice $invoice): void
+    {
+        if (! $invoice->lines()->where('workspace_id', $invoice->workspace_id)->where('type', 'credit')->exists()) {
+            return;
         }
-
-        if ($available <= 0) {
-            $creditLine->delete();
-        } else {
-            $creditLine->forceFill([
-                'unit_amount' => -$available,
-                'total_amount' => -$available,
-            ])->save();
+        $company = $this->overpaymentCreditService->lockForSpending($invoice->workspace_id, (int) $invoice->client_company_id);
+        if ($company instanceof ClientCompany) {
+            app(CreditJournal::class)->reverse($invoice, $company);
+            $this->overpaymentCreditService->recordPoolChange($invoice->workspace_id, $company->id);
         }
-
-        $invoice->refresh();
-        $invoice->recalculateTotals();
-
-        return $available > 0;
     }
 
     public function void(ClientInvoice $invoice, ?Workspace $workspace = null, ?string $reason = null): ClientInvoice
@@ -1294,6 +1305,7 @@ final class InvoiceLifecycleService
             $this->releaseAllocations($locked);
             $previousStatus = $locked->status;
             $this->accounting->ensure($locked);
+            $this->releaseCredit($locked);
             $this->accounting->reverse($locked, 'void', (string) $locked->document_revision);
             $locked->forceFill([
                 'status' => 'void',
@@ -1416,6 +1428,7 @@ final class InvoiceLifecycleService
                 ->where('type', InvoiceLineType::DeferredBuyDown->value)
                 ->get(['id', 'total_amount']);
             $this->accounting->ensure($locked);
+            $this->releaseCredit($locked);
             $this->accounting->reverse($locked, 'reopen', (string) $locked->document_revision);
 
             $settlementLineIds = $settlementLines->modelKeys();
@@ -2580,6 +2593,7 @@ final class InvoiceLifecycleService
         // twice. Validating on write does not cover this: an import, a
         // migration or a hand-repair can put such a row here without passing
         // through applyPayment().
+        $refunded = 0;
         $paid = 0;
         $hasDispute = false;
 
@@ -2600,12 +2614,29 @@ final class InvoiceLifecycleService
             // A succeeded payment net of refunds, and the undisputed part of a
             // partly disputed one.
             $paid += $payment->paidContribution();
+            $refunded += (int) $payment->refunded_amount;
             $hasDispute = $hasDispute || $paymentStatus === InvoicePaymentStatus::Disputed;
         }
 
+        $face = $invoice->total_amount;
+        if ($invoice->invoice_kind === InvoiceKind::CreditPurchase->value) {
+            $company = $this->overpaymentCreditService->lockForSpending($invoice->workspace_id, (int) $invoice->client_company_id);
+            if (! $company instanceof ClientCompany) {
+                throw new DomainException('Missing credit account.');
+            }
+            $cancelled = min($face, $refunded);
+            $change = $cancelled - (int) $invoice->getAttribute('purchase_cancelled');
+            if ($change !== 0) {
+                app(CreditJournal::class)->append($invoice, 'refund_cancellation', '', $change, ['refunded' => $refunded]);
+            }
+            $invoice->forceFill(['purchase_cancelled' => $cancelled])->save();
+            $face -= $cancelled;
+            $this->overpaymentCreditService->account($company, $invoice->currency, true);
+            $this->overpaymentCreditService->recordPoolChange($invoice->workspace_id, $company->id);
+        }
         $paid = min($paid, (int) $invoice->total_amount);
-        $balance = max(0, (int) $invoice->total_amount - $paid);
-        $status = InvoiceStatus::from($invoice->status)->withPayments($paid, (int) $invoice->total_amount, $hasDispute)->value;
+        $balance = max(0, $face - $paid);
+        $status = InvoiceStatus::from($invoice->status)->withPayments($paid, $face, $hasDispute)->value;
 
         $invoice->forceFill([
             'paid_amount' => $paid,

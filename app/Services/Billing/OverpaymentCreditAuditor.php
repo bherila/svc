@@ -77,7 +77,7 @@ final class OverpaymentCreditAuditor
         // payments and credit lines in one query each - so the query count
         // grows with the number of batches, not of invoices.
         $batches = DB::table('client_invoices')
-            ->select(['id', 'workspace_id', 'client_company_id', 'currency', 'status', 'total_amount'])
+            ->select(['id', 'workspace_id', 'client_company_id', 'currency', 'status', 'total_amount', 'invoice_kind'])
             ->when($workspace !== null, static fn ($invoices) => $invoices->where('workspace_id', $workspace?->id))
             ->orderBy('id')
             ->lazy(self::BATCH)
@@ -182,7 +182,7 @@ final class OverpaymentCreditAuditor
             $settled += $amount - $refunded;
         }
         if (in_array($status, $live, true)) {
-            $pool->fund(max(0, $settled - $total));
+            $pool->fund(max(0, $settled - ($invoice->invoice_kind === 'credit_purchase' ? 0 : $total)));
         }
 
         foreach ($credits as $credit) {

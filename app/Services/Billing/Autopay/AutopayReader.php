@@ -85,7 +85,7 @@ final class AutopayReader
         );
         $inFlight = $payments->contains(static fn (ClientInvoicePayment $payment): bool => $payment->hasUnreadableStatus()
             || $payment->status === InvoicePaymentStatus::Pending->value);
-        $on = $company->autopay_enabled_at !== null && $company->autopay_limit_amount !== null;
+        $on = $invoice->invoice_kind !== 'credit_purchase' && $company->autopay_enabled_at !== null && $company->autopay_limit_amount !== null;
 
         $facts = new AutopayFacts(
             invoiceStatus: (string) $invoice->status,
