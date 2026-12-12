@@ -1362,6 +1362,16 @@
             "mcp.switch:invoices.create_draft"
         ]
     },
+    "invoices.credit_decision": {
+        "scopes": [
+            "billing:write",
+            "billing:read"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.invoices"
+        ]
+    },
     "invoices.discard_draft": {
         "scopes": [
             "billing:write"

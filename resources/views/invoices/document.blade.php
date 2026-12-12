@@ -149,10 +149,19 @@
 @endforeach
 </table>
 <table class="summary">
-    <tr><td>Subtotal</td><td class="right">{{ F::money($document->subtotal) }}</td></tr>
+    <tr><td>Subtotal</td><td class="right">{{ F::money($document->subtotal + $document->creditApplied) }}</td></tr>
     <tr><td>Tax</td><td class="right">{{ F::money($document->tax) }}</td></tr>
+    @if ($document->creditApplied > 0)
+        <tr><td>Account credit applied</td><td class="right">{{ F::money(-$document->creditApplied) }}</td></tr>
+    @endif
     <tr class="total"><td>Total</td><td class="right">{{ F::money($document->total) }}</td></tr>
     <tr><td>Paid</td><td class="right">{{ F::money($document->paid) }}</td></tr>
+    @foreach ($document->purchase as $label => $amount)
+        <tr><td>Current · {{ $label }}</td><td class="right">{{ F::money($amount) }}</td></tr>
+    @endforeach
+    @if ($document->creditAfterIssue !== null)
+        <tr><td>Account balance after issue</td><td class="right">{{ F::money($document->creditAfterIssue) }}</td></tr>
+    @endif
     <tr><td>Balance</td><td class="right">{{ F::money($document->balance) }}</td></tr>
 </table>
 @if ($document->payUrl !== null)

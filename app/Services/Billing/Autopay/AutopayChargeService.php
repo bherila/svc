@@ -197,6 +197,7 @@ final class AutopayChargeService
             })
             ->whereNotNull('client_companies.autopay_enabled_at')
             ->whereIn('client_invoices.status', InvoiceStatus::collectible())
+            ->whereRaw("COALESCE(client_invoices.invoice_kind, '') <> 'credit_purchase'")
             ->where('client_invoices.balance_amount', '>', 0)
             ->where('client_invoices.is_visible_to_client', true)
             ->whereNotNull('client_invoices.due_date')

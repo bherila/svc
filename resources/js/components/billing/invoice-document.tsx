@@ -86,6 +86,9 @@ export type InvoiceDocumentData = {
         total: number;
         paid: number;
         balance: number;
+        credit_applied?: number;
+        credit_after_issue?: number;
+        purchase?: Record<string, number>;
     };
     statement: {
         intro: string;
@@ -378,8 +381,20 @@ export function InvoiceDocument({
                 <dl className="grid grid-cols-1 gap-1 text-sm sm:ml-auto sm:w-72">
                     {(
                         [
-                            ['Subtotal', document.totals.subtotal],
+                            [
+                                'Subtotal',
+                                document.totals.subtotal +
+                                    (document.totals.credit_applied ?? 0),
+                            ],
                             ['Tax', document.totals.tax],
+                            ...(document.totals.credit_applied
+                                ? [
+                                      [
+                                          'Account credit applied',
+                                          -document.totals.credit_applied,
+                                      ] as const,
+                                  ]
+                                : []),
                         ] as const
                     ).map(([label, amount]) => (
                         <div key={label} className="flex justify-between gap-4">
@@ -396,6 +411,20 @@ export function InvoiceDocument({
                     {(
                         [
                             ['Paid', document.totals.paid],
+                            ...Object.entries(
+                                document.totals.purchase ?? {},
+                            ).map(
+                                ([label, value]) =>
+                                    [`Current · ${label}`, value] as const,
+                            ),
+                            ...(document.totals.credit_after_issue !== undefined
+                                ? [
+                                      [
+                                          'Account balance after issue',
+                                          document.totals.credit_after_issue,
+                                      ] as const,
+                                  ]
+                                : []),
                             ['Balance', document.totals.balance],
                         ] as const
                     ).map(([label, amount]) => (

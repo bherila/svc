@@ -84,6 +84,7 @@ final class InvoiceFromTimeService
             [$lines, $subtotalOverrides] = $this->prepareLines($workspace, $locked->clientCompany, $attributes['currency'], $timeEntryIds, $manualLines, $locked);
             $updated = $this->invoices->updateDraft($locked, $workspace, $attributes, $lines, $subtotalOverrides);
             $this->attachTime($updated, $workspace, $lines);
+            app(OverpaymentCreditService::class)->applyCreditsToDraftInvoice($updated);
 
             return $updated->fresh(['lines', 'clientCompany']);
         });
@@ -165,6 +166,7 @@ final class InvoiceFromTimeService
                 'total_amount' => $total, 'balance_amount' => ClientInvoice::balanceOwed($total, $locked->paid_amount),
                 'lock_version' => $locked->lock_version + 1,
             ])->save();
+            app(OverpaymentCreditService::class)->applyCreditsToDraftInvoice($locked);
             app(ClientActivityRecorder::class)->record(
                 $workspace, $company, 'invoice.updated', $locked,
                 ['invoice_kind' => $locked->invoiceKindValue(), 'total_amount' => $locked->total_amount,
@@ -331,7 +333,7 @@ final class InvoiceFromTimeService
                 $line->timeEntries()->attach($entry->id, ['workspace_id' => $workspace->id]);
             }
 
-            $locked->refresh()->recalculateTotals();
+            app(OverpaymentCreditService::class)->applyCreditsToDraftInvoice($locked->refresh());
             // A selection a dispute took off is listed, tagged, so the draft
             // says what was left off and why (docs/ux-overhaul.md 7b″).
             $this->heldWork->adHoc($locked, $dropped);
@@ -475,7 +477,7 @@ final class InvoiceFromTimeService
     private function attachTime(ClientInvoice $invoice, Workspace $workspace, array $lines): void
     {
         foreach ($invoice->lines as $index => $line) {
-            if (isset($lines[$index]['_entry_id'])) {
+            if ($line->type !== 'credit' && isset($lines[$index]['_entry_id'])) {
                 $line->timeEntries()->attach($lines[$index]['_entry_id'], ['workspace_id' => $workspace->id]);
             }
         }

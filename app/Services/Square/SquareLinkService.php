@@ -11,6 +11,7 @@ use App\Models\SquareInvoiceCoverage;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Activity\ClientActivityRecorder;
+use App\Services\Billing\CreditPurchase;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Billing\InvoiceStatus;
 use App\Support\Concurrency\Locks;
@@ -62,6 +63,9 @@ final class SquareLinkService
                 // Next in lock order, before the hand-off checks lock anything else.
                 $this->lockSquareClaims($workspace);
                 abort_unless(AgentApiVersion::matches($locked, $expectedVersion), 409, 'The invoice has changed; read it and retry.');
+                if ($locked->invoice_kind === 'credit_purchase' && ($locked->balance_amount <= 0 || CreditPurchase::collectionHeld($locked))) {
+                    throw new DomainException('Resolve the purchase hold and confirm a collectible balance before linking to Square.');
+                }
                 if ($locked->status === InvoiceStatus::Void->value) {
                     throw new DomainException('A void invoice cannot be linked to Square.');
                 }
@@ -159,6 +163,9 @@ final class SquareLinkService
             return DB::transaction(function () use ($workspace, $invoice, $actor, $expectedVersion, $square): SquareInvoiceCoverage {
                 $locked = $this->lockInvoice($workspace, $invoice);
                 abort_unless(AgentApiVersion::matches($locked, $expectedVersion), 409, 'The invoice has changed; read it and retry.');
+                if ($locked->invoice_kind === 'credit_purchase' && ($locked->balance_amount <= 0 || CreditPurchase::collectionHeld($locked))) {
+                    throw new DomainException('Resolve the purchase hold and confirm a collectible balance before linking to Square.');
+                }
                 if ($locked->status === InvoiceStatus::Void->value) {
                     throw new DomainException('A void invoice covers nothing.');
                 }

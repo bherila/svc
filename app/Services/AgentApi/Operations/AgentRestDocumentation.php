@@ -1126,6 +1126,15 @@ final class AgentRestDocumentation
                 'response' => 'InvoiceDetailResponse',
                 'response_description' => 'Authorized invoice with browser payment URL',
             ],
+            'invoices.credit_decision' => [
+                'method' => 'POST',
+                'scopes' => ['billing:write', 'billing:read'],
+                'description' => 'Record a workspace manager decision on a prepaid balance. No money is sent.',
+                'parameters' => ['WorkspaceId', 'IdempotencyKey'],
+                'request' => 'CreditDecisionRequest',
+                'response' => 'InvoiceMutationResponse',
+                'response_description' => 'Authorized result',
+            ],
             'invoices.hold_delivery' => [
                 'method' => 'POST',
                 'scopes' => ['billing:write', 'billing:read'],

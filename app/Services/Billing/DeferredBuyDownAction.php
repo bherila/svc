@@ -157,6 +157,10 @@ final class DeferredBuyDownAction
                     $lineTax += (int) $line->tax_amount;
                 }
                 $invoice->storeTotalsFromLines($lineTotal, $lineTax);
+                $credits = app(OverpaymentCreditService::class);
+                if ($invoice->getAttribute('credit_preview') !== null || $credits->availableCreditForCompany($company, $invoice->currency) > 0) {
+                    $credits->refreshExistingDraft($invoice);
+                }
                 $this->activities->record($workspace, $company, 'invoice.updated', $invoice, [
                     'invoice_kind' => $invoice->invoiceKindValue(), 'total_amount' => $invoice->total_amount,
                     'currency' => $invoice->currency, 'settled_deferred_entry_count' => count($ids),

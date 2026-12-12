@@ -25,6 +25,7 @@ final class RevenueBandTest extends TestCase
         'milestone' => RevenueBand::OverageAndOther,
         'adjustment' => RevenueBand::OverageAndOther,
         'reconciliation' => RevenueBand::OverageAndOther,
+        'credit_purchase' => RevenueBand::OverageAndOther,
         'credit' => RevenueBand::OverageAndOther,
         'expense' => RevenueBand::Expenses,
     ];

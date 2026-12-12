@@ -1,5 +1,14 @@
 import { Head } from '@inertiajs/react';
+import {
+    CreditAccounts,
+    RequestDetail,
+} from '@/components/billing/credit-accounts';
+import type {
+    CreditAccount,
+    CreditRequest,
+} from '@/components/billing/credit-accounts';
 import { InvoiceForm } from '@/components/billing/invoice-draft-form';
+import { PurchaseForm } from '@/components/billing/purchase-form';
 import { InvoiceTable } from '@/components/clients/invoice-table';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import WorkspaceShell from '@/layouts/workspace-shell';
@@ -24,6 +33,10 @@ export default function ClientInvoices({
     company,
     invoice_base_href: invoiceBaseHref,
     invoice_create_href: invoiceCreateHref = null,
+    credit_purchase_href: purchaseHref = null,
+    credit_requests: requests = [],
+    credit_accounts: accounts = [],
+    credit_decision_href: decisionHref = null,
     invoices,
 }: {
     company: { id: string; name: string };
@@ -34,6 +47,10 @@ export default function ClientInvoices({
      * the client's own copy of this page), and then the form is not drawn.
      */
     invoice_create_href?: string | null;
+    credit_purchase_href?: string | null;
+    credit_requests?: CreditRequest[];
+    credit_accounts?: CreditAccount[];
+    credit_decision_href?: string | null;
     invoices: CompanyInvoice[];
 }) {
     return (
@@ -45,6 +62,15 @@ export default function ClientInvoices({
                 <h1 className="text-2xl font-semibold tracking-tight">
                     Invoices
                 </h1>
+                <CreditAccounts accounts={accounts} href={decisionHref} />
+                {decisionHref &&
+                    requests.map((request) => (
+                        <RequestDetail
+                            key={request.invoice}
+                            href={decisionHref}
+                            request={request}
+                        />
+                    ))}
                 {invoiceCreateHref !== null && (
                     <Card>
                         <CardHeader>
@@ -57,6 +83,13 @@ export default function ClientInvoices({
                             />
                         </CardContent>
                     </Card>
+                )}
+                {purchaseHref && (
+                    <PurchaseForm
+                        key={company.id}
+                        href={purchaseHref}
+                        clientId={company.id}
+                    />
                 )}
                 <InvoiceTable
                     invoices={invoices}

@@ -31,6 +31,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int $sort_order
  */
 #[Fillable([
+    'purchased_settlement', 'settled_net', 'settled_tax',
     'workspace_id', 'client_invoice_id', 'type', 'description', 'quantity',
     'client_project_id', 'unit_amount', 'tax_amount', 'total_amount', 'sort_order',
     // Restored ledger detail. Without these here a model create silently drops

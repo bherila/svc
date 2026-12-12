@@ -12,6 +12,8 @@ use App\Models\Workspace;
 use App\Services\Authorization\AgentAccess;
 use App\Services\Billing\CadencePeriodGuard;
 use App\Services\Billing\ClientInvoicingService;
+use App\Services\Billing\CreditOperations;
+use App\Services\Billing\CreditPurchase;
 use App\Services\Billing\InvoiceCorrectionService;
 use App\Services\Billing\InvoiceDocumentBuilder;
 use App\Services\Billing\InvoiceEmailService;
@@ -62,6 +64,23 @@ final class AgentInvoiceOperations
     public function createDraft(User $actor, Workspace $workspace, string $client, string $key, array $body): ClientInvoice
     {
         $ids = $this->run('invoices.create_draft', $actor, $workspace, $client, $key, $body, function () use ($workspace, $body): string {
+            if (array_key_exists('credit_purchase', $body)) {
+                $data = $this->validateFields($body, [
+                    'company_id' => ['required', 'uuid'],
+                    'currency' => ['required', 'string', 'regex:/^[A-Z]{3}$/'],
+                    'credit_purchase' => ['required', 'array:amount,can_cover_retainer,can_cover_expenses'],
+                    'credit_purchase.amount' => ['required', 'integer', 'min:1', 'max:999999999'],
+                    'credit_purchase.can_cover_retainer' => ['sometimes', 'boolean:strict'],
+                    'credit_purchase.can_cover_expenses' => ['sometimes', 'boolean:strict'],
+                ]);
+                $company = ClientCompany::query()->where('workspace_id', $workspace->id)->where('public_id', $data['company_id'])->firstOrFail();
+                $purchase = $data['credit_purchase'];
+
+                return app(CreditPurchase::class)->draft(
+                    $workspace, $company, $data['currency'], (int) $purchase['amount'],
+                    $purchase['can_cover_retainer'] ?? true, $purchase['can_cover_expenses'] ?? true,
+                )->public_id;
+            }
             $rules = $this->draftRules(updating: false);
             // A number is unique within its workspace; asked here so a taken
             // one is a field error rather than a constraint violation.
@@ -382,6 +401,29 @@ final class AgentInvoiceOperations
             'service_period_end' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
             'is_visible_to_client' => ['sometimes', 'boolean:strict'],
         ];
+    }
+
+    /** @param array<string, mixed> $body */
+    public function creditDecision(User $actor, Workspace $workspace, string $client, string $key, array $body): ClientInvoice
+    {
+        $ids = $this->run('invoices.credit_decision', $actor, $workspace, $client, $key, $body, function () use ($workspace, $actor, $key, $client, $body): string {
+            $input = $this->validateFields($body, [
+                'expected_version' => ['required', 'string', 'size:64'],
+                'invoice' => ['required', 'uuid'], 'payment' => ['nullable', 'uuid'],
+                'action' => ['required', 'in:cancel,reserve,release,writeoff,recovery,terms,refresh'],
+                'amount' => ['required_unless:action,terms,refresh', 'integer', 'min:1'],
+                'can_cover_retainer' => ['required_if:action,terms', 'boolean:strict'],
+                'can_cover_expenses' => ['required_if:action,terms', 'boolean:strict'],
+                'receipt' => ['nullable', 'uuid'], 'reason' => ['required', 'string', 'max:500'],
+            ]);
+            $invoice = $this->invoice($workspace, $input['invoice']);
+            $input['key'] = hash('sha256', json_encode([$client, $key], JSON_THROW_ON_ERROR));
+            app(CreditOperations::class)->record($workspace, $invoice->clientCompany, $actor, $input);
+
+            return $invoice->public_id;
+        });
+
+        return $this->invoice($workspace, $ids[0]);
     }
 
     private function authorize(User $actor, Workspace $workspace): void

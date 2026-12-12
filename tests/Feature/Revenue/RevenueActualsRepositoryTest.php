@@ -88,6 +88,24 @@ final class RevenueActualsRepositoryTest extends TestCase
         $this->assertSame([100000, -8500, 0], $this->bands(RevenueActuals::monthly($actuals->collected)[$mine['alpha']->id]['2026-05']));
     }
 
+    public function test_purchased_credit_keeps_service_value_and_cash_only_covers_the_retainer(): void
+    {
+        $mine = $this->revenueWorkspace('synthetic');
+        $work = $this->revenueInvoice($mine['workspace'], $mine['alpha'], $mine['agreement'], 'paid', CarbonImmutable::parse('2026-04-01'), [
+            ['retainer', 10000, 0, '2026-04-01', null],
+            ['additional_hours', 10000, 1000, '2026-04-01', null],
+            ['credit', -11000, 0, null, null],
+        ], '2026-04-01');
+        $work->forceFill(['credit_after_issue' => 0])->save();
+        $work->lines()->where('type', 'additional_hours')->update(['settled_net' => 10000, 'settled_tax' => 1000]);
+        $work->lines()->where('type', 'credit')->update(['purchased_settlement' => 11000]);
+        $this->revenuePayment($mine['workspace'], $work, '2026-04-02', 10000, 0);
+        $actuals = app(RevenueActualsRepository::class)->load($mine['workspace'], CarbonImmutable::parse(self::AS_OF));
+        $id = $mine['alpha']->id;
+        $this->assertSame([10000, 10000, 0], $this->bands(RevenueActuals::monthly($actuals->invoiced)[$id]['2026-04']));
+        $this->assertSame([10000, 0, 0], $this->bands(RevenueActuals::monthly($actuals->collected)[$id]['2026-04']));
+    }
+
     public function test_the_number_of_queries_does_not_grow_with_the_invoices_read(): void
     {
         $small = $this->revenueWorkspace('small');

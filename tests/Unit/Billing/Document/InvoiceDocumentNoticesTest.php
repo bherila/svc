@@ -20,6 +20,17 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(InvoiceDocumentLine::class)]
 final class InvoiceDocumentNoticesTest extends TestCase
 {
+    public function test_account_totals_preserve_a_zero_issue_snapshot(): void
+    {
+        $document = $this->document();
+        self::assertSame(0, $document->creditApplied);
+        $settled = new InvoiceDocument(...[...get_object_vars($document), 'creditApplied' => 1000, 'creditAfterIssue' => 0]);
+        self::assertSame(1000, $settled->toArray()['totals']['credit_applied']);
+        self::assertSame(0, $settled->toArray()['totals']['credit_after_issue']);
+        $purchase = new InvoiceDocument(...[...get_object_vars($document), 'purchase' => ['funded' => 80]]);
+        self::assertSame(['funded' => 80], $purchase->toArray()['totals']['purchase']);
+    }
+
     public function test_only_the_operator_copy_has_the_banner(): void
     {
         $this->assertSame('Administrator copy: includes internal descriptions', InvoiceDocumentNotices::audienceBanner(InvoiceLineDetail::OPERATOR));

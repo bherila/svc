@@ -12,6 +12,7 @@ final readonly class InvoiceLineFacts
     {
         return new self([...$this->data,
             'kind' => $kind, 'reverses_id' => $entryId,
+            ...(isset($this->data['purchased_settlement']) ? ['purchased_settlement' => -MinorUnits::from($this->data['purchased_settlement'])] : []),
             'net_amount' => -MinorUnits::from($this->data['net_amount']),
             'tax_amount' => -MinorUnits::from($this->data['tax_amount']),
             'total_amount' => -MinorUnits::from($this->data['total_amount']),

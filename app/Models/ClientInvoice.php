@@ -36,6 +36,8 @@ use RuntimeException;
  * @property CarbonImmutable|null $cycle_start
  * @property CarbonImmutable|null $cycle_end
  * @property CarbonImmutable|null $paid_on
+ * @property int $purchase_cancelled
+ * @property int|null $credit_after_issue
  * @property int $lock_version
  * @property int $document_revision
  * @property string|null $automatic_delivery_status
@@ -61,6 +63,7 @@ use RuntimeException;
  * @property int|null $billing_eligibility_event_id first issue's immutable eligibility boundary
  */
 #[Fillable([
+    'can_cover_retainer', 'can_cover_expenses', 'purchase_cancelled', 'credit_after_issue', 'credit_preview',
     'workspace_id', 'client_company_id', 'client_agreement_id', 'client_billing_schedule_id',
     'invoice_number', 'status', 'document_revision', 'issue_date', 'due_date', 'service_period_start',
     'service_period_end', 'currency', 'subtotal_amount', 'tax_amount', 'total_amount',
@@ -82,7 +85,7 @@ use RuntimeException;
     // stale-draft audit reads, never a trigger: nothing issues on it.
     'scheduled_issue_date',
 ])]
-#[Hidden(['id', 'workspace_id', 'client_company_id', 'client_agreement_id', 'client_billing_schedule_id', 'notes', 'void_reason', 'reopen_reason', 'hours_statement', 'deferred_work_statement', 'catch_up_basis', 'held_work_basis', 'pricing_basis', 'billing_eligibility_event_id'])]
+#[Hidden(['credit_preview', 'credit_after_issue', 'id', 'workspace_id', 'client_company_id', 'client_agreement_id', 'client_billing_schedule_id', 'notes', 'void_reason', 'reopen_reason', 'hours_statement', 'deferred_work_statement', 'catch_up_basis', 'held_work_basis', 'pricing_basis', 'billing_eligibility_event_id'])]
 class ClientInvoice extends Model implements WorkspaceOwned
 {
     use BelongsToWorkspace, HasPublicId, IncrementsAgentRevision;
@@ -97,6 +100,8 @@ class ClientInvoice extends Model implements WorkspaceOwned
     {
         return [
             'billing_eligibility_event_id' => 'integer',
+            'purchase_cancelled' => 'integer',
+            'credit_after_issue' => 'integer',
             'issue_date' => DateOnly::class,
             'due_date' => DateOnly::class,
             'scheduled_issue_date' => DateOnly::class,

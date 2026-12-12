@@ -68,7 +68,7 @@ final class SystemOnlyLineTypesTest extends TestCase
     public static function systemOnly(): iterable
     {
         foreach ([
-            'carried_deferred_applied', 'carried_deferred_billed', 'credit', 'expense',
+            'carried_deferred_applied', 'carried_deferred_billed', 'credit_purchase', 'credit', 'expense',
             'retainer', 'prior_month_retainer', 'prior_month_billable', 'additional_hours', 'deferred_buydown',
         ] as $type) {
             yield $type => [$type];

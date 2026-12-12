@@ -11529,6 +11529,66 @@
                 "x-mcp-tool": "invoices.list"
             }
         },
+        "/workspaces/{workspace}/credit-decisions": {
+            "post": {
+                "operationId": "invoices.credit_decision",
+                "description": "Record a workspace manager decision on a prepaid balance. No money is sent.",
+                "security": [
+                    {
+                        "oauth2": [
+                            "billing:write",
+                            "billing:read"
+                        ]
+                    },
+                    {
+                        "apiToken": []
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CreditDecisionRequest"
+                            }
+                        }
+                    }
+                },
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/WorkspaceId"
+                    },
+                    {
+                        "$ref": "#/components/parameters/IdempotencyKey"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Authorized result",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/InvoiceMutationResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                },
+                "x-agent-effect": "local_write",
+                "x-agent-idempotent": true,
+                "x-agent-write-safety": {
+                    "idempotency_key": "header",
+                    "expected_version": true
+                },
+                "x-svc-flags": [
+                    "AGENT_API_WRITES_ENABLED",
+                    "AGENT_API_INVOICE_WRITES_ENABLED"
+                ]
+            }
+        },
         "/workspaces/{workspace}/invoices/{invoice}/discard": {
             "post": {
                 "operationId": "invoices.discard_draft",
@@ -23635,6 +23695,7 @@
                                 "fee_amount",
                                 "net_amount",
                                 "refunded_amount",
+                                "prepayment",
                                 "updated_at"
                             ],
                             "properties": {
@@ -23683,6 +23744,9 @@
                                 },
                                 "refunded_amount": {
                                     "type": "integer"
+                                },
+                                "prepayment": {
+                                    "type": "boolean"
                                 },
                                 "updated_at": {
                                     "type": [
@@ -23756,6 +23820,7 @@
                                 "effective_on",
                                 "service_period_start",
                                 "service_period_end",
+                                "purchased_settlement",
                                 "updated_at"
                             ],
                             "properties": {
@@ -23849,6 +23914,9 @@
                                     ],
                                     "format": "date"
                                 },
+                                "purchased_settlement": {
+                                    "type": "integer"
+                                },
                                 "updated_at": {
                                     "type": [
                                         "string",
@@ -23921,7 +23989,9 @@
                                         "expenses_passed_through",
                                         "dispute_movements",
                                         "net_cash",
-                                        "unattributed_refunds"
+                                        "unattributed_refunds",
+                                        "prepayments_received",
+                                        "prepayments_applied"
                                     ],
                                     "properties": {
                                         "month": {
@@ -23956,6 +24026,12 @@
                                             "type": "integer"
                                         },
                                         "unattributed_refunds": {
+                                            "type": "integer"
+                                        },
+                                        "prepayments_received": {
+                                            "type": "integer"
+                                        },
+                                        "prepayments_applied": {
                                             "type": "integer"
                                         }
                                     }
@@ -27949,6 +28025,67 @@
                     }
                 }
             },
+            "CreditDecisionRequest": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "invoice",
+                    "action",
+                    "expected_version",
+                    "reason"
+                ],
+                "properties": {
+                    "invoice": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "action": {
+                        "type": "string",
+                        "enum": [
+                            "cancel",
+                            "reserve",
+                            "release",
+                            "writeoff",
+                            "recovery",
+                            "terms",
+                            "refresh"
+                        ]
+                    },
+                    "expected_version": {
+                        "type": "string",
+                        "minLength": 64,
+                        "maxLength": 64
+                    },
+                    "payment": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "uuid"
+                    },
+                    "receipt": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "uuid"
+                    },
+                    "amount": {
+                        "type": "integer",
+                        "minimum": 1
+                    },
+                    "reason": {
+                        "type": "string",
+                        "maxLength": 500
+                    },
+                    "can_cover_retainer": {
+                        "type": "boolean"
+                    },
+                    "can_cover_expenses": {
+                        "type": "boolean"
+                    }
+                }
+            },
             "Currency": {
                 "type": "string",
                 "pattern": "^[A-Z]{3}$"
@@ -30813,6 +30950,28 @@
                         "type": "boolean",
                         "default": false,
                         "description": "Whether the client portal shows the draft. Issuing always makes the invoice visible."
+                    },
+                    "credit_purchase": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                            "amount"
+                        ],
+                        "properties": {
+                            "amount": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 999999999
+                            },
+                            "can_cover_retainer": {
+                                "type": "boolean",
+                                "default": true
+                            },
+                            "can_cover_expenses": {
+                                "type": "boolean",
+                                "default": true
+                            }
+                        }
                     }
                 }
             },
@@ -31249,7 +31408,8 @@
                     "interim_overage",
                     "terminal",
                     "ad_hoc",
-                    "deferred_buydown"
+                    "deferred_buydown",
+                    "credit_purchase"
                 ]
             },
             "InvoiceLine": {

@@ -134,7 +134,7 @@ final class CreditSpendConcurrencyTest extends TestCase
             $this->assertSame(10000, $consumed, 'Whichever issue won, the credit was spent once. '.$context);
             $this->assertOutcomeIsDefined($heldResult, $held, $context);
             $this->assertOutcomeIsDefined($competitorResult, $competitor, $context);
-            $this->assertSame('success', $competitorResult['outcome'], $context);
+            $this->assertSame($heldOutcome === 'success' ? 'refused' : 'success', $competitorResult['outcome'], $context);
             $this->assertSame($competitorCommitsWhileHeld, $competitorCommittedWhileHeld, $context);
             $this->assertSame($heldOutcome, $heldResult['outcome'], $context);
         } finally {

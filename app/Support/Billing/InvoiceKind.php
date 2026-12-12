@@ -15,6 +15,7 @@ enum InvoiceKind: string
     case CadencePeriod = 'cadence_period';
     case InterimOverage = 'interim_overage';
     case Terminal = 'terminal';
+    case CreditPurchase = 'credit_purchase';
     case AdHoc = 'ad_hoc';
     case DeferredBuyDown = 'deferred_buydown';
 
@@ -56,14 +57,14 @@ enum InvoiceKind: string
     {
         return match ($this) {
             self::CadencePeriod, self::InterimOverage, self::Terminal, self::DeferredBuyDown => true,
-            self::AdHoc => false,
+            self::CreditPurchase, self::AdHoc => false,
         };
     }
 
     /** @return list<string> Explicit settlements retain their lines and claims during replay. */
     public static function preservedHistoryValues(): array
     {
-        return [self::AdHoc->value, self::DeferredBuyDown->value];
+        return [self::CreditPurchase->value, self::AdHoc->value, self::DeferredBuyDown->value];
     }
 
     /**
@@ -74,7 +75,7 @@ enum InvoiceKind: string
      */
     public static function cycleGuardExclusions(): array
     {
-        return [self::InterimOverage->value, self::AdHoc->value, self::DeferredBuyDown->value];
+        return [self::InterimOverage->value, self::CreditPurchase->value, self::AdHoc->value, self::DeferredBuyDown->value];
     }
 
     /**

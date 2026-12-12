@@ -93,15 +93,15 @@ final class DeferredBuyDownSelectionTest extends TestCase
     public function test_the_settlement_kind_preserves_history_without_claiming_a_cadence_cycle(): void
     {
         foreach (InvoiceKind::cases() as $candidate) {
-            $this->assertSame($candidate !== InvoiceKind::AdHoc, $candidate->requiresCompleteServicePeriod());
+            $this->assertSame(! in_array($candidate, [InvoiceKind::AdHoc, InvoiceKind::CreditPurchase], true), $candidate->requiresCompleteServicePeriod());
         }
-        $this->assertEqualsCanonicalizing(['interim_overage', 'ad_hoc', 'deferred_buydown'], InvoiceKind::cycleGuardExclusions());
+        $this->assertEqualsCanonicalizing(['interim_overage', 'ad_hoc', 'credit_purchase', 'deferred_buydown'], InvoiceKind::cycleGuardExclusions());
         $kind = InvoiceKind::DeferredBuyDown;
         $this->assertSame('deferred_buydown', $kind->value);
         $this->assertTrue($kind->requiresCompleteServicePeriod());
         $this->assertContains($kind->value, InvoiceKind::cycleGuardExclusions());
         $this->assertNotContains($kind->value, InvoiceKind::matchedByCycle());
-        $this->assertEqualsCanonicalizing(['ad_hoc', 'deferred_buydown'], InvoiceKind::preservedHistoryValues());
+        $this->assertEqualsCanonicalizing(['ad_hoc', 'credit_purchase', 'deferred_buydown'], InvoiceKind::preservedHistoryValues());
     }
 
     private function agreement(): ClientAgreement

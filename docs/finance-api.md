@@ -803,3 +803,15 @@ including any tax; no tax apportionment is inferred from a partial payment.
 Pass-through expense lines are included in invoiced net and also shown in
 `expenses_passed_through` so a consumer can exclude them. All amounts are minor
 units in the workspace's single currency.
+
+## Prepayment reconciliation
+
+Use `invoices.create_draft` with `company_id`, `currency` and a single `credit_purchase` object containing integer minor-unit `amount` and optional booleans `can_cover_retainer` and `can_cover_expenses`. Omit ordinary lines. Supply the usual idempotency key. The REST operation `invoices.credit_decision` takes the invoice, expected version, action and reason. Monetary decisions take an amount. Reserve, release, writeoff and recovery identify the source payment. Recovery also identifies the replacement receipt. A changed payload requires a fresh key.
+
+- In `finance.invoice_lines.list`, exclude the principal line of type `credit_purchase` from service sales. On a credit line add signed `purchased_settlement` back to the signed service calculation. An ordinary overpayment retains its existing treatment. Reversals carry the opposite sign.
+- In `finance.cash_income.list`, `prepayment` identifies purchase-related cash. Count the original gross receipt once and use dated movements for refunds and disputes. Applying credit creates no receipt.
+- In `finance.income.yearly`, `prepayments_received` and `prepayments_applied` identify different events. A $1,000 receipt, $600 service settlement and $400 return give $600 net cash and $600 service value. The service invoice retains its recorded tax. The purchase records zero service tax under this product policy.
+
+These measures do not select an income-tax method. See [account reconciliation](client-management/overpayment-credits.md).
+
+For a private movement export, run `php artisan svc:billing:audit-overpayment-credit --workspace=PUBLIC_ID --movements --format=json`. Each JSON line contains a journal sequence, currency, lot, invoice revision, signed minor units, record time and evidence. Group by company and currency. Add funding deltas and subtract applications and their signed reversals. Reservations and releases affect availability only. Exposure, recovery and writeoff explain shortfalls. Recovery receipts already reduce the funding total. Never sum all movement kinds as cash. Treat this export as private billing data.

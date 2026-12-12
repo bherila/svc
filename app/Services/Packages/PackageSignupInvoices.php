@@ -11,6 +11,7 @@ use App\Models\Workspace;
 use App\Services\Billing\ClientInvoicingService;
 use App\Services\Billing\InvoiceLifecycleService;
 use App\Services\Billing\InvoiceNumberAllocator;
+use App\Services\Billing\OverpaymentCreditService;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Billing\InvoiceKind;
 use App\Support\Billing\InvoiceLineType;
@@ -152,7 +153,7 @@ final class PackageSignupInvoices
                 'client_agreement_id' => $agreement->id,
             ]);
         }
-        $invoice->recalculateTotals();
+        app(OverpaymentCreditService::class)->applyCreditsToDraftInvoice($invoice);
     }
 
     private function setupFeeOnly(Workspace $workspace, ClientCompany $company, ClientAgreement $agreement, PackageTerms $terms): ClientInvoice

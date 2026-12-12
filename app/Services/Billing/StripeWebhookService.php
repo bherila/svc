@@ -7,6 +7,7 @@ use App\Models\ClientInvoicePayment;
 use App\Models\ClientStripeEvent;
 use App\Models\ClientStripePaymentMethod;
 use App\Models\Workspace;
+use App\Services\Billing\Balances\CreditJournal;
 use App\Services\Payments\StripeEventRoute;
 use App\Support\Billing\InvoicePaymentStatus;
 use App\Support\Billing\StripeCustomerDefault;
@@ -291,13 +292,15 @@ final class StripeWebhookService
         $standingRefunds = null;
         $type = (string) $event->type;
         if (str_starts_with($type, 'payment_intent.') || str_starts_with($type, 'charge.') || in_array($type, self::REFUND_UPDATES, true)) {
-            $probe = $this->paymentQuery($object)->first(['workspace_id', 'lock_version']);
+            $probe = $this->paymentQuery($object)->first(['workspace_id', 'lock_version', 'client_invoice_id']);
             $paymentWorkspaceId = $probe !== null && $probe->workspace_id > 0 ? $probe->workspace_id : null;
             // Every refund correction is read from the current refund list,
             // including charge.refunded: Stripe does not promise that its
             // aggregate excludes a refund that later failed. Capture the local
             // revision before HTTP, then refuse a read overtaken by a write.
-            if ($probe !== null && $paymentWorkspaceId !== null && ($type === 'charge.refunded' || $this->isUndoneRefund($type, $object))) {
+            if ($probe !== null && $paymentWorkspaceId !== null && ($type === 'charge.refunded' || $this->isUndoneRefund($type, $object)
+                || (in_array($type, self::REFUND_UPDATES, true) && ClientInvoice::query()->where('workspace_id', $paymentWorkspaceId)
+                    ->whereKey($probe->client_invoice_id)->where('invoice_kind', 'credit_purchase')->exists()))) {
                 $standingRefunds = [...$this->standingRefundTotal($object, $type === 'charge.refunded'), 'version' => $probe->lock_version];
             }
         }
@@ -397,7 +400,7 @@ final class StripeWebhookService
 
     /**
      * @param  array<string, mixed>  $object
-     * @param  array{amount: int, currency: string, version: int}|null  $standingRefunds  current standing refunds for a charge.refunded or undone-refund event, and the payment revision read before Stripe was asked
+     * @param  array{amount: int, pending: int, currency: string, version: int}|null  $standingRefunds  current standing refunds for a charge.refunded or undone-refund event, and the payment revision read before Stripe was asked
      */
     private function handleInvoiceEvent(Event $event, array $object, ClientStripeEvent $ledger, ?int $paymentWorkspaceId, ?array $standingRefunds): void
     {
@@ -439,6 +442,22 @@ final class StripeWebhookService
             // so an older one cannot let a still older event through.
             $older = $this->isOlderPaymentEvent($payment, $providerCreatedAt, InvoicePaymentStatus::Refunded->value);
             $this->invoices->setRefundedAmount($payment, $standingRefunds['amount']);
+            $request = ClientInvoice::query()->where('workspace_id', $payment->workspace_id)
+                ->whereKey($payment->client_invoice_id)->where('invoice_kind', 'credit_purchase')->tap(Locks::forUpdate())->first();
+            if ($request !== null) {
+                $lot = 'purchase:'.$request->id.':'.$payment->id;
+                app(CreditJournal::class)->append($request, 'refund_snapshot', $lot, 0, [
+                    'event' => (string) $event->id, 'payment' => $payment->public_id,
+                    'standing_minor' => $standingRefunds['amount'], 'pending_minor' => $standingRefunds['pending'],
+                ]);
+                $held = (int) DB::table('account_credit_events')->where('workspace_id', $request->workspace_id)
+                    ->where('invoice_id', $request->id)->where('lot', $lot)->where('kind', 'processor_hold')->sum('amount');
+                if ($held !== $standingRefunds['pending']) {
+                    app(CreditJournal::class)->append($request, 'processor_hold', $lot, $standingRefunds['pending'] - $held, [
+                        'event' => (string) $event->id, 'payment' => $payment->public_id,
+                    ]);
+                }
+            }
             if (! $older) {
                 $this->recordPaymentEvent($payment, $providerCreatedAt, (string) $event->id);
             }
@@ -491,7 +510,7 @@ final class StripeWebhookService
      * not failed or been canceled - totalled, as Stripe reports them now.
      *
      * @param  array<string, mixed>  $object  the charge or refund the event reported
-     * @return array{amount: int, currency: string}
+     * @return array{amount: int, pending: int, currency: string}
      *
      * @see https://docs.stripe.com/refunds#handle-failed-refunds
      * @see https://docs.stripe.com/api/refunds/list
@@ -504,7 +523,7 @@ final class StripeWebhookService
             throw new \DomainException('The Stripe refund does not identify its charge.');
         }
         $currency = is_string($object['currency'] ?? null) ? strtoupper($object['currency']) : '';
-        $total = 0;
+        $pending = $total = 0;
         $cursor = null;
         $seen = [];
         try {
@@ -543,10 +562,13 @@ final class StripeWebhookService
                             throw new StripeEventMustBeRetried('Stripe refunds exceed the supported amount; retry the event.');
                         }
                         $total += $amount;
+                        if ($status !== 'succeeded') {
+                            $pending += $amount;
+                        }
                     }
                 }
                 if (! $hasMore) {
-                    return ['amount' => $total, 'currency' => $currency];
+                    return ['amount' => $total, 'pending' => $pending, 'currency' => $currency];
                 }
             }
         } catch (ApiErrorException|\RuntimeException) {

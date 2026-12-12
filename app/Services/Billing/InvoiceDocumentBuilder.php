@@ -10,6 +10,7 @@ use App\Models\ClientInvoice;
 use App\Models\ClientInvoiceLine;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Authorization\PortalAccess;
 use App\Services\Billing\Autopay\AutopayReader;
 use App\Services\Files\AttachmentAudience;
 use App\Services\Files\AttachmentReader;
@@ -78,7 +79,31 @@ final class InvoiceDocumentBuilder
             ->first();
         $issuer = Workspace::query()->whereKey($invoice->workspace_id)->first();
 
-        $payUrl = $company !== null && InvoiceDocumentNotices::offersPayLink(
+        $applied = 0;
+        foreach ($lineModels as $line) {
+            if ($line->type === 'credit') {
+                $applied -= $line->total_amount;
+            }
+        }
+        $canSeeAccount = ($invoice->credit_after_issue !== null || $invoice->invoice_kind === 'credit_purchase')
+            && $company instanceof ClientCompany && $viewer instanceof User
+            && app(PortalAccess::class)->visibleProjectIds($company, $viewer) === null;
+        $purchase = [];
+        if ($invoice->invoice_kind === 'credit_purchase' && $canSeeAccount) {
+            $account = app(OverpaymentCreditService::class)->account($company, $invoice->currency);
+            $purchase = ['Canceled principal' => $invoice->purchase_cancelled, 'Refunded' => 0, 'Funded' => 0, 'Used' => 0, 'Unreserved' => 0];
+            foreach ($invoice->payments()->where('workspace_id', $invoice->workspace_id)->get() as $payment) {
+                $purchase['Refunded'] += $payment->refunded_amount;
+            }
+            foreach ($account['positions'] as $source) {
+                if ($source['invoice'] === $invoice->public_id && is_int($source['funded']) && is_int($source['used']) && is_int($source['available'])) {
+                    $purchase['Funded'] += $source['funded'];
+                    $purchase['Used'] += $source['used'];
+                    $purchase['Unreserved'] += $source['available'];
+                }
+            }
+        }
+        $payUrl = $company !== null && ! CreditPurchase::collectionHeld($invoice) && InvoiceDocumentNotices::offersPayLink(
             $mode,
             (string) $invoice->status,
             (int) $invoice->balance_amount,
@@ -103,6 +128,9 @@ final class InvoiceDocumentBuilder
             voidedOn: $invoice->voided_at?->format('Y-m-d'),
             sections: InvoiceDocumentGrouper::group($lines),
             lines: $lines,
+            creditApplied: $applied,
+            creditAfterIssue: $canSeeAccount ? $invoice->credit_after_issue : null,
+            purchase: $purchase,
             subtotal: (int) $invoice->subtotal_amount,
             tax: (int) $invoice->tax_amount,
             total: (int) $invoice->total_amount,

@@ -298,6 +298,7 @@ Route::prefix('v1')
         $workspaceOperation('time_entries.approve', [AgentTimeEntryMutationController::class, 'approve']);
         $workspaceOperation('time_entries.settle_dispute', [AgentDisputeController::class, 'settleTime'])
             ->whereUuid('entry');
+        $workspaceOperation('invoices.credit_decision', [AgentInvoiceOperationsController::class, 'creditDecision']);
         $workspaceOperation('invoices.hold_delivery', [AgentInvoiceOperationsController::class, 'hold'])
             ->whereUuid('invoice');
         $workspaceOperation('invoices.release_delivery', [AgentInvoiceOperationsController::class, 'release'])

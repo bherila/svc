@@ -6,10 +6,12 @@ use App\Models\ClientCompany;
 use App\Models\ClientInvoice;
 use App\Models\ClientInvoiceLine;
 use App\Models\ClientInvoicePayment;
+use App\Services\Billing\Balances\CreditJournal;
 use App\Services\Billing\Balances\OverpaymentLedger;
+use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Billing\CreditPoolChanged;
+use App\Support\Billing\InvoiceKind;
 use App\Support\Billing\InvoiceLineType;
-use App\Support\Billing\InvoicePaymentStatus;
 use App\Support\Billing\InvoiceStatus;
 use App\Support\Concurrency\Locks;
 use DomainException;
@@ -29,10 +31,6 @@ class OverpaymentCreditService
     /**
      * Total credit currently available for a company, in dollars.
      *
-     * available_credit =
-     *     Σ max(0, total_payments − invoice_total)   (non-void invoices)
-     *   − Σ |credit line_total|                      (on issued/paid invoices)
-     *
      * Drafts don't count as "consumed" since they regenerate freely.
      */
     public function availableCreditForCompany(ClientCompany $company, string $currency): float
@@ -40,6 +38,77 @@ class OverpaymentCreditService
         $ledger = $this->buildLedger($company, $currency);
 
         return $ledger->totalRemaining;
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function requests(ClientCompany $company): array
+    {
+        $rows = ClientInvoice::query()->where('workspace_id', $company->workspace_id)->where('client_company_id', $company->id)
+            ->whereIn('status', InvoiceStatus::live())->where(function (Builder $query): void {
+                $query->where('invoice_kind', 'credit_purchase')->orWhere('status', 'draft');
+            })->orderByDesc('id')->get();
+        $accounts = [];
+        $result = [];
+        foreach ($rows as $invoice) {
+            $purchase = $invoice->invoice_kind === 'credit_purchase';
+            $currency = $invoice->currency;
+            if (! $purchase && $invoice->status !== 'draft') {
+                continue;
+            }
+            $accounts[$currency] ??= $this->account($company, $currency);
+            $account = $accounts[$currency];
+            $unspent = array_sum(array_column($account['positions'], 'available'));
+            if (! $purchase && $unspent === 0 && $invoice->getAttribute('credit_preview') === null) {
+                continue;
+            }
+            $plan = $purchase ? null : app(CreditJournal::class)->preview($invoice, $account['lots']);
+            $result[] = [
+                'invoice' => $invoice->public_id, 'version' => AgentApiVersion::for($invoice),
+                'number' => $invoice->invoice_number, 'currency' => $currency, 'purchase' => $purchase,
+                'draft' => $invoice->status === InvoiceStatus::Draft->value,
+                'requested' => $invoice->total_amount, 'paid' => $invoice->paid_amount,
+                'outstanding' => $invoice->balance_amount, 'cancelled' => $invoice->purchase_cancelled,
+                'retainer' => (bool) $invoice->getAttribute('can_cover_retainer'), 'expenses' => (bool) $invoice->getAttribute('can_cover_expenses'),
+                'unspent' => $unspent, 'eligible' => $plan['applied'] ?? 0, 'ambiguous' => $plan['ambiguous'] ?? false,
+            ];
+        }
+
+        return $result;
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function statements(ClientCompany $company, bool $operator = false): array
+    {
+        $currencies = ClientInvoice::query()->where('workspace_id', $company->workspace_id)
+            ->where('client_company_id', $company->id)->whereIn('status', InvoiceStatus::charged())
+            ->distinct()->pluck('currency');
+        $statements = [];
+        foreach ($currencies as $currency) {
+            if (! is_string($currency)) {
+                throw new DomainException('Unreadable credit currency.');
+            }
+            $account = $this->account($company, $currency);
+            $positions = array_values($account['positions']);
+            if ($positions === [] && $account['deficit'] === 0) {
+                continue;
+            }
+            if (! $operator) {
+                foreach ($positions as $i => $position) {
+                    if (! $position['visible']) {
+                        $positions[$i]['number'] = 'Account credit';
+                    }
+                    $entries = is_array($position['history']) ? $position['history'] : [];
+                    $positions[$i]['history'] = array_values(array_filter($entries, static fn (mixed $entry): bool => is_array($entry) && $entry['visible'] === true));
+                    unset($positions[$i]['version'], $positions[$i]['payment'], $positions[$i]['invoice']);
+                }
+            }
+            $statements[] = [
+                'currency' => $currency, 'spendable' => array_sum(array_column($account['lots'], 'available')),
+                'deficit' => $account['deficit'], 'positions' => $positions,
+            ];
+        }
+
+        return $statements;
     }
 
     /**
@@ -132,6 +201,14 @@ class OverpaymentCreditService
      */
     public function buildLedger(ClientCompany $company, string $currency): OverpaymentLedger
     {
+        return $this->account($company, $currency)['ledger'];
+    }
+
+    /**
+     * @return array{positions:array<string, array<string, mixed>>, ledger:OverpaymentLedger, deficit:int, lots:list<array{key:string, available:int, retainer:bool, expenses:bool}>}
+     */
+    public function account(ClientCompany $company, string $currency, bool $commit = false): array
+    {
         // Credit never crosses currencies. A pool built from every invoice would
         // let a USD overpayment be subtracted numerically from a EUR invoice.
         $invoices = ClientInvoice::query()
@@ -139,8 +216,11 @@ class OverpaymentCreditService
             ->where('client_company_id', $company->id)
             ->where('currency', $currency)
             ->whereIn('status', InvoiceStatus::live())
+            ->orderBy('id')
             ->with(['payments' => function ($payments) use ($company): void {
                 $payments->where('workspace_id', $company->workspace_id);
+            }, 'lines' => function ($lines) use ($company): void {
+                $lines->where('workspace_id', $company->workspace_id)->where('type', 'credit')->orderBy('id');
             }])
             ->get();
         $hasForeignPayments = ClientInvoicePayment::query()
@@ -175,57 +255,8 @@ class OverpaymentCreditService
                 .'established and no credit can be derived. Classify or correct that payment status first.'
             );
         }
-        // The engine reasons in whole currency units; this schema stores minor
-        // units. Convert at the boundary, never inside the arithmetic.
 
-        $totalConsumed = $this->totalConsumed($company, $currency);
-        $totalOverpaid = 0.0;
-
-        /** @var list<array{invoice_id: int, invoice_number: string|null, overpaid: float, consumed: float, remaining: float}> $entries */
-        $entries = [];
-
-        foreach ($invoices as $invoice) {
-            // Only settled money, net of refunds. A pending, failed, disputed or
-            // refunded payment is not collected cash and must not become credit
-            // the client can spend.
-            $settled = $invoice->payments
-                ->where('status', InvoicePaymentStatus::Succeeded->value)
-                ->sum(fn ($payment): int => (int) $payment->amount - (int) $payment->refunded_amount);
-            $paymentsTotal = ((int) $settled) / 100;
-            $invoiceTotal = ((int) $invoice->total_amount) / 100;
-            $overpaid = round(max(0.0, $paymentsTotal - $invoiceTotal), 2);
-            if ($overpaid <= 0.0) {
-                continue;
-            }
-            $totalOverpaid += $overpaid;
-            $entries[] = [
-                'invoice_id' => (int) $invoice->id,
-                'invoice_number' => $invoice->invoice_number,
-                'overpaid' => $overpaid,
-                'consumed' => 0.0, // Filled in below (FIFO).
-                'remaining' => $overpaid,
-            ];
-        }
-
-        // Distribute consumed amount against overpaid invoices FIFO by invoice id.
-        usort($entries, fn (array $a, array $b): int => $a['invoice_id'] <=> $b['invoice_id']);
-        $remainingToDistribute = $totalConsumed;
-        foreach ($entries as $i => $entry) {
-            if ($remainingToDistribute <= 0.0) {
-                break;
-            }
-            $consume = min($entry['remaining'], $remainingToDistribute);
-            $entries[$i]['consumed'] = round($consume, 2);
-            $entries[$i]['remaining'] = round($entry['remaining'] - $consume, 2);
-            $remainingToDistribute -= $consume;
-        }
-
-        $totalRemaining = round(max(0.0, $totalOverpaid - $totalConsumed), 2);
-
-        return new OverpaymentLedger(
-            entries: $entries,
-            totalRemaining: $totalRemaining,
-        );
+        return app(CreditJournal::class)->account($company, $currency, $invoices, $commit);
     }
 
     /**
@@ -234,6 +265,17 @@ class OverpaymentCreditService
      *
      * Never takes the invoice below $0 — any unused credit rolls forward.
      */
+    public function refreshExistingDraft(ClientInvoice $invoice): void
+    {
+        $lines = static fn () => ClientInvoiceLine::query()->where('workspace_id', $invoice->workspace_id)
+            ->where('client_invoice_id', $invoice->id)->orderBy('id');
+        $current = $lines()->tap(Locks::forUpdate())->get()->toArray();
+        if ($lines()->get()->toArray() !== $current) {
+            throw new DomainException('This invoice changed. Reload it before refreshing credit.');
+        }
+        $this->applyCreditsToDraftInvoice($invoice);
+    }
+
     public function applyCreditsToDraftInvoice(ClientInvoice $invoice): void
     {
         if ($invoice->status !== 'draft') {
@@ -267,22 +309,20 @@ class OverpaymentCreditService
         // The stored totals were reduced by the credit line just deleted, and
         // issue() trusts them. Recalculate on every path out of here, not only
         // the one that writes a replacement.
-        $available = $this->availableCreditForCompany($company, (string) $invoice->currency);
-        if ($available <= 0.0) {
+        if ($invoice->invoice_kind === InvoiceKind::CreditPurchase->value) {
+            return;
+        }
+        $account = $this->account($company, $invoice->currency);
+        if ($account['ledger']->totalRemaining <= 0) {
+            $invoice->setAttribute('credit_preview', null);
             $this->recalculateTotals($invoice);
 
             return;
         }
-
-        // Recompute the draft's pre-credit subtotal from line items (after the
-        // stale credit was deleted above). We never take an invoice negative
-        // — any excess credit stays in the pool for the next draft.
-        $subtotal = ((int) ClientInvoiceLine::query()
-            ->where('workspace_id', $invoice->workspace_id)
-            ->where('client_invoice_id', $invoice->id)
-            ->sum('total_amount')) / 100;
-        $applied = round(min($available, max(0.0, $subtotal)), 2);
-        if ($applied <= 0.0) {
+        $preview = app(CreditJournal::class)->preview($invoice, $account['lots']);
+        $appliedMinor = $preview['applied'];
+        $invoice->setAttribute('credit_preview', $appliedMinor > 0 ? $preview['digest'] : null);
+        if ($appliedMinor <= 0) {
             $this->recalculateTotals($invoice);
 
             return;
@@ -293,13 +333,11 @@ class OverpaymentCreditService
             ->where('client_invoice_id', $invoice->id)
             ->max('sort_order') ?? 0);
 
-        $appliedMinor = (int) round($applied * 100);
-
         ClientInvoiceLine::create([
             'workspace_id' => $invoice->workspace_id,
             'client_invoice_id' => $invoice->id,
             'client_agreement_id' => $invoice->client_agreement_id,
-            'description' => 'Credit from prior overpayments',
+            'description' => 'Account credit applied',
             'type' => InvoiceLineType::Credit->value,
             'quantity' => '1',
             'hours' => null,
@@ -311,25 +349,6 @@ class OverpaymentCreditService
         ]);
 
         $this->recalculateTotals($invoice);
-    }
-
-    /**
-     * Sum of absolute credit amounts on all non-draft, non-void invoices for a
-     * company. Only these count as "consumed" because drafts regenerate freely.
-     */
-    protected function totalConsumed(ClientCompany $company, string $currency): float
-    {
-        $sum = (int) ClientInvoiceLine::query()
-            ->join('client_invoices', 'client_invoices.id', '=', 'client_invoice_lines.client_invoice_id')
-            ->where('client_invoices.workspace_id', $company->workspace_id)
-            ->where('client_invoices.client_company_id', $company->id)
-            ->where('client_invoices.currency', $currency)
-            ->where('client_invoice_lines.workspace_id', $company->workspace_id)
-            ->whereIn('client_invoices.status', InvoiceStatus::charged())
-            ->where('client_invoice_lines.type', InvoiceLineType::Credit->value)
-            ->sum('client_invoice_lines.total_amount');
-
-        return round(abs($sum) / 100, 2);
     }
 
     /**

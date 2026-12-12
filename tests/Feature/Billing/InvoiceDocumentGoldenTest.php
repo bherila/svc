@@ -43,6 +43,7 @@ class InvoiceDocumentGoldenTest extends TestCase
         'prior_month_retainer' => 'Prior month retainer',
         'prior_month_billable' => 'Prior month billable',
         'additional_hours' => 'Additional hours',
+        'credit_purchase' => 'Credit purchase',
         'credit' => 'Credit',
         'expense' => 'Expense',
         'milestone' => 'Milestone',
@@ -134,7 +135,7 @@ class InvoiceDocumentGoldenTest extends TestCase
             ['description' => 'Synthetic credit applied', 'type' => 'Credit', 'quantity' => '1.0000', 'unit' => '-50.00', 'tax' => '0.00', 'total' => '-50.00'],
         ], $facts['lines']);
         $this->assertSame([
-            'Subtotal' => '1,900.00', 'Tax' => '50.00', 'Total' => '1,950.00', 'Paid' => '250.00', 'Balance' => '1,700.00',
+            'Subtotal' => '1,950.00', 'Tax' => '50.00', 'Account credit applied' => '-50.00', 'Total' => '1,950.00', 'Paid' => '250.00', 'Balance' => '1,700.00',
         ], $facts['totals']);
     }
 

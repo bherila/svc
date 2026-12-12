@@ -5,10 +5,19 @@ namespace Tests\Feature\Billing;
 use App\Models\ClientCompany;
 use App\Models\ClientInvoice;
 use App\Models\ClientInvoiceLine;
+use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Billing\CreditOperations;
+use App\Services\Billing\CreditPurchase;
+use App\Services\Billing\InvoiceDocumentBuilder;
+use App\Services\Billing\InvoiceLifecycleService;
 use App\Services\Billing\OverpaymentCreditService;
+use App\Support\AgentApi\AgentApiVersion;
+use App\Support\Billing\InvoiceLineDetail;
 use App\Support\Billing\InvoiceLineType;
+use DomainException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Tests\Concerns\WritesLegacyCrossTenantRows;
 use Tests\TestCase;
 
@@ -36,6 +45,279 @@ final class OverpaymentCreditServiceTest extends TestCase
         $this->company = ClientCompany::query()->create([
             'workspace_id' => $this->workspace->id, 'name' => 'Credit Client', 'slug' => 'credit-client',
         ]);
+    }
+
+    private function funded(int $face, int $amount): ClientInvoice
+    {
+        $service = app(InvoiceLifecycleService::class);
+        $invoice = $service->issue(app(CreditPurchase::class)->draft($this->workspace, $this->company, 'USD', $face), $this->workspace);
+        $service->applyPayment($invoice, [
+            'currency' => 'USD', 'amount' => $amount, 'method' => 'ach', 'status' => 'succeeded',
+        ], $this->workspace);
+
+        return $invoice->refresh();
+    }
+
+    private function bill(string $number, int $amount): ClientInvoice
+    {
+        $service = app(InvoiceLifecycleService::class);
+        $draft = $service->createDraft($this->workspace, $this->company, [
+            'invoice_number' => $number, 'currency' => 'USD',
+        ], [['type' => 'milestone', 'description' => 'Synthetic work', 'quantity' => '1', 'unit_amount' => $amount]]);
+
+        return $service->issue($draft, $this->workspace);
+    }
+
+    private function decide(ClientInvoice $request, string $action, int $amount, ?string $receipt = null): void
+    {
+        $operator = User::factory()->create();
+        $this->workspace->memberships()->create(['user_id' => $operator->id, 'role' => 'admin']);
+        $input = [
+            'expected_version' => AgentApiVersion::for($request->refresh()), 'invoice' => $request->public_id,
+            'payment' => $request->payments()->sole()->public_id, 'action' => $action, 'amount' => $amount,
+            'reason' => 'Synthetic settlement', 'key' => 'synthetic-'.$action, 'receipt' => $receipt,
+        ];
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            app(CreditOperations::class)->record($this->workspace, $this->company, $operator, $input);
+        }
+    }
+
+    public function test_surge_balance_carries_across_invoices_when_purchases_are_disabled(): void
+    {
+        $this->funded(500000, 500000);
+        config(['billing.credit_purchases_enabled' => false]);
+        $first = $this->bill('SYNTH-FIRST', 320000);
+        $this->assertSame(0, $first->balance_amount);
+        $this->assertSame(1800.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $this->assertSame(70000, $this->bill('SYNTH-SECOND', 250000)->balance_amount);
+        $this->assertSame(180000, (int) $first->refresh()->getAttribute('credit_after_issue'));
+        $this->assertSame(0.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $this->expectException(DomainException::class);
+        app(CreditPurchase::class)->draft($this->workspace, $this->company, 'USD', 1);
+    }
+
+    public function test_reservation_becomes_a_refund_and_only_unfunded_principal_can_be_cancelled(): void
+    {
+        $request = $this->funded(120000, 100000);
+        $this->decide($request, 'reserve', 40000);
+        $this->assertTrue(CreditPurchase::collectionHeld($request));
+        $this->assertSame(10000, $this->bill('SYNTH-RESERVED', 70000)->balance_amount);
+        $payment = $request->payments()->sole();
+        app(InvoiceLifecycleService::class)->setRefundedAmount($payment, 40000, $this->workspace);
+        $this->assertFalse(CreditPurchase::collectionHeld($request->refresh()));
+        $this->assertSame(20000, $request->balance_amount);
+        $this->decide($request, 'cancel', 20000);
+        $this->assertSame(0, $request->refresh()->balance_amount);
+        $this->assertSame(120000, $request->total_amount);
+        $this->assertSame(60000, (int) $request->getAttribute('purchase_cancelled'));
+        $this->assertSame(0, $this->service()->account($this->company, 'USD')['deficit']);
+    }
+
+    public function test_recovery_and_writeoff_only_resolve_the_selected_consumed_shortfall(): void
+    {
+        $source = $this->funded(100000, 100000);
+        $work = $this->bill('SYNTH-CONSUMED', 70000);
+        $lifecycle = app(InvoiceLifecycleService::class);
+        $lifecycle->setRefundedAmount($source->payments()->sole(), 50000, $this->workspace);
+        $other = $this->funded(30000, 30000);
+        $this->assertSame(0.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $this->decide($source, 'recovery', 12000, $other->payments()->sole()->public_id);
+        $this->assertSame(8000, $this->service()->account($this->company, 'USD')['deficit']);
+        $this->decide($source, 'writeoff', 8000);
+        $this->assertSame(180.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $this->assertSame(0, $work->refresh()->balance_amount);
+    }
+
+    public function test_authorized_processor_payments_after_a_partial_refund_still_fund_the_request(): void
+    {
+        $service = app(InvoiceLifecycleService::class);
+        $request = $this->funded(100000, 30000);
+        $service->setRefundedAmount($request->payments()->sole(), 10000, $this->workspace);
+        $this->assertSame(70000, $request->refresh()->balance_amount);
+        foreach (['succeeded', 'pending'] as $state) {
+            $payment = $service->applyPayment($request->refresh(), [
+                'amount' => 35000, 'currency' => 'USD', 'method' => 'stripe', 'status' => $state,
+                'provider' => 'stripe', 'provider_payment_identifier' => 'pi_synthetic_'.$state,
+            ], $this->workspace);
+            if ($state === 'pending') {
+                $service->setPaymentStatus($payment, 'succeeded', $this->workspace);
+            }
+        }
+        $this->assertSame(900.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $this->assertSame(0, $request->refresh()->balance_amount);
+        $service->applyPayment($request, [
+            'amount' => 1000, 'currency' => 'USD', 'method' => 'stripe', 'status' => 'succeeded',
+            'provider' => 'stripe', 'provider_payment_identifier' => 'pi_synthetic_late',
+        ], $this->workspace);
+        $this->assertSame(900.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $this->assertSame(1000, array_sum(array_column($this->service()->account($this->company, 'USD')['positions'], 'reserved')));
+    }
+
+    public function test_a_reversed_ordinary_overpayment_can_be_resolved_without_rewriting_the_consumer(): void
+    {
+        $source = $this->invoice('SYNTH-ORIGINAL', 'paid', 10000, paid: 15000);
+        $consumer = $this->bill('SYNTH-SPENT', 5000);
+        app(InvoiceLifecycleService::class)->setRefundedAmount($source->payments()->sole(), 5000, $this->workspace);
+        $this->assertSame(5000, $this->service()->account($this->company, 'USD')['deficit']);
+        $receipt = $this->funded(4000, 4000);
+        $this->decide($source, 'recovery', 3000, $receipt->payments()->sole()->public_id);
+        $this->decide($source, 'writeoff', 2000);
+        $this->assertSame(10.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $this->assertSame(0, $consumer->refresh()->balance_amount);
+    }
+
+    public function test_a_refunded_recovery_cannot_displace_a_funded_replacement(): void
+    {
+        $service = app(InvoiceLifecycleService::class);
+        $source = $this->funded(10000, 10000);
+        $this->bill('SYNTH-REPLACEMENT', 10000);
+        $service->setRefundedAmount($source->payments()->sole(), 10000, $this->workspace);
+        $first = $this->funded(10000, 10000)->payments()->sole();
+        $this->decide($source, 'recovery', 10000, $first->public_id);
+        $service->setRefundedAmount($first, 6000, $this->workspace);
+        self::assertSame(6000, $this->service()->account($this->company, 'USD')['deficit']);
+        $second = $this->funded(6000, 6000)->payments()->sole();
+        $this->decide($source, 'recovery', 6000, $second->public_id);
+        self::assertSame(0, $this->service()->account($this->company, 'USD')['deficit']);
+        self::assertSame(0.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $service->setRefundedAmount($first->refresh(), 0, $this->workspace);
+        self::assertSame(60.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+    }
+
+    public function test_ordinary_restoration_permanently_releases_recovery(): void
+    {
+        $source = $this->invoice('SYNTH-RESTORED', 'paid', 10000, paid: 15000);
+        $this->bill('SYNTH-SPENT', 5000);
+        $service = app(InvoiceLifecycleService::class);
+        $payment = $source->payments()->sole();
+        $service->setRefundedAmount($payment, 5000, $this->workspace);
+        $receipt = $this->funded(5000, 5000)->payments()->sole();
+        $this->decide($source, 'recovery', 5000, $receipt->public_id);
+        $service->setRefundedAmount($payment->refresh(), 0, $this->workspace);
+        self::assertSame(50.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $service->setRefundedAmount($payment->refresh(), 5000, $this->workspace);
+        self::assertSame(5000, $this->service()->account($this->company, 'USD')['deficit']);
+    }
+
+    public function test_restoration_releases_only_the_redundant_recovery_once(): void
+    {
+        $source = $this->funded(100000, 100000);
+        $this->bill('SYNTH-RECOVER', 70000);
+        $payment = $source->payments()->sole();
+        $service = app(InvoiceLifecycleService::class);
+        $service->setRefundedAmount($payment, 50000, $this->workspace);
+        $replacement = $this->funded(20000, 20000);
+        $this->decide($source, 'recovery', 20000, $replacement->payments()->sole()->public_id);
+        foreach ([50000 => 0.0, 40000 => 100.0, 0 => 500.0] as $refund => $expected) {
+            $service->setRefundedAmount($payment->refresh(), $refund, $this->workspace);
+            $this->assertSame($expected, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        }
+        $service->setRefundedAmount($payment->refresh(), 50000, $this->workspace);
+        $this->assertSame(20000, $this->service()->account($this->company, 'USD')['deficit']);
+    }
+
+    public function test_purchases_fund_incrementally_and_do_not_spend_other_credit(): void
+    {
+        $purchases = app(CreditPurchase::class);
+        $lifecycle = app(InvoiceLifecycleService::class);
+        $draft = $purchases->draft($this->workspace, $this->company, 'USD', 100000, false, false);
+        $invoice = $lifecycle->issue($draft, $this->workspace);
+        $this->assertNull($invoice->getAttribute('credit_preview'));
+        $this->assertNull($invoice->getAttribute('credit_after_issue'));
+        $this->assertSame(0.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        foreach ([30000 => 300.0, 70000 => 1000.0] as $amount => $expected) {
+            for ($retry = 0; $retry < 2; $retry++) {
+                $lifecycle->applyPayment($invoice->refresh(), [
+                    'amount' => $amount, 'method' => 'ach', 'status' => 'succeeded', 'currency' => 'USD',
+                    'idempotency_key' => 'synthetic-'.$amount,
+                ], $this->workspace);
+                $this->assertSame($expected, $this->service()->availableCreditForCompany($this->company, 'USD'));
+            }
+        }
+        $this->assertSame(0.0, $this->service()->availableCreditForCompany($this->company, 'EUR'));
+        $next = $purchases->draft($this->workspace, $this->company, 'USD', 10000);
+        $this->assertSame(10000, $next->total_amount);
+        $this->assertSame('credit_purchase', $next->lines->sole()->type);
+        $this->assertSame(1000.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+    }
+
+    public function test_refund_removes_unused_funds_then_holds_only_the_consumed_shortfall(): void
+    {
+        $lifecycle = app(InvoiceLifecycleService::class);
+        $purchase = $lifecycle->issue(app(CreditPurchase::class)->draft($this->workspace, $this->company, 'USD', 100000), $this->workspace);
+        $payment = $lifecycle->applyPayment($purchase, [
+            'currency' => 'USD', 'amount' => 100000, 'method' => 'ach', 'status' => 'succeeded',
+        ], $this->workspace);
+        $service = $lifecycle->createDraft($this->workspace, $this->company, [
+            'invoice_number' => 'SYNTH-WORK', 'currency' => 'USD',
+        ], [['type' => 'milestone', 'description' => 'Synthetic work', 'quantity' => '1', 'unit_amount' => 70000]]);
+        $this->assertSame(1000.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $service = $lifecycle->issue($service, $this->workspace);
+        $this->assertSame('paid', $service->status);
+        $this->assertSame(0, $service->balance_amount);
+        $this->assertSame(30000, (int) $service->getAttribute('credit_after_issue'));
+        foreach ([30000 => 0, 50000 => 20000, 0 => 0] as $refund => $deficit) {
+            $lifecycle->setRefundedAmount($payment->refresh(), $refund, $this->workspace);
+            $this->assertSame($deficit, $this->service()->account($this->company, 'USD')['deficit']);
+            $this->assertSame(100000, $purchase->refresh()->total_amount);
+            $this->assertSame(0, $purchase->balance_amount);
+            $this->assertSame(30000, (int) $service->refresh()->getAttribute('credit_after_issue'));
+        }
+        $this->assertSame(300.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+    }
+
+    public function test_opening_usage_is_reconstructed_once_before_new_funding_and_preserves_the_original_rows(): void
+    {
+        $original = $this->invoice('SYNTH-OPEN', 'paid', 10000, paid: 15000);
+        $old = $this->invoice('SYNTH-CONSUMER', 'issued', 3000);
+        $this->line($old, 'credit', -3000);
+        $before = [$original->refresh()->getAttributes(), $original->payments()->sole()->getAttributes(), $old->refresh()->getAttributes()];
+        $this->assertSame(20.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $this->funded(1000, 1000);
+        $this->funded(2000, 2000);
+        $this->assertSame(50.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $this->assertSame($before, [$original->refresh()->getAttributes(), $original->payments()->sole()->getAttributes(), $old->refresh()->getAttributes()]);
+        $statement = $this->service()->statements($this->company, true)[0];
+        $this->assertSame(3000, $statement['positions'][0]['used']);
+        $this->assertCount(1, $statement['positions'][0]['history']);
+        $this->assertTrue($statement['positions'][0]['history'][0]['legacy']);
+        $this->assertSame(0, $this->bill('SYNTH-MIXED', 3000)->balance_amount);
+        $this->assertSame(20.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+    }
+
+    public function test_the_document_keeps_the_issued_snapshot_and_limits_account_details_to_billing_viewers(): void
+    {
+        $manager = User::factory()->create();
+        $this->workspace->memberships()->create(['user_id' => $manager->id, 'role' => 'admin']);
+        $purchase = $this->funded(100000, 100000);
+        $work = $this->bill('SYNTH-INITIAL', 60000);
+        $this->bill('SYNTH-LATER', 10000);
+        $builder = app(InvoiceDocumentBuilder::class);
+        $totals = $builder->build($work->refresh(), InvoiceLineDetail::OPERATOR, viewer: $manager)->toArray()['totals'];
+        $this->assertSame(60000, $totals['credit_applied']);
+        $this->assertSame(40000, $totals['credit_after_issue']);
+        $this->assertSame(30000, $builder->build($purchase, InvoiceLineDetail::OPERATOR, viewer: $manager)->purchase['Unreserved']);
+        $this->assertNull($builder->build($work, InvoiceLineDetail::CLIENT, viewer: User::factory()->create())->creditAfterIssue);
+        $this->assertSame([], $builder->build($purchase, InvoiceLineDetail::CLIENT)->purchase);
+    }
+
+    public function test_movement_export_requires_a_workspace_and_preserves_signed_source_evidence(): void
+    {
+        $request = $this->funded(10000, 10000);
+        $work = $this->bill('SYNTH-EXPORT', 3000);
+        $other = Workspace::query()->create(['name' => 'Synthetic other', 'slug' => 'synthetic-other']);
+        $command = 'svc:billing:audit-overpayment-credit';
+        $options = ['--movements' => true, '--format' => 'json'];
+        $this->assertSame(2, Artisan::call($command, $options));
+        $this->assertSame(0, Artisan::call($command, $options + ['--workspace' => $other->public_id]));
+        $this->assertSame('', trim(Artisan::output()));
+        $this->assertSame(0, Artisan::call($command, $options + ['--workspace' => $this->workspace->public_id]));
+        $rows = array_map(static fn (string $line): array => json_decode($line, true, flags: JSON_THROW_ON_ERROR), explode(PHP_EOL, trim(Artisan::output())));
+        $this->assertSame([$request->public_id, $work->public_id], array_column($rows, 'invoice'));
+        $this->assertSame(['funding', 'apply'], array_column($rows, 'kind'));
+        $this->assertSame([10000, 3000], array_column($rows, 'amount_minor'));
+        $this->assertSame($rows[0]['lot'], $rows[1]['lot']);
+        $this->assertSame('exact', $rows[1]['evidence']['provenance']);
     }
 
     public function test_an_overpayment_becomes_available_credit(): void

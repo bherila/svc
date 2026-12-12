@@ -15,11 +15,13 @@ use App\Models\Workspace;
 use App\Queries\Approval\PortalApprovalQueue;
 use App\Queries\ClientHome\PortalClientHomeQuery;
 use App\Queries\Portal\PortalOverviewQuery;
+use App\Services\Authorization\CompanyContacts;
 use App\Services\Authorization\PortalAccess;
 use App\Services\Authorization\PortalInvoiceQuery;
 use App\Services\Billing\DeferredBacklogReadService;
 use App\Services\Billing\InvoiceDocumentService;
 use App\Services\Billing\InvoicePaymentOptionsReader;
+use App\Services\Billing\OverpaymentCreditService;
 use App\Services\Collaboration\CollaborationAccess;
 use App\Services\Collaboration\CollaborationAudience;
 use App\Services\Engagement\PortalCancellationPanel;
@@ -346,7 +348,11 @@ class ClientPortalController extends Controller
             ->orderByDesc('id')
             ->get();
 
+        $viewer = $this->viewer($request);
+        $full = $viewer instanceof User && app(CompanyContacts::class)->isCompanyContact($clientCompany, $viewer);
+
         return Inertia::render('clients/invoices', [
+            'credit_accounts' => $full ? app(OverpaymentCreditService::class)->statements($clientCompany) : [],
             'company' => AgentClientPresenter::identity($clientCompany),
             'invoice_base_href' => route('portal.invoices', $clientCompany, absolute: false),
             'invoices' => $invoices->map(fn (ClientInvoice $invoice): array => AgentInvoicePresenter::summary($invoice))->values()->all(),

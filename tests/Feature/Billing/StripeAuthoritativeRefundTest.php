@@ -6,7 +6,9 @@ use App\Models\ClientCompany;
 use App\Models\ClientInvoice;
 use App\Models\ClientInvoicePayment;
 use App\Models\Workspace;
+use App\Services\Billing\CreditPurchase;
 use App\Services\Billing\InvoiceLifecycleService;
+use App\Services\Billing\OverpaymentCreditService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Route;
@@ -56,6 +58,25 @@ final class StripeAuthoritativeRefundTest extends TestCase
     {
         $this->restoreStripeApi();
         parent::tearDown();
+    }
+
+    public function test_pending_and_failed_purchase_refunds_withhold_and_restore_the_same_principal_once(): void
+    {
+        [, $payment, $invoice] = $this->payment(true);
+        $credits = app(OverpaymentCreditService::class);
+        $this->refunds = [self::refund('re_synthetic_hold', 400, 'pending')];
+        $this->deliver('evt_synthetic_hold', 'charge.refunded', self::charge(400), 100)->assertOk();
+        $this->assertTrue(CreditPurchase::collectionHeld($invoice->refresh()));
+        $this->assertSame(0, $invoice->balance_amount);
+        $this->assertSame(6.0, $credits->availableCreditForCompany($invoice->clientCompany, 'USD'));
+        $this->refunds = [self::refund('re_synthetic_hold', 400, 'failed')];
+        for ($i = 0; $i < 2; $i++) {
+            $this->deliver('evt_synthetic_release', 'refund.failed', $this->refunds[0], 200)->assertOk();
+            $this->assertSame(0, $payment->refresh()->refunded_amount);
+            $this->assertSame(0, $invoice->refresh()->purchase_cancelled);
+            $this->assertFalse(CreditPurchase::collectionHeld($invoice));
+            $this->assertSame(10.0, $credits->availableCreditForCompany($invoice->clientCompany, 'USD'));
+        }
     }
 
     public function test_a_later_charge_refunded_does_not_restore_a_failed_refunds_stale_aggregate(): void
@@ -247,12 +268,12 @@ final class StripeAuthoritativeRefundTest extends TestCase
     }
 
     /** @return array{Workspace, ClientInvoicePayment, ClientInvoice} */
-    private function payment(): array
+    private function payment(bool $purchase = false): array
     {
         $workspace = Workspace::query()->create(['name' => 'Synthetic refund workspace', 'slug' => 'synthetic-refund-workspace']);
         $company = ClientCompany::query()->create(['workspace_id' => $workspace->id, 'name' => 'Synthetic refund company', 'slug' => 'synthetic-refund-company']);
         $service = app(InvoiceLifecycleService::class);
-        $invoice = $service->createDraft($workspace, $company, ['invoice_number' => 'SYNTHETIC-REFUND-001', 'currency' => 'USD'], [
+        $invoice = $purchase ? app(CreditPurchase::class)->draft($workspace, $company, 'USD', 1000) : $service->createDraft($workspace, $company, ['invoice_number' => 'SYNTHETIC-REFUND-001', 'currency' => 'USD'], [
             ['type' => 'service', 'description' => 'Synthetic service', 'quantity' => '1', 'unit_amount' => 1000, 'tax_amount' => 0],
         ]);
         $service->issue($invoice, $workspace);

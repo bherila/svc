@@ -28,6 +28,25 @@ use RuntimeException;
  */
 final class OverpaymentCreditAuditor
 {
+    /** @return iterable<array<string, mixed>> */
+    public function movements(Workspace $workspace): iterable
+    {
+        $rows = DB::table('account_credit_events as event')
+            ->join('client_invoices as invoice', 'invoice.id', '=', 'event.invoice_id')
+            ->join('client_companies as company', 'company.id', '=', 'event.client_company_id')
+            ->where('event.workspace_id', $workspace->id)->where('invoice.workspace_id', $workspace->id)
+            ->where('company.workspace_id', $workspace->id)->whereColumn('invoice.client_company_id', 'company.id')
+            ->orderBy('event.id')->select(['event.*', 'invoice.public_id as invoice', 'company.public_id as company']);
+        foreach ($rows->cursor() as $row) {
+            yield [
+                'workspace' => $workspace->public_id, 'company' => $row->company, 'currency' => $row->currency,
+                'invoice' => $row->invoice, 'revision' => (int) $row->revision, 'sequence' => (int) $row->id,
+                'lot' => $row->lot, 'kind' => $row->kind, 'amount_minor' => (int) $row->amount,
+                'recorded_utc' => $row->created_at, 'evidence' => json_decode($row->evidence, true, flags: JSON_THROW_ON_ERROR),
+            ];
+        }
+    }
+
     /** Invoices per batch; each batch costs three queries. */
     private const BATCH = 500;
 
@@ -77,7 +96,7 @@ final class OverpaymentCreditAuditor
         // payments and credit lines in one query each - so the query count
         // grows with the number of batches, not of invoices.
         $batches = DB::table('client_invoices')
-            ->select(['id', 'workspace_id', 'client_company_id', 'currency', 'status', 'total_amount'])
+            ->select(['id', 'workspace_id', 'client_company_id', 'currency', 'status', 'total_amount', 'invoice_kind'])
             ->when($workspace !== null, static fn ($invoices) => $invoices->where('workspace_id', $workspace?->id))
             ->orderBy('id')
             ->lazy(self::BATCH)
@@ -182,7 +201,7 @@ final class OverpaymentCreditAuditor
             $settled += $amount - $refunded;
         }
         if (in_array($status, $live, true)) {
-            $pool->fund(max(0, $settled - $total));
+            $pool->fund(max(0, $settled - ($invoice->invoice_kind === 'credit_purchase' ? 0 : $total)));
         }
 
         foreach ($credits as $credit) {

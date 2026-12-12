@@ -110,8 +110,10 @@ final readonly class CashIncomeRepository
             ->where('workspace_id', $workspace->id)->whereIn('id', $originals)->get(['id', 'public_id'])->keyBy('id');
         $paymentIds = array_values(array_unique([...$keys[0], ...$refunds->pluck('client_invoice_payment_id')->all(), ...$movements->pluck('client_invoice_payment_id')->all()]));
         $payments = $paymentIds === [] ? new Collection : ClientInvoicePayment::query()
-            ->where('workspace_id', $workspace->id)->whereIn('id', $paymentIds)
-            ->get(['id', 'public_id', 'status', 'amount', 'refunded_amount', 'provider_fee_amount', 'currency'])->keyBy('id');
+            ->join('client_invoices as source', 'source.id', '=', 'client_invoice_payments.client_invoice_id')
+            ->where('source.workspace_id', $workspace->id)
+            ->where('client_invoice_payments.workspace_id', $workspace->id)->whereIn('client_invoice_payments.id', $paymentIds)
+            ->get(['client_invoice_payments.*', 'source.invoice_kind as source_kind'])->keyBy('id');
         [$ledger, $processor] = $keys[0] === [] ? [[], []] : $this->histories($workspace, $keys[0]);
 
         foreach ($rows as $row) {
@@ -134,6 +136,7 @@ final readonly class CashIncomeRepository
                     $ledger[$pk] ?? [], $processor[$pk] ?? []);
                 $this->apply($row, $amounts, $payment->public_id, $payment->currency, null);
             }
+            $row->setAttribute('prepayment', $payment->getAttribute('source_kind') === 'credit_purchase');
         }
     }
 
@@ -146,6 +149,7 @@ final readonly class CashIncomeRepository
             'amount' => (int) $row->amount, 'fee_amount' => (int) $row->fee_amount,
             'net_amount' => (int) $row->amount - (int) $row->fee_amount,
             'refunded_amount' => (int) $row->refunded_amount,
+            'prepayment' => (bool) $row->getAttribute('prepayment'),
             'version' => AgentApiVersion::for($row),
             'updated_at' => $row->updated_at?->toIso8601String()];
     }

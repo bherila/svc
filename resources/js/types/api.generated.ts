@@ -1623,6 +1623,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    '/workspaces/{workspace}/credit-decisions': {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Record a workspace manager decision on a prepaid balance. No money is sent. */
+        post: operations['invoices.credit_decision'];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     '/workspaces/{workspace}/invoices/{invoice}/discard': {
         parameters: {
             query?: never;
@@ -3450,6 +3467,7 @@ export interface components {
                 fee_amount: number;
                 net_amount: number;
                 refunded_amount: number;
+                prepayment: boolean;
                 /** Format: date-time */
                 updated_at: string | null;
             }[];
@@ -3492,6 +3510,7 @@ export interface components {
                 service_period_start: string | null;
                 /** Format: date */
                 service_period_end: string | null;
+                purchased_settlement: number;
                 /** Format: date-time */
                 updated_at: string | null;
             }[];
@@ -3517,6 +3536,8 @@ export interface components {
                     dispute_movements: number;
                     net_cash: number;
                     unattributed_refunds: number;
+                    prepayments_received: number;
+                    prepayments_applied: number;
                 }[];
             };
         };
@@ -4487,6 +4508,28 @@ export interface components {
         ContextResponse: {
             data: components['schemas']['Context'];
         };
+        CreditDecisionRequest: {
+            /** Format: uuid */
+            invoice: string;
+            /** @enum {string} */
+            action:
+                | 'cancel'
+                | 'reserve'
+                | 'release'
+                | 'writeoff'
+                | 'recovery'
+                | 'terms'
+                | 'refresh';
+            expected_version: string;
+            /** Format: uuid */
+            payment?: string | null;
+            /** Format: uuid */
+            receipt?: string | null;
+            amount?: number;
+            reason: string;
+            can_cover_retainer?: boolean;
+            can_cover_expenses?: boolean;
+        };
         Currency: string;
         CurrencyAmount: {
             currency: components['schemas']['Currency'];
@@ -5283,6 +5326,13 @@ export interface components {
              * @default false
              */
             is_visible_to_client: boolean;
+            credit_purchase?: {
+                amount: number;
+                /** @default true */
+                can_cover_retainer: boolean;
+                /** @default true */
+                can_cover_expenses: boolean;
+            };
         };
         InvoiceDeliveryHoldRequest: {
             expected_version: components['schemas']['Version'];
@@ -5405,7 +5455,8 @@ export interface components {
             | 'interim_overage'
             | 'terminal'
             | 'ad_hoc'
-            | 'deferred_buydown';
+            | 'deferred_buydown'
+            | 'credit_purchase';
         InvoiceLine: {
             id: components['schemas']['Uuid'];
             /** Format: uuid */
@@ -15428,6 +15479,35 @@ export interface operations {
         responses: {
             /** @description Invoice draft created */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['InvoiceMutationResponse'];
+                };
+            };
+            default: components['responses']['Error'];
+        };
+    };
+    'invoices.credit_decision': {
+        parameters: {
+            query?: never;
+            header: {
+                'Idempotency-Key': components['parameters']['IdempotencyKey'];
+            };
+            path: {
+                workspace: components['parameters']['WorkspaceId'];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                'application/json': components['schemas']['CreditDecisionRequest'];
+            };
+        };
+        responses: {
+            /** @description Authorized result */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

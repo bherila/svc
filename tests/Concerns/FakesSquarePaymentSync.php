@@ -6,6 +6,8 @@ use App\Models\ClientCompany;
 use App\Models\ClientInvoice;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Billing\CreditPurchase;
+use App\Services\Billing\InvoiceLifecycleService;
 use App\Services\Square\SquareLinkService;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Square\SquareInvoiceReference;
@@ -40,7 +42,7 @@ trait FakesSquarePaymentSync
     private ?int $squareInvoiceFailureStatus = null;
 
     /** @return array{Workspace, User, ClientCompany, ClientInvoice} */
-    private function paymentFixture(): array
+    private function paymentFixture(bool $purchase = false): array
     {
         Date::setTestNow('2030-02-02 12:00:00');
         config(['app.url' => 'https://svc.example.test', 'inertia.ssr.enabled' => false]);
@@ -49,7 +51,9 @@ trait FakesSquarePaymentSync
         $owner = User::factory()->create();
         $workspace->memberships()->create(['user_id' => $owner->id, 'role' => 'owner']);
         $company = ClientCompany::query()->create(['workspace_id' => $workspace->id, 'name' => 'Synthetic sync company', 'slug' => 'synthetic-sync-company']);
-        $invoice = ClientInvoice::query()->create(['workspace_id' => $workspace->id, 'client_company_id' => $company->id, 'invoice_number' => 'SYNTHETIC-001', 'invoice_kind' => 'ad_hoc', 'status' => 'issued', 'currency' => 'USD', 'total_amount' => 12_345, 'balance_amount' => 12_345, 'is_visible_to_client' => true]);
+        $invoice = $purchase ? app(InvoiceLifecycleService::class)->issue(
+            app(CreditPurchase::class)->draft($workspace, $company, 'USD', 12_345), $workspace,
+        ) : ClientInvoice::query()->create(['workspace_id' => $workspace->id, 'client_company_id' => $company->id, 'invoice_number' => 'SYNTHETIC-001', 'invoice_kind' => 'ad_hoc', 'status' => 'issued', 'currency' => 'USD', 'total_amount' => 12_345, 'balance_amount' => 12_345, 'is_visible_to_client' => true]);
         $this->connectSquare($workspace, ['webhook_signature_key' => 'fixture-signature-key']);
         app(SquareLinkService::class)->link($workspace, $invoice, $owner, AgentApiVersion::for($invoice), new SquareInvoiceReference('inv_fixture_1', '000001-R-0001', 'USD', SquareMatchMethod::Manual), false);
         $this->paymentInvoice = self::squareInvoice('inv_fixture_1');

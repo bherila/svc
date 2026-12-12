@@ -18,7 +18,7 @@ final readonly class YearlyIncome
             $months[sprintf('%04d-%02d', $year, $month)] = ['month' => sprintf('%04d-%02d', $year, $month),
                 'invoiced_net' => 0, 'invoiced_tax' => 0, 'cash_received' => 0, 'refunds' => 0,
                 'refund_reversals' => 0, 'fees' => 0, 'expenses_passed_through' => 0,
-                'dispute_movements' => 0, 'net_cash' => 0, 'unattributed_refunds' => 0];
+                'dispute_movements' => 0, 'net_cash' => 0, 'unattributed_refunds' => 0, 'prepayments_received' => 0, 'prepayments_applied' => 0];
         }
         foreach ($lines as $line) {
             $date = $line['effective_on'];
@@ -26,7 +26,12 @@ final readonly class YearlyIncome
             if (! isset($months[$month])) {
                 continue;
             }
-            $months[$month]['invoiced_net'] += MinorUnits::from($line['net_amount']);
+            if ($line['line_type'] === 'credit_purchase') {
+                continue;
+            }
+            $settled = MinorUnits::from($line['purchased_settlement'] ?? 0);
+            $months[$month]['prepayments_applied'] += $settled;
+            $months[$month]['invoiced_net'] += MinorUnits::from($line['net_amount']) + $settled;
             $months[$month]['invoiced_tax'] += MinorUnits::from($line['tax_amount']);
             if ($line['line_type'] === 'expense') {
                 $months[$month]['expenses_passed_through'] += MinorUnits::from($line['net_amount']);
@@ -41,6 +46,9 @@ final readonly class YearlyIncome
             $amount = MinorUnits::from($row['amount']);
             if ($row['kind'] === 'payment') {
                 $months[$month]['cash_received'] += $amount;
+                if ($row['prepayment'] ?? false) {
+                    $months[$month]['prepayments_received'] += $amount;
+                }
                 $months[$month]['unattributed_refunds'] += MinorUnits::from($row['unattributed_refund_amount']);
             } elseif ($row['kind'] === 'refund') {
                 $months[$month]['refunds'] -= $amount;

@@ -5,6 +5,7 @@ namespace Tests\Feature\Square;
 use App\Models\ClientInvoicePayment;
 use App\Models\InvoiceSquareLink;
 use App\Models\Workspace;
+use App\Services\Billing\OverpaymentCreditService;
 use App\Services\Square\SquareLinkService;
 use App\Services\Square\SquarePaymentReconciler;
 use App\Services\Square\SquarePaymentRecorder;
@@ -24,6 +25,23 @@ final class SquarePaymentSyncTest extends TestCase
 {
     use FakesSquarePaymentSync;
     use RefreshDatabase;
+
+    public function test_repeated_purchase_sweeps_apply_the_completed_return_once(): void
+    {
+        [$workspace, , $company, $invoice] = $this->paymentFixture(true);
+        $credits = app(OverpaymentCreditService::class);
+        $sync = app(SquarePaymentReconciler::class);
+        $sync->invoice($workspace, 'inv_fixture_1');
+        $this->assertSame(123.45, $credits->availableCreditForCompany($company, 'USD'));
+        $this->squarePayments['pay_fixture_1']['refunded_money'] = ['amount' => 345, 'currency' => 'USD'];
+        for ($i = 0; $i < 2; $i++) {
+            $sync->invoice($workspace, 'inv_fixture_1');
+            $this->assertSame(120.0, $credits->availableCreditForCompany($company, 'USD'));
+            $this->assertSame(0, $invoice->refresh()->balance_amount);
+            $this->assertSame(345, $invoice->purchase_cancelled);
+            $this->assertSame(1, $invoice->payments()->count());
+        }
+    }
 
     public function test_sweep_records_payments_and_recovers_partial_and_full_refunds_without_webhooks(): void
     {

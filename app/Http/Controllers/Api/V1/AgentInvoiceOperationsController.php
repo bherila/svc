@@ -27,6 +27,14 @@ final class AgentInvoiceOperationsController extends Controller
 {
     public function __construct(private readonly AgentInvoiceOperations $operations, private readonly AgentMutationContextFactory $contexts, private readonly AgentInvoicePresenter $presenter) {}
 
+    public function creditDecision(Request $request, Workspace $workspace): JsonResponse
+    {
+        $context = $this->contexts->from($request);
+        $record = $this->operations->creditDecision($context->user, $workspace, $context->oauthClientId, $context->idempotencyKey, $request->all());
+
+        return response()->json(['data' => $this->presenter->mutation($workspace, $record)]);
+    }
+
     public function hold(Request $request, Workspace $workspace, string $invoice): JsonResponse
     {
         return $this->setHold($request, $workspace, $invoice, true);

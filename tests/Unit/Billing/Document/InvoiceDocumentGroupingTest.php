@@ -36,6 +36,7 @@ final class InvoiceDocumentGroupingTest extends TestCase
         yield 'carried deferred applied' => [InvoiceLineType::CarriedDeferredApplied, DocumentSection::DeferredWork];
         yield 'carried deferred billed' => [InvoiceLineType::CarriedDeferredBilled, DocumentSection::DeferredWork];
         yield 'deferred buydown' => [InvoiceLineType::DeferredBuyDown, DocumentSection::DeferredWork];
+        yield 'credit purchase' => [InvoiceLineType::CreditPurchase, DocumentSection::Adjustments];
         yield 'credit' => [InvoiceLineType::Credit, DocumentSection::Adjustments];
         yield 'adjustment' => [InvoiceLineType::Adjustment, DocumentSection::Adjustments];
         yield 'reconciliation' => [InvoiceLineType::Reconciliation, DocumentSection::Adjustments];

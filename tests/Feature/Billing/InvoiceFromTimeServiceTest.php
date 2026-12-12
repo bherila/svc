@@ -8,8 +8,10 @@ use App\Models\ClientProject;
 use App\Models\ClientTimeEntry;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Billing\CreditPurchase;
 use App\Services\Billing\InvoiceFromTimeService;
 use App\Services\Billing\InvoiceLifecycleService;
+use App\Services\Billing\OverpaymentCreditService;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Billing\InvoiceLineDetail;
 use App\Support\Billing\SubcontractorBillingMode;
@@ -47,6 +49,35 @@ final class InvoiceFromTimeServiceTest extends TestCase
         $this->assertTrue($invoice->lines->sole()->timeEntries()->whereKey($entry->id)->exists());
         $this->expectException(DomainException::class);
         app(InvoiceFromTimeService::class)->create($workspace, $company, ['invoice_number' => 'SVC-00002', 'currency' => 'USD'], [$entry->public_id]);
+    }
+
+    public function test_partial_settlement_and_a_later_funding_loss_preserve_the_whole_entry(): void
+    {
+        [$workspace, $company, $project, $user] = $this->context('synthetic-whole');
+        $entry = ClientTimeEntry::query()->create([
+            'workspace_id' => $workspace->id, 'client_company_id' => $company->id, 'client_project_id' => $project->id,
+            'user_id' => $user->id, 'worked_on' => '2026-08-23', 'minutes' => 180, 'description' => 'Synthetic work',
+            'is_billable' => true, 'status' => 'approved', 'billing_rate_amount' => 15000, 'currency' => 'USD',
+        ]);
+        $lifecycle = app(InvoiceLifecycleService::class);
+        $purchase = $lifecycle->issue(app(CreditPurchase::class)->draft($workspace, $company, 'USD', 20000), $workspace);
+        $cash = ['currency' => 'USD', 'method' => 'ach', 'status' => 'succeeded'];
+        $funding = $lifecycle->applyPayment($purchase, ['amount' => 20000] + $cash, $workspace);
+        $draft = app(InvoiceFromTimeService::class)->create($workspace, $company, ['currency' => 'USD'], [$entry->public_id]);
+        $this->assertSame(25000, $draft->total_amount);
+        $invoice = $lifecycle->issue($draft, $workspace);
+        $lifecycle->applyPayment($invoice, ['amount' => 10000] + $cash, $workspace);
+        $lifecycle->setRefundedAmount($funding, 20000, $workspace);
+        $this->assertSame(15000, $invoice->refresh()->balance_amount);
+        $this->assertSame(0, $purchase->refresh()->balance_amount);
+        $this->assertSame(20000, app(OverpaymentCreditService::class)->account($company, 'USD')['deficit']);
+        $this->assertSame(180, $entry->refresh()->minutes);
+        $this->assertSame('invoiced', $entry->status);
+        $work = $entry->invoiceLines()->sole();
+        $this->assertSame(45000, $work->total_amount);
+        $this->assertSame(15000, $work->unit_amount);
+        $this->assertSame('3.0000', $work->quantity);
+        $this->assertSame(1, ClientTimeEntry::query()->where('workspace_id', $workspace->id)->count());
     }
 
     public function test_fractional_time_uses_exact_integer_minute_totals(): void

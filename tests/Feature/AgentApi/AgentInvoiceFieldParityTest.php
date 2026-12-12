@@ -75,6 +75,27 @@ final class AgentInvoiceFieldParityTest extends TestCase
         $this->assertSame(1, ClientInvoice::query()->where('workspace_id', $this->workspace->id)->count());
     }
 
+    #[DataProvider('transports')]
+    public function test_only_a_dedicated_request_can_create_a_purchase_and_its_key_binds_the_terms(string $transport): void
+    {
+        $body = [
+            'company_id' => $this->company->public_id, 'currency' => 'USD',
+            'credit_purchase' => ['amount' => 100000, 'can_cover_expenses' => false],
+        ];
+        $created = $this->createDraft($transport, $body, 'synthetic-purchase');
+        $this->assertSame($created, $this->createDraft($transport, $body, 'synthetic-purchase'));
+        $this->createDraft($transport, $body + ['manual_lines' => [$this->line()]], 'synthetic-mixed', 422);
+        $body['credit_purchase']['can_cover_expenses'] = true;
+        $this->createDraft($transport, $body, 'synthetic-purchase', 409);
+        $draft = ClientInvoice::query()->where('workspace_id', $this->workspace->id)->sole();
+        $this->assertSame($created['id'], $draft->public_id);
+        $this->assertSame(100000, $draft->total_amount);
+        $this->assertSame('credit_purchase', $draft->invoice_kind);
+        $this->assertTrue((bool) $draft->getAttribute('can_cover_retainer'));
+        $this->assertFalse((bool) $draft->getAttribute('can_cover_expenses'));
+        $this->assertSame('credit_purchase', $draft->lines()->sole()->type);
+    }
+
     public function test_omitted_fields_default_as_the_screen_form_does(): void
     {
         $created = $this->createDraft('rest', ['company_id' => $this->company->public_id, 'manual_lines' => [$this->line()]], 'synthetic-parity-defaults');

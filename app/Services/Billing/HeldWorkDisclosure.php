@@ -99,7 +99,7 @@ final class HeldWorkDisclosure
         match (InvoiceKind::from($invoice->invoiceKindValue())) {
             InvoiceKind::AdHoc => $this->adHoc($invoice, current: $current),
             InvoiceKind::InterimOverage => $this->refreshInterim($invoice, $current),
-            InvoiceKind::CadencePeriod, InvoiceKind::Terminal, InvoiceKind::DeferredBuyDown => null,
+            InvoiceKind::CadencePeriod, InvoiceKind::Terminal, InvoiceKind::CreditPurchase, InvoiceKind::DeferredBuyDown => null,
         };
     }
 
@@ -131,7 +131,7 @@ final class HeldWorkDisclosure
         $scope = match (InvoiceKind::tryFrom((string) $draft->invoice_kind)) {
             InvoiceKind::AdHoc => fn ($query) => $query->whereIn('id', $this->disclosedIds($draft)),
             InvoiceKind::InterimOverage => fn ($query) => $query->heldThatWouldOtherwiseBill(),
-            InvoiceKind::CadencePeriod, InvoiceKind::Terminal, InvoiceKind::DeferredBuyDown, null => null,
+            InvoiceKind::CadencePeriod, InvoiceKind::Terminal, InvoiceKind::CreditPurchase, InvoiceKind::DeferredBuyDown, null => null,
         };
         if ($scope === null) {
             return null;

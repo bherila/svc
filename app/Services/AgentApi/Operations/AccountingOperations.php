@@ -55,13 +55,18 @@ final class AccountingOperations
     {
         if ($id === 'finance.income.yearly') {
             $fields = ['month' => ['type' => 'string', 'pattern' => '^\\d{4}-\\d{2}$']];
-            foreach (['invoiced_net', 'invoiced_tax', 'cash_received', 'refunds', 'refund_reversals', 'fees', 'expenses_passed_through', 'dispute_movements', 'net_cash', 'unattributed_refunds'] as $name) {
+            foreach (['invoiced_net', 'invoiced_tax', 'cash_received', 'refunds', 'refund_reversals', 'fees', 'expenses_passed_through', 'dispute_movements', 'net_cash', 'unattributed_refunds', 'prepayments_received', 'prepayments_applied'] as $name) {
                 $fields[$name] = ['type' => 'integer'];
             }
 
             return self::object(['data' => self::object(['year' => ['type' => 'integer'], 'months' => ['type' => 'array', 'minItems' => 12, 'maxItems' => 12, 'items' => self::object($fields)]])]);
         }
         $fields = $id === 'finance.invoice_lines.list' ? self::lineFields() : self::cashFields();
+        if ($id === 'finance.invoice_lines.list') {
+            $fields['purchased_settlement'] = ['type' => 'integer'];
+        } else {
+            $fields['prepayment'] = ['type' => 'boolean'];
+        }
         $fields['updated_at'] = ['type' => ['string', 'null'], 'format' => 'date-time'];
 
         return self::object(['data' => ['type' => 'array', 'maxItems' => 100, 'items' => self::object($fields)], 'meta' => self::object([

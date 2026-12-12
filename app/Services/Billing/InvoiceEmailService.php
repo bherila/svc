@@ -528,7 +528,7 @@ final class InvoiceEmailService
             throw new DomainException('Invoice does not belong to this workspace.');
         }
 
-        if (! in_array($invoice->status, InvoiceStatus::collectible(), true)) {
+        if (CreditPurchase::collectionHeld($invoice) || ! in_array($invoice->status, InvoiceStatus::collectible(), true)) {
             throw new DomainException('Only collectible issued invoices can be emailed.');
         }
 

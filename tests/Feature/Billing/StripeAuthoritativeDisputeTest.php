@@ -6,7 +6,9 @@ use App\Models\ClientCompany;
 use App\Models\ClientInvoice;
 use App\Models\ClientInvoicePayment;
 use App\Models\Workspace;
+use App\Services\Billing\CreditPurchase;
 use App\Services\Billing\InvoiceLifecycleService;
+use App\Services\Billing\OverpaymentCreditService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
@@ -52,6 +54,20 @@ final class StripeAuthoritativeDisputeTest extends TestCase
     {
         $this->restoreStripeApi();
         parent::tearDown();
+    }
+
+    public function test_a_partial_purchase_dispute_holds_the_whole_source_until_a_win(): void
+    {
+        [$workspace, $invoice, $payment] = $this->payment(true);
+        $credits = app(OverpaymentCreditService::class);
+        app(InvoiceLifecycleService::class)->setPaymentDisputed($payment, 100, $workspace);
+        $this->assertSame(100, $invoice->refresh()->balance_amount);
+        $this->assertSame(0.0, $credits->availableCreditForCompany($invoice->clientCompany, 'USD'));
+        $won = self::dispute('du_synthetic_purchase', 'won', 100);
+        $this->page = self::stripeList('/v1/disputes', [$won]);
+        $this->deliver('evt_synthetic_purchase', 'charge.dispute.closed', $won)->assertOk();
+        $this->assertSame(10.0, $credits->availableCreditForCompany($invoice->clientCompany, 'USD'));
+        $this->assertSame(0, $invoice->refresh()->balance_amount);
     }
 
     public function test_a_distinct_won_dispute_does_not_release_the_current_open_dispute(): void
@@ -165,12 +181,12 @@ final class StripeAuthoritativeDisputeTest extends TestCase
     }
 
     /** @return array{Workspace, ClientInvoice, ClientInvoicePayment} */
-    private function payment(): array
+    private function payment(bool $purchase = false): array
     {
         $workspace = Workspace::query()->create(['name' => 'Synthetic authoritative dispute', 'slug' => 'synthetic-authoritative-dispute']);
         $company = ClientCompany::query()->create(['workspace_id' => $workspace->id, 'name' => 'Synthetic dispute company', 'slug' => 'synthetic-dispute']);
         $invoices = app(InvoiceLifecycleService::class);
-        $invoice = $invoices->createDraft($workspace, $company, ['invoice_number' => 'SYNTHETIC-DISPUTE', 'currency' => 'USD'], [
+        $invoice = $purchase ? app(CreditPurchase::class)->draft($workspace, $company, 'USD', 1000) : $invoices->createDraft($workspace, $company, ['invoice_number' => 'SYNTHETIC-DISPUTE', 'currency' => 'USD'], [
             ['type' => 'service', 'description' => 'Synthetic service', 'quantity' => '1', 'unit_amount' => 1000, 'tax_amount' => 0],
         ]);
         $invoices->issue($invoice, $workspace);

@@ -185,6 +185,7 @@ final class AgentOperationCatalog
         'invoices.generate_period' => ['invoices.generate_period', '/workspaces/{workspace}/agreements/{agreement}/invoices', [201]],
         'invoices.corrections.get' => ['invoices.corrections.show', '/workspaces/{workspace}/invoices/{invoice}/corrections/{correction}', [200]],
         'invoices.get' => ['invoices.show', '/workspaces/{workspace}/invoices/{invoice}', [200]],
+        'invoices.credit_decision' => ['invoices.credit-decision', '/workspaces/{workspace}/credit-decisions', [200]],
         'invoices.hold_delivery' => ['invoices.hold_delivery', '/workspaces/{workspace}/invoices/{invoice}/automatic-delivery/hold', [200]],
         'invoices.issue' => ['invoices.issue', '/workspaces/{workspace}/invoices/{invoice}/issue', [200]],
         'invoices.list' => ['invoices.index', '/workspaces/{workspace}/invoices', [200]],
@@ -2082,6 +2083,7 @@ final class AgentOperationCatalog
             $this->restOperation('attachments.upload', 'Upload attachment', Effect::Upload, [AgentDeploymentFlags::FILES], new WriteSafety(IdempotencyKey::Header, expectedVersion: true)),
             $this->restOperation('expenses.receipts.content', 'Download expense receipt content', Effect::Download),
             $this->restOperation('expenses.receipts.upload', 'Upload expense receipt', Effect::Upload, [AgentDeploymentFlags::EXPENSES], new WriteSafety(IdempotencyKey::Header, expectedVersion: true)),
+            $this->restOperation('invoices.credit_decision', 'Manage prepaid balance', Effect::LocalWrite, [AgentDeploymentFlags::INVOICES], new WriteSafety(IdempotencyKey::Header, expectedVersion: true), idempotent: true),
             $this->restOperation('invoices.download_pdf', 'Download invoice PDF', Effect::Download),
             // Client credential cleanup is deliberately not exposed as an MCP tool.
             $this->restOperation('oauth.token.revoke', 'Revoke the calling OAuth token', Effect::Destructive, safety: new WriteSafety(note: 'Revokes only the calling token family; repeating it is harmless.'), idempotent: true),

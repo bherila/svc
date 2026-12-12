@@ -23,7 +23,9 @@ use App\Models\Workspace;
 use App\Queries\WorkspaceActionQueue;
 use App\Services\Billing\Autopay\AutopayConsentService;
 use App\Services\Billing\ClientInvoicingService;
+use App\Services\Billing\CreditPurchase;
 use App\Services\Billing\InvoiceLifecycleService;
+use App\Services\Billing\OverpaymentCreditService;
 use App\Services\Billing\StripePaymentIntentService;
 use App\Services\Engagement\AgreementWorkflow;
 use App\Services\Packages\ClientServiceReadService;
@@ -154,6 +156,27 @@ final class PackageSignupPaymentTest extends TestCase
             $this->assertStringContainsString('already exists', $settled->getMessage());
         }
         $this->assertSame(2, ClientInvoice::query()->where('workspace_id', $workspace->id)->count());
+    }
+
+    #[Requirement('ACC-3', 'EDGE-6')]
+    public function test_first_period_credit_is_repriced_after_the_setup_fee_is_attached(): void
+    {
+        [$workspace, , $package, $company, $contact] = $this->world(['charge_first_period' => true, 'charge_setup_fee_at_signup' => true]);
+        $service = app(InvoiceLifecycleService::class);
+        $source = $service->issue(app(CreditPurchase::class)->draft($workspace, $company, 'USD', 10000), $workspace);
+        $service->applyPayment($source, ['amount' => 10000, 'currency' => 'USD', 'method' => 'ach', 'status' => 'succeeded'], $workspace);
+        $invoice = $this->signupInvoice($this->accept($contact, $company, $package));
+        $this->assertSame(9500, $invoice->balance_amount);
+        $this->assertSame(-10000, $invoice->lines()->where('type', 'credit')->sole()->total_amount);
+        $setup = $invoice->lines()->where('type', 'adjustment')->where('settled_net', '>', 0)->firstOrFail();
+        $draft = $service->reopen($invoice, 'Synthetic recalculation', $workspace);
+        self::assertSame(0, (int) $setup->refresh()->getAttribute('settled_net'));
+        self::assertSame(0, (int) $setup->getAttribute('settled_tax'));
+        $service->setRefundedAmount($source->payments()->sole(), 10000, $workspace);
+        app(OverpaymentCreditService::class)->applyCreditsToDraftInvoice($draft);
+        $reissued = $service->issue($draft->refresh(), $workspace);
+        self::assertSame(19500, $reissued->balance_amount);
+        self::assertSame(0, (int) $reissued->lines()->sum('settled_net'));
     }
 
     #[Requirement('ACC-3', 'EDGE-6')]
