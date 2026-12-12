@@ -1,0 +1,223 @@
+import { useForm } from '@inertiajs/react';
+import { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { formatMoney, toMinorUnits } from '@/lib/money';
+
+type Source = {
+    invoice?: string;
+    payment?: string;
+    number: string;
+    purchased: boolean;
+    retainer: boolean;
+    expenses: boolean;
+    funded: number;
+    used: number;
+    available: number;
+    reserved: number;
+    shortfall: number;
+    disputed: boolean;
+    cancelled: number;
+};
+
+export type CreditAccount = {
+    currency: string;
+    spendable: number;
+    deficit: number;
+    positions: Source[];
+};
+
+function Decision({
+    href,
+    source,
+    action,
+    label,
+}: {
+    href: string;
+    source: Source;
+    action: string;
+    label: string;
+}) {
+    const [key, setKey] = useState(() => crypto.randomUUID());
+    const form = useForm({ amount: '', reason: '', credit: '' });
+
+    return (
+        <details>
+            <summary className="cursor-pointer underline">{label}</summary>
+            <form
+                className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    const amount = toMinorUnits(form.data.amount);
+
+                    if (amount === null || amount <= 0) {
+                        form.setError('amount', 'Enter a positive amount.');
+
+                        return;
+                    }
+
+                    form.transform(({ reason }) => ({
+                        key,
+                        invoice: source.invoice,
+                        payment: source.payment,
+                        reason,
+                        amount,
+                        action,
+                    }));
+                    form.post(href, {
+                        preserveScroll: true,
+                        onSuccess: () => {
+                            form.reset();
+                            setKey(crypto.randomUUID());
+                        },
+                    });
+                }}
+            >
+                <label>
+                    Amount
+                    <Input
+                        inputMode="decimal"
+                        required
+                        value={form.data.amount}
+                        onChange={(e) => form.setData('amount', e.target.value)}
+                    />
+                </label>
+                <label>
+                    Reason
+                    <Input
+                        maxLength={500}
+                        required
+                        value={form.data.reason}
+                        onChange={(e) => form.setData('reason', e.target.value)}
+                    />
+                </label>
+                <Button
+                    type="submit"
+                    variant="outline"
+                    disabled={form.processing}
+                >
+                    {label}
+                </Button>
+                {Object.values(form.errors).map((message) => (
+                    <p role="alert" key={message}>
+                        {message}
+                    </p>
+                ))}
+            </form>
+        </details>
+    );
+}
+
+export function CreditAccounts({
+    accounts,
+    href,
+}: {
+    accounts: CreditAccount[];
+    href: string | null;
+}) {
+    return accounts.map((account) => {
+        const money = (amount: number) => formatMoney(amount, account.currency);
+        const unspent = account.positions.reduce(
+            (sum, source) => sum + source.available + source.reserved,
+            0,
+        );
+
+        return (
+            <Card key={account.currency} className="wrap-anywhere">
+                <CardHeader>
+                    <CardTitle>
+                        Current account credit · {account.currency}
+                    </CardTitle>
+                </CardHeader>
+                <CardContent className="grid grid-cols-1 gap-3">
+                    <p>
+                        Unspent {money(unspent)} · Available for eligible
+                        invoices {money(account.spendable)}
+                    </p>
+                    {account.deficit > 0 && (
+                        <p role="status">
+                            Spending paused. Previously applied funding of{' '}
+                            {money(account.deficit)} needs review. Net position{' '}
+                            {money(unspent - account.deficit)}.
+                        </p>
+                    )}
+                    {account.positions.map((source, index) => (
+                        <section
+                            key={source.payment ?? index}
+                            className="grid grid-cols-1 gap-2 border-t pt-3"
+                        >
+                            <h3 className="font-medium">
+                                {source.number} ·{' '}
+                                {source.purchased
+                                    ? 'Prepayment'
+                                    : 'Overpayment'}
+                            </h3>
+                            <p>
+                                Service charges
+                                {source.retainer ? ', retainers' : ''}
+                                {source.expenses ? ', expenses' : ''}
+                            </p>
+                            <p>
+                                Funded {money(source.funded)} · Used{' '}
+                                {money(source.used)} · Unreserved{' '}
+                                {money(source.available)} · Reserved{' '}
+                                {money(source.reserved)}
+                            </p>
+                            {source.disputed && (
+                                <p>
+                                    Payment disputed. Funds are unavailable
+                                    pending resolution.
+                                </p>
+                            )}
+                            {source.shortfall > 0 && (
+                                <p>
+                                    {source.disputed
+                                        ? 'At risk'
+                                        : 'Funding shortfall'}{' '}
+                                    {money(source.shortfall)}
+                                </p>
+                            )}
+                            {href && source.purchased && (
+                                <>
+                                    <p>
+                                        Payment {source.payment}. Preparing a
+                                        refund reserves funds. Return money
+                                        separately and record the refund against
+                                        this payment.
+                                    </p>
+                                    {source.available > 0 &&
+                                        account.deficit === 0 && (
+                                            <Decision
+                                                href={href}
+                                                source={source}
+                                                action="reserve"
+                                                label="Prepare refund"
+                                            />
+                                        )}
+                                    {source.reserved > 0 && (
+                                        <Decision
+                                            href={href}
+                                            source={source}
+                                            action="release"
+                                            label="Release reservation"
+                                        />
+                                    )}
+                                    {source.shortfall > 0 &&
+                                        !source.disputed && (
+                                            <Decision
+                                                href={href}
+                                                source={source}
+                                                action="writeoff"
+                                                label="Record writeoff"
+                                            />
+                                        )}
+                                </>
+                            )}
+                        </section>
+                    ))}
+                </CardContent>
+            </Card>
+        );
+    });
+}

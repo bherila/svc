@@ -6,6 +6,8 @@ use App\Models\ClientCompany;
 use App\Models\ClientInvoice;
 use App\Models\ClientInvoiceLine;
 use App\Models\Workspace;
+use App\Services\Billing\CreditPurchase;
+use App\Services\Billing\InvoiceLifecycleService;
 use App\Services\Billing\OverpaymentCreditService;
 use App\Support\Billing\InvoiceLineType;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -40,8 +42,8 @@ final class OverpaymentCreditServiceTest extends TestCase
 
     public function test_purchases_fund_incrementally_and_do_not_spend_other_credit(): void
     {
-        $purchases = app(\App\Services\Billing\CreditPurchase::class);
-        $lifecycle = app(\App\Services\Billing\InvoiceLifecycleService::class);
+        $purchases = app(CreditPurchase::class);
+        $lifecycle = app(InvoiceLifecycleService::class);
         $draft = $purchases->draft($this->workspace, $this->company, 'USD', 100000, false, false);
         $invoice = $lifecycle->issue($draft, $this->workspace);
         $this->assertNull($invoice->getAttribute('credit_preview'));

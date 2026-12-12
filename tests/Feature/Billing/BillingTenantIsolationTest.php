@@ -17,6 +17,7 @@ use App\Services\Billing\InvoiceLifecycleService;
 use App\Services\Billing\OverpaymentCreditService;
 use App\Services\Billing\TimeEntrySplitter;
 use App\Services\WorkspaceAuthorization;
+use App\Support\Billing\CreditPoolChanged;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Concerns\WritesLegacyCrossTenantRows;
@@ -195,7 +196,7 @@ final class BillingTenantIsolationTest extends TestCase
         try {
             $lifecycle->issue($second->refresh());
             $this->fail('A stale preview must not increase the amount due.');
-        } catch (\App\Support\Billing\CreditPoolChanged) {
+        } catch (CreditPoolChanged) {
             $this->assertSame('draft', $second->refresh()->status);
             $this->assertSame(40000, $second->total_amount);
         }

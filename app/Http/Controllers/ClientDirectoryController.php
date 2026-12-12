@@ -32,6 +32,7 @@ use App\Services\Billing\InvoiceCorrectionReadService;
 use App\Services\Billing\InvoiceCorrectionService;
 use App\Services\Billing\InvoiceDocumentService;
 use App\Services\Billing\InvoiceEmailService;
+use App\Services\Billing\OverpaymentCreditService;
 use App\Services\Clients\CompanyProfile;
 use App\Services\Engagement\OperatorCancellationPanel;
 use App\Services\Files\AttachmentAudience;
@@ -305,7 +306,11 @@ class ClientDirectoryController extends Controller
             $workspace,
         ), $month)->orderByDesc('issue_date')->orderByDesc('id')->get();
 
+        $manager = Gate::forUser($user)->allows('manage', $workspace);
+
         return Inertia::render('clients/invoices', [
+            'credit_accounts' => $manager ? app(OverpaymentCreditService::class)->statements($clientCompany, true) : [],
+            'credit_decision_href' => $manager ? route('clients.credit.decisions', [$workspace, $clientCompany], absolute: false) : null,
             'month' => $month,
             'clear_month_href' => $month === null ? null : route('clients.invoices', [$workspace, $clientCompany], absolute: false),
             'company' => AgentClientPresenter::identity($clientCompany),

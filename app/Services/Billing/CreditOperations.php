@@ -1,0 +1,96 @@
+<?php
+
+namespace App\Services\Billing;
+
+use App\Models\ClientCompany;
+use App\Models\ClientInvoice;
+use App\Models\User;
+use App\Models\Workspace;
+use App\Services\Billing\Balances\CreditJournal;
+use App\Support\Concurrency\Locks;
+use DomainException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+
+/** Operator decisions only. Returning money remains a separate, external step. */
+final readonly class CreditOperations
+{
+    public function __construct(private OverpaymentCreditService $credits, private CreditJournal $journal) {}
+
+    /** @param array<string, mixed> $input */
+    public function record(Workspace $workspace, ClientCompany $company, User $actor, array $input): void
+    {
+        Gate::forUser($actor)->authorize('manage', $workspace);
+        if ($company->workspace_id !== $workspace->id) {
+            throw new DomainException('Unknown credit account.');
+        }
+        DB::transaction(function () use ($workspace, $company, $actor, $input): void {
+            BillingMaintenance::share($workspace->id);
+            $invoice = ClientInvoice::query()->where('workspace_id', $workspace->id)
+                ->where('client_company_id', $company->id)->where('public_id', $input['invoice'])
+                ->where('invoice_kind', 'credit_purchase')->tap(Locks::forUpdate())->firstOrFail();
+            $locked = $this->credits->lockForSpending($workspace->id, $company->id);
+            if (! $locked instanceof ClientCompany) {
+                throw new DomainException('Unknown credit account.');
+            }
+            $kind = (string) $input['action'];
+            $amount = (int) $input['amount'];
+            $reference = 'operator:'.$actor->id.':'.$input['key'];
+            ksort($input);
+            $digest = hash('sha256', json_encode($input, JSON_THROW_ON_ERROR));
+            $prior = DB::table('account_credit_events')->where('workspace_id', $workspace->id)
+                ->where('client_company_id', $company->id)->where('lot', $reference)->first();
+            if ($prior !== null) {
+                if (! hash_equals((string) json_decode($prior->evidence, true, flags: JSON_THROW_ON_ERROR)['digest'], $digest)) {
+                    throw new DomainException('The original request used different terms.');
+                }
+
+                return;
+            }
+
+            $evidence = ['actor' => $actor->id, 'reason' => $input['reason'], 'reference' => $reference, 'digest' => $digest];
+            if ($amount <= 0 || trim((string) $input['reason']) === '') {
+                throw new DomainException('Enter an amount and a reason.');
+            }
+            $account = $this->credits->account($locked, $invoice->currency, true);
+            if ($kind === 'cancel') {
+                if (! in_array($invoice->status, ['issued', 'partially_paid'], true) || $amount > $invoice->balance_amount
+                    || $invoice->payments()->where('workspace_id', $workspace->id)->whereIn('status', ['pending', 'disputed'])->exists()
+                    || $invoice->emailDeliveries()->where('workspace_id', $workspace->id)->whereIn('status', ['pending', 'sending'])->exists()) {
+                    throw new DomainException('Only the uncollected remainder without an active collection can be cancelled.');
+                }
+                $invoice->forceFill([
+                    'purchase_cancelled' => (int) $invoice->getAttribute('purchase_cancelled') + $amount,
+                    'balance_amount' => $invoice->balance_amount - $amount,
+                    'status' => $invoice->balance_amount === $amount ? 'paid' : $invoice->status,
+                    'automatic_delivery_status' => $invoice->automatic_delivery_status === null ? null : 'cancelled',
+                ])->save();
+                $this->journal->append($invoice, 'cancel', '', $amount, $evidence);
+            } else {
+                $position = null;
+                foreach ($account['positions'] as $key => $row) {
+                    if ($row['purchased'] && $row['invoice'] === $invoice->public_id && $row['payment'] === ($input['payment'] ?? null)) {
+                        $position = $row;
+                        $lot = $key;
+                        break;
+                    }
+                }
+                if ($position === null || ! isset($lot)) {
+                    throw new DomainException('Select a funded purchase payment.');
+                }
+                $limit = match ($kind) {
+                    'reserve' => $account['deficit'] > 0 ? 0 : $position['available'],
+                    'release' => $position['reserved'],
+                    'writeoff' => $position['disputed'] ? 0 : $position['shortfall'],
+                    default => throw new DomainException('Unknown account decision.'),
+                };
+                if ($amount > $limit) {
+                    throw new DomainException('The available amount changed. Refresh the account first.');
+                }
+                $this->journal->append($invoice, $kind, $lot, $kind === 'release' ? -$amount : $amount, $evidence);
+            }
+            $this->journal->append($invoice, 'decision', $reference, 0, $evidence);
+            $this->credits->recordPoolChange($workspace->id, $company->id);
+        });
+    }
+}

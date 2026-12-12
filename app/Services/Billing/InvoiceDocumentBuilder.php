@@ -10,6 +10,7 @@ use App\Models\ClientInvoice;
 use App\Models\ClientInvoiceLine;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Authorization\PortalAccess;
 use App\Services\Billing\Autopay\AutopayReader;
 use App\Services\Files\AttachmentAudience;
 use App\Services\Files\AttachmentReader;
@@ -104,7 +105,9 @@ final class InvoiceDocumentBuilder
             sections: InvoiceDocumentGrouper::group($lines),
             lines: $lines,
             creditApplied: -(int) $lineModels->where('type', 'credit')->sum('total_amount'),
-            creditAfterIssue: $invoice->getAttribute('credit_after_issue') === null ? null : (int) $invoice->getAttribute('credit_after_issue'),
+            creditAfterIssue: $invoice->getAttribute('credit_after_issue') !== null && $company instanceof ClientCompany
+                && $viewer instanceof User && app(PortalAccess::class)->visibleProjectIds($company, $viewer) === null
+                ? (int) $invoice->getAttribute('credit_after_issue') : null,
             subtotal: (int) $invoice->subtotal_amount,
             tax: (int) $invoice->tax_amount,
             total: (int) $invoice->total_amount,

@@ -4,10 +4,10 @@ namespace App\Services\Billing\Balances;
 
 use App\Models\ClientCompany;
 use App\Models\ClientInvoice;
+use App\Support\Billing\CreditPoolChanged;
 use App\Support\Billing\InvoiceKind;
 use App\Support\Billing\InvoiceLineType;
 use App\Support\Billing\InvoiceStatus;
-use App\Support\Billing\CreditPoolChanged;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -42,22 +42,37 @@ final class CreditJournal
 
     /**
      * @param  iterable<ClientInvoice>  $invoices
-     * @return array{lots:list<Lot>, ledger:OverpaymentLedger, deficit:int}
+     * @return array{positions:array<string, array<string, mixed>>, lots:list<Lot>, ledger:OverpaymentLedger, deficit:int}
      */
-    public function account(ClientCompany $company, string $currency, iterable $invoices, int $consumed, bool $commit = false): array
+    public function account(ClientCompany $company, string $currency, iterable $invoices, bool $commit = false): array
     {
+        $reserved = $resolved = $positions = $unmatched = $allocations = $payments = $exposures = [];
         $used = $funded = $order = $sources = $entries = $lots = [];
         foreach ($this->events($company, $currency)->orderBy('id')->get() as $event) {
             $key = (string) $event->lot;
-            if ($event->kind === 'funding') {
+            if (in_array($event->kind, ['reserve', 'release'], true)) {
+                $reserved[$key] = ($reserved[$key] ?? 0) + (int) $event->amount;
+            } elseif (in_array($event->kind, ['writeoff', 'recovery'], true)) {
+                $resolved[$key] = ($resolved[$key] ?? 0) + (int) $event->amount;
+            } elseif ($event->kind === 'exposure') {
+                $exposures[$key] = ($exposures[$key] ?? 0) + (int) $event->amount;
+            } elseif ($event->kind === 'funding') {
                 $order[$key] ??= (int) $event->id;
                 $funded[$key] = ($funded[$key] ?? 0) + (int) $event->amount;
             } elseif (in_array($event->kind, ['apply', 'reverse'], true)) {
+                $consumer = (int) $event->invoice_id;
+                $allocations[$consumer] = ($allocations[$consumer] ?? 0) + (int) $event->amount;
                 $used[$key] = ($used[$key] ?? 0) + (int) $event->amount;
             }
         }
 
         foreach ($invoices as $invoice) {
+            if (in_array($invoice->status, InvoiceStatus::charged(), true)) {
+                $missing = -(int) $invoice->lines->sum('total_amount') - ($allocations[$invoice->id] ?? 0);
+                if ($missing > 0) {
+                    $unmatched[] = [$invoice, $missing];
+                }
+            }
             $purchase = $invoice->invoice_kind === InvoiceKind::CreditPurchase->value;
             $principal = max(0, $invoice->total_amount - (int) $invoice->getAttribute('purchase_cancelled'));
             foreach ($invoice->payments->sortBy('id') as $payment) {
@@ -74,6 +89,7 @@ final class CreditJournal
                     if ($amount === 0 && ! isset($funded[$key])) {
                         continue;
                     }
+                    $payments[$key] = $payment;
                     $sources[$key] = $invoice;
                     $lots[$key] = [
                         'key' => $key, 'available' => $amount,
@@ -83,6 +99,7 @@ final class CreditJournal
                     $delta = $amount - ($funded[$key] ?? 0);
                     if ($commit && $delta !== 0) {
                         $this->append($invoice, 'funding', $key, $delta, $lots[$key] + [
+                            'event' => $payment->getAttribute('provider_event_id'),
                             'payment' => $payment->public_id, 'status' => $payment->status,
                             'refunded' => $payment->refunded_amount, 'disputed' => $payment->disputed_amount,
                         ]);
@@ -93,17 +110,53 @@ final class CreditJournal
 
         // Stable sort retains invoice/payment order for the opening pool.
         uksort($lots, static fn (string $a, string $b): int => ($order[$a] ?? PHP_INT_MAX) <=> ($order[$b] ?? PHP_INT_MAX));
-        $legacy = max(0, $consumed - array_sum($used));
+        // Cut over once under the account lock. Never charge a new purchase
+        // for an opening deficit, even on a previously empty account.
+        $legacy = 0;
+        foreach ($unmatched as [$consumer, $missing]) {
+            foreach ($lots as $key => $lot) {
+                if ($sources[$key]->invoice_kind === 'credit_purchase') {
+                    continue;
+                }
+                $opening = min($missing, max(0, $lot['available'] - ($used[$key] ?? 0)));
+                if ($opening > 0) {
+                    if ($commit) {
+                        $this->append($consumer, 'apply', $key, $opening, ['provenance' => 'legacy_reconstructed']);
+                    }
+                    $used[$key] = ($used[$key] ?? 0) + $opening;
+                    $missing -= $opening;
+                }
+                if ($missing === 0) {
+                    break;
+                }
+            }
+            $legacy += $missing;
+            if ($commit && $missing > 0) {
+                $this->append($consumer, 'apply', 'legacy:'.$consumer->id, $missing, ['provenance' => 'legacy_reconstructed', 'reason' => 'Opening deficit']);
+            }
+        }
         $remaining = $deficit = 0;
         foreach ($lots as $key => $lot) {
             $source = $sources[$key];
             $amount = $lot['available'];
             $spent = $used[$key] ?? 0;
-            $opening = min($legacy, max(0, $amount - $spent));
-            $legacy -= $opening;
-            $spent += $opening;
-            $deficit += max(0, $spent - $amount);
-            $available = max(0, $amount - $spent);
+            $payment = $payments[$key];
+            $shortfall = max(0, $spent - $amount - ($resolved[$key] ?? 0));
+            $deficit += $shortfall;
+            $change = $shortfall - ($exposures[$key] ?? 0);
+            if ($commit && $change !== 0) {
+                $this->append($source, 'exposure', $key, $change, [
+                    'payment' => $payment->public_id, 'status' => $payment->status, 'event' => $payment->getAttribute('provider_event_id'),
+                ]);
+            }
+            $hold = $reserved[$key] ?? 0;
+            $available = max(0, $amount - $spent - $hold);
+            $positions[$key] = [
+                'invoice' => $source->public_id, 'number' => $source->invoice_number, 'payment' => $payment->public_id,
+                'purchased' => str_starts_with($key, 'purchase:'), 'retainer' => $lot['retainer'], 'expenses' => $lot['expenses'],
+                'funded' => $amount, 'used' => $spent, 'available' => $available, 'reserved' => $hold, 'shortfall' => $shortfall,
+                'disputed' => $payment->status === 'disputed', 'cancelled' => (int) $source->getAttribute('purchase_cancelled'),
+            ];
             $lots[$key]['available'] = $available;
             $remaining += $available;
             if ($amount > 0 || $spent > 0) {
@@ -125,7 +178,7 @@ final class CreditJournal
         }
 
         return [
-            'lots' => array_values($lots), 'deficit' => $deficit,
+            'positions' => $positions, 'lots' => array_values($lots), 'deficit' => $deficit,
             'ledger' => new OverpaymentLedger(array_values($entries), $deficit > 0 ? 0.0 : $remaining / 100),
         ];
     }

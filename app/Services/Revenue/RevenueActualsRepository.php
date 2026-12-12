@@ -79,7 +79,8 @@ final class RevenueActualsRepository
             .'ELSE '.ProjectionInputsRepository::SERVICE_DATE.' END';
 
         $lines = $this->chargedLines($workspaceId)
-            ->selectRaw('client_invoices.client_company_id as client_id, client_invoice_lines.type as line_type, '.$placement.' as placed_on, '.ProjectionInputsRepository::PRE_TAX_AMOUNT.' as amount', $ownDate);
+            ->where('client_invoice_lines.type', '!=', 'credit_purchase')
+            ->selectRaw('client_invoices.client_company_id as client_id, client_invoice_lines.type as line_type, '.$placement.' as placed_on, '.ProjectionInputsRepository::PRE_TAX_AMOUNT.' + CAST(client_invoice_lines.purchased_settlement AS SIGNED) as amount', $ownDate);
 
         $rows = DB::query()
             ->fromSub($lines, 'placed')
@@ -124,6 +125,7 @@ final class RevenueActualsRepository
             ->where('client_invoice_payments.workspace_id', $workspaceId)
             ->where('client_invoices.workspace_id', $workspaceId)
             ->whereIn('client_invoices.status', InvoiceStatus::charged())
+            ->whereRaw("COALESCE(client_invoices.invoice_kind, '') <> 'credit_purchase'")
             ->whereNotNull('client_invoice_payments.received_on')
             ->where('client_invoice_payments.received_on', '>=', $from->toDateString())
             ->where('client_invoice_payments.received_on', '<=', $to->toDateString())
@@ -155,8 +157,9 @@ final class RevenueActualsRepository
         $compositions = [];
         $rows = $this->chargedLines($workspaceId)
             ->whereIn('client_invoices.id', $invoiceIds)
+            ->whereRaw("(client_invoice_lines.type <> 'credit' OR client_invoices.credit_after_issue IS NULL)")
             ->groupBy('client_invoice_lines.client_invoice_id', 'client_invoice_lines.type')
-            ->selectRaw('client_invoice_lines.client_invoice_id as invoice_id, client_invoice_lines.type as line_type, SUM(client_invoice_lines.total_amount) as gross, SUM('.ProjectionInputsRepository::PRE_TAX_AMOUNT.') as net')
+            ->selectRaw('client_invoice_lines.client_invoice_id as invoice_id, client_invoice_lines.type as line_type, SUM(CAST(client_invoice_lines.total_amount AS SIGNED) - CAST(client_invoice_lines.settled_net AS SIGNED) - CAST(client_invoice_lines.settled_tax AS SIGNED)) as gross, SUM('.ProjectionInputsRepository::PRE_TAX_AMOUNT.' - CAST(client_invoice_lines.settled_net AS SIGNED)) as net')
             ->get();
         foreach ($rows as $row) {
             $invoiceId = (int) $row->invoice_id;
@@ -176,6 +179,7 @@ final class RevenueActualsRepository
         $invoices = ClientInvoice::query()
             ->where('workspace_id', $workspaceId)
             ->whereIn('status', InvoiceStatus::charged())
+            ->whereRaw("COALESCE(invoice_kind, '') <> 'credit_purchase'")
             ->where('balance_amount', '>', 0)
             ->whereHas('clientCompany', fn (Builder $company): Builder => $company->where('workspace_id', $workspaceId))
             ->orderBy('id')

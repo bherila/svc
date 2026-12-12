@@ -23635,6 +23635,7 @@
                                 "fee_amount",
                                 "net_amount",
                                 "refunded_amount",
+                                "prepayment",
                                 "updated_at"
                             ],
                             "properties": {
@@ -23683,6 +23684,9 @@
                                 },
                                 "refunded_amount": {
                                     "type": "integer"
+                                },
+                                "prepayment": {
+                                    "type": "boolean"
                                 },
                                 "updated_at": {
                                     "type": [
@@ -23756,6 +23760,7 @@
                                 "effective_on",
                                 "service_period_start",
                                 "service_period_end",
+                                "purchased_settlement",
                                 "updated_at"
                             ],
                             "properties": {
@@ -23849,6 +23854,9 @@
                                     ],
                                     "format": "date"
                                 },
+                                "purchased_settlement": {
+                                    "type": "integer"
+                                },
                                 "updated_at": {
                                     "type": [
                                         "string",
@@ -23921,7 +23929,9 @@
                                         "expenses_passed_through",
                                         "dispute_movements",
                                         "net_cash",
-                                        "unattributed_refunds"
+                                        "unattributed_refunds",
+                                        "prepayments_received",
+                                        "prepayments_applied"
                                     ],
                                     "properties": {
                                         "month": {
@@ -23956,6 +23966,12 @@
                                             "type": "integer"
                                         },
                                         "unattributed_refunds": {
+                                            "type": "integer"
+                                        },
+                                        "prepayments_received": {
+                                            "type": "integer"
+                                        },
+                                        "prepayments_applied": {
                                             "type": "integer"
                                         }
                                     }

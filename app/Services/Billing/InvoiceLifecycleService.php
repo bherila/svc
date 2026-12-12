@@ -7,7 +7,6 @@ use App\Exceptions\DisputedWorkChanged;
 use App\Exceptions\WorkOutsideAgreementSegment;
 use App\Models\ClientAgreement;
 use App\Models\ClientCompany;
-use App\Services\Billing\Balances\CreditJournal;
 use App\Models\ClientExpense;
 use App\Models\ClientInvoice;
 use App\Models\ClientInvoiceCorrection;
@@ -21,6 +20,7 @@ use App\Models\Workspace;
 use App\Services\Accounting\InvoiceAccountingJournal;
 use App\Services\Activity\ClientActivityRecorder;
 use App\Services\Approval\ClientApprovalByPayment;
+use App\Services\Billing\Balances\CreditJournal;
 use App\Services\Packages\PackageEnrollmentWorkflow;
 use App\Services\Square\SquareCollectionGuard;
 use App\Services\Square\SquareLinkRepository;
@@ -2494,6 +2494,16 @@ final class InvoiceLifecycleService
             // for this or refuses on the moved revision.
             $this->overpaymentCreditService->recordPoolChange((int) $invoice->workspace_id, (int) $invoice->client_company_id);
             $previousInvoiceStatus = $invoice->status;
+            if ($invoice->invoice_kind === 'credit_purchase' && $amount > $previousAmount) {
+                $lot = 'purchase:'.$invoice->id.':'.$lockedPayment->id;
+                $reserved = (int) DB::table('account_credit_events')->where('workspace_id', $invoice->workspace_id)
+                    ->where('client_company_id', $invoice->client_company_id)->where('lot', $lot)->whereIn('kind', ['reserve', 'release'])->sum('amount');
+                if ($reserved > 0) {
+                    app(CreditJournal::class)->append($invoice, 'release', $lot, -min($reserved, $amount - $previousAmount), [
+                        'payment' => $lockedPayment->public_id, 'refunded' => $amount, 'previous' => $previousAmount,
+                    ]);
+                }
+            }
             $lockedPayment->forceFill([
                 'refunded_amount' => $amount,
                 'status' => $currentStatus === InvoicePaymentStatus::Disputed
@@ -2624,7 +2634,9 @@ final class InvoiceLifecycleService
             if (! $company instanceof ClientCompany) {
                 throw new DomainException('Missing credit account.');
             }
-            $cancelled = min($face, $refunded);
+            $independent = (int) DB::table('account_credit_events')->where('workspace_id', $invoice->workspace_id)
+                ->where('client_company_id', $company->id)->where('invoice_id', $invoice->id)->where('kind', 'cancel')->sum('amount');
+            $cancelled = min($face, $independent + $refunded);
             $change = $cancelled - (int) $invoice->getAttribute('purchase_cancelled');
             if ($change !== 0) {
                 app(CreditJournal::class)->append($invoice, 'refund_cancellation', '', $change, ['refunded' => $refunded]);

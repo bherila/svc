@@ -3450,6 +3450,7 @@ export interface components {
                 fee_amount: number;
                 net_amount: number;
                 refunded_amount: number;
+                prepayment: boolean;
                 /** Format: date-time */
                 updated_at: string | null;
             }[];
@@ -3492,6 +3493,7 @@ export interface components {
                 service_period_start: string | null;
                 /** Format: date */
                 service_period_end: string | null;
+                purchased_settlement: number;
                 /** Format: date-time */
                 updated_at: string | null;
             }[];
@@ -3517,6 +3519,8 @@ export interface components {
                     dispute_movements: number;
                     net_cash: number;
                     unattributed_refunds: number;
+                    prepayments_received: number;
+                    prepayments_applied: number;
                 }[];
             };
         };

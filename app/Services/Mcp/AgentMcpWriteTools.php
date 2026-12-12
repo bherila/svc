@@ -482,6 +482,7 @@ final class AgentMcpWriteTools
     }
 
     /** @param list<string> $time_entry_ids
+     * @param array<string, mixed>|null $credit_purchase
      * @param list<array<string, mixed>> $manual_lines
      * @return array<string, mixed> */
     public function invoicesCreateDraft(
@@ -499,10 +500,14 @@ final class AgentMcpWriteTools
         #[Schema(format: 'date')] ?string $service_period_start = null,
         #[Schema(format: 'date')] ?string $service_period_end = null,
         ?bool $is_visible_to_client = null,
+        ?array $credit_purchase = null,
     ): array {
+        if ($credit_purchase !== null && $manual_lines === [] && $time_entry_ids === []) {
+            return $this->rest->call('invoices.create_draft', ['workspace' => $workspace_id], array_filter(compact('company_id', 'currency', 'credit_purchase', 'due_date', 'scheduled_issue_date', 'notes', 'invoice_number', 'issue_date', 'service_period_start', 'service_period_end', 'is_visible_to_client'), static fn (mixed $value): bool => $value !== null), $idempotency_key);
+        }
         // Only what was sent joins the body, so a request hashes as it would
         // over REST and a draft created before these fields existed replays.
-        return $this->rest->call('invoices.create_draft', ['workspace' => $workspace_id], array_filter(compact('company_id', 'time_entry_ids', 'manual_lines', 'currency', 'due_date', 'scheduled_issue_date', 'notes', 'invoice_number', 'issue_date', 'service_period_start', 'service_period_end', 'is_visible_to_client'), static fn (mixed $value): bool => $value !== null), $idempotency_key);
+        return $this->rest->call('invoices.create_draft', ['workspace' => $workspace_id], array_filter(compact('company_id', 'time_entry_ids', 'manual_lines', 'credit_purchase', 'currency', 'due_date', 'scheduled_issue_date', 'notes', 'invoice_number', 'issue_date', 'service_period_start', 'service_period_end', 'is_visible_to_client'), static fn (mixed $value): bool => $value !== null), $idempotency_key);
     }
 
     /** @param list<string> $time_entry_ids

@@ -23,7 +23,7 @@ final readonly class AccountingReadService
         $this->invoices->importExisting($workspace);
 
         return AccountingPage::run($workspace, 'finance.invoice_lines.list', $this->invoices->lines($workspace, $query), $query,
-            static fn (AccountingInvoiceEntry $entry): array => ['id' => $entry->public_id, ...$entry->payload, 'updated_at' => $entry->updated_at?->toIso8601String()]);
+            static fn (AccountingInvoiceEntry $entry): array => ['id' => $entry->public_id, ...$entry->payload, 'purchased_settlement' => $entry->payload['purchased_settlement'] ?? 0, 'updated_at' => $entry->updated_at?->toIso8601String()]);
     }
 
     /** @return array<string, mixed> */
@@ -41,6 +41,7 @@ final readonly class AccountingReadService
         $lines = $this->invoices->lines($workspace, $query)->lazyById(100)->map(static fn (AccountingInvoiceEntry $entry): array => $entry->payload);
         $cash = LazyCollection::make(fn () => $this->cash->hydrated($workspace, $this->cash->query($caller, $workspace, $query)))->map(static fn (AccountingCashRow $row): array => [
             'effective_on' => $row->effective_on, 'kind' => $row->kind, 'amount' => $row->amount,
+            'prepayment' => (bool) $row->getAttribute('prepayment'),
             'fee_amount' => $row->fee_amount, 'unattributed_refund_amount' => $row->unattributed_refund_amount]);
 
         return YearlyIncome::calculate($year, $lines, $cash);

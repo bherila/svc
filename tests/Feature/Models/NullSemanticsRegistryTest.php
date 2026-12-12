@@ -26,6 +26,7 @@ use Tests\Feature\Billing\InvoiceLineComposerTest;
 use Tests\Feature\Billing\InvoiceReviewDeliveryTest;
 use Tests\Feature\Billing\InvoicingExamplesTest;
 use Tests\Feature\Billing\LateWorkTest;
+use Tests\Feature\Billing\OverpaymentCreditServiceTest;
 use Tests\Feature\Billing\PricingBasisTest;
 use Tests\Feature\Billing\ReopenAndReissueInvoiceTest;
 use Tests\Feature\Billing\ReplaySnapshotNullIdentityTest;
@@ -374,11 +375,11 @@ final class NullSemanticsRegistryTest extends TestCase
     private const REGISTRY = [
         'client_invoices' => [
             'credit_preview' => [
-                'covered_by' => \Tests\Feature\Billing\OverpaymentCreditServiceTest::class,
+                'covered_by' => OverpaymentCreditServiceTest::class,
                 'method' => 'test_purchases_fund_incrementally_and_do_not_spend_other_credit',
             ],
             'credit_after_issue' => [
-                'covered_by' => \Tests\Feature\Billing\OverpaymentCreditServiceTest::class,
+                'covered_by' => OverpaymentCreditServiceTest::class,
                 'method' => 'test_purchases_fund_incrementally_and_do_not_spend_other_credit',
             ],
             'billing_eligibility_event_id' => [

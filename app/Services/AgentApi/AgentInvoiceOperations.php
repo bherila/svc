@@ -12,6 +12,7 @@ use App\Models\Workspace;
 use App\Services\Authorization\AgentAccess;
 use App\Services\Billing\CadencePeriodGuard;
 use App\Services\Billing\ClientInvoicingService;
+use App\Services\Billing\CreditPurchase;
 use App\Services\Billing\InvoiceCorrectionService;
 use App\Services\Billing\InvoiceDocumentBuilder;
 use App\Services\Billing\InvoiceEmailService;
@@ -74,7 +75,7 @@ final class AgentInvoiceOperations
                 $company = ClientCompany::query()->where('workspace_id', $workspace->id)->where('public_id', $data['company_id'])->firstOrFail();
                 $purchase = $data['credit_purchase'];
 
-                return app(\App\Services\Billing\CreditPurchase::class)->draft(
+                return app(CreditPurchase::class)->draft(
                     $workspace, $company, $data['currency'], (int) $purchase['amount'],
                     $purchase['can_cover_retainer'] ?? true, $purchase['can_cover_expenses'] ?? true,
                 )->public_id;

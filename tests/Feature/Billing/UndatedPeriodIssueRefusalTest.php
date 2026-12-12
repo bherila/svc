@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Billing\BillingScheduleService;
 use App\Services\Billing\InvoiceLifecycleService;
+use App\Services\Billing\OverpaymentCreditService;
 use App\Support\Billing\InvoiceKind;
 use App\Support\Billing\ServicePeriodRequirement;
 use Carbon\CarbonImmutable;
@@ -112,7 +113,7 @@ final class UndatedPeriodIssueRefusalTest extends TestCase
         // the identical fixture on a complete invoice and watches both change.
         ['credit' => $credit, 'entry' => $entry] = $this->attachCreditAndTime($invoice);
         $totalBefore = (int) $invoice->refresh()->total_amount;
-        app(\App\Services\Billing\OverpaymentCreditService::class)->applyCreditsToDraftInvoice($invoice);
+        app(OverpaymentCreditService::class)->applyCreditsToDraftInvoice($invoice);
         $activitiesBefore = ClientCompanyActivity::query()->count();
 
         try {
@@ -159,7 +160,7 @@ final class UndatedPeriodIssueRefusalTest extends TestCase
         $credit = $this->attachCreditAndTime($invoice);
         $entry = $credit['entry'];
         $totalBefore = (int) $invoice->refresh()->total_amount;
-        app(\App\Services\Billing\OverpaymentCreditService::class)->applyCreditsToDraftInvoice($invoice);
+        app(OverpaymentCreditService::class)->applyCreditsToDraftInvoice($invoice);
 
         app(InvoiceLifecycleService::class)->issue($invoice->refresh(), $this->workspace);
 

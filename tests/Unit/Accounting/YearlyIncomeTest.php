@@ -41,7 +41,7 @@ final class YearlyIncomeTest extends TestCase
         $this->assertSame(600, $months[1]['expenses_passed_through']);
         $this->assertSame(['month' => '2026-03', 'invoiced_net' => 0, 'invoiced_tax' => 0, 'cash_received' => 1100,
             'refunds' => 200, 'refund_reversals' => 100, 'fees' => 38, 'expenses_passed_through' => 0,
-            'dispute_movements' => -20, 'net_cash' => 942, 'unattributed_refunds' => 12], $months[2]);
+            'dispute_movements' => -20, 'net_cash' => 942, 'unattributed_refunds' => 12, 'prepayments_received' => 0, 'prepayments_applied' => 0], $months[2]);
     }
 
     public function test_undated_and_out_of_year_rows_do_not_stop_later_rows_and_receipts_accumulate(): void
@@ -59,6 +59,6 @@ final class YearlyIncomeTest extends TestCase
             ])->months[0];
         $this->assertSame(['month' => '2026-01', 'invoiced_net' => 280, 'invoiced_tax' => 28, 'cash_received' => 150,
             'refunds' => 20, 'refund_reversals' => 15, 'fees' => 3, 'expenses_passed_through' => 80,
-            'dispute_movements' => 0, 'net_cash' => 142, 'unattributed_refunds' => 8], $result);
+            'dispute_movements' => 0, 'net_cash' => 142, 'unattributed_refunds' => 8, 'prepayments_received' => 0, 'prepayments_applied' => 0], $result);
     }
 }

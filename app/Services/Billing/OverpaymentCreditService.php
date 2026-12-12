@@ -8,10 +8,9 @@ use App\Models\ClientInvoiceLine;
 use App\Models\ClientInvoicePayment;
 use App\Services\Billing\Balances\CreditJournal;
 use App\Services\Billing\Balances\OverpaymentLedger;
-use App\Support\Billing\InvoiceKind;
 use App\Support\Billing\CreditPoolChanged;
+use App\Support\Billing\InvoiceKind;
 use App\Support\Billing\InvoiceLineType;
-use App\Support\Billing\InvoicePaymentStatus;
 use App\Support\Billing\InvoiceStatus;
 use App\Support\Concurrency\Locks;
 use DomainException;
@@ -42,6 +41,33 @@ class OverpaymentCreditService
         $ledger = $this->buildLedger($company, $currency);
 
         return $ledger->totalRemaining;
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function statements(ClientCompany $company, bool $operator = false): array
+    {
+        $currencies = ClientInvoice::query()->where('workspace_id', $company->workspace_id)
+            ->where('client_company_id', $company->id)->whereIn('status', InvoiceStatus::charged())
+            ->distinct()->pluck('currency');
+        $statements = [];
+        foreach ($currencies as $currency) {
+            $account = $this->account($company, $currency);
+            $positions = array_values($account['positions']);
+            if ($positions === [] && $account['deficit'] === 0) {
+                continue;
+            }
+            if (! $operator) {
+                foreach ($positions as $i => $position) {
+                    unset($positions[$i]['payment'], $positions[$i]['invoice']);
+                }
+            }
+            $statements[] = [
+                'currency' => $currency, 'spendable' => array_sum(array_column($account['lots'], 'available')),
+                'deficit' => $account['deficit'], 'positions' => $positions,
+            ];
+        }
+
+        return $statements;
     }
 
     /**
@@ -138,7 +164,7 @@ class OverpaymentCreditService
     }
 
     /**
-     * @return array{ledger:OverpaymentLedger, deficit:int, lots:list<array{key:string, available:int, retainer:bool, expenses:bool}>}
+     * @return array{positions:array<string, array<string, mixed>>, ledger:OverpaymentLedger, deficit:int, lots:list<array{key:string, available:int, retainer:bool, expenses:bool}>}
      */
     public function account(ClientCompany $company, string $currency, bool $commit = false): array
     {
@@ -152,6 +178,8 @@ class OverpaymentCreditService
             ->orderBy('id')
             ->with(['payments' => function ($payments) use ($company): void {
                 $payments->where('workspace_id', $company->workspace_id);
+            }, 'lines' => function ($lines) use ($company): void {
+                $lines->where('workspace_id', $company->workspace_id)->where('type', 'credit')->orderBy('id');
             }])
             ->get();
         $hasForeignPayments = ClientInvoicePayment::query()
@@ -186,7 +214,8 @@ class OverpaymentCreditService
                 .'established and no credit can be derived. Classify or correct that payment status first.'
             );
         }
-        return app(CreditJournal::class)->account($company, $currency, $invoices, $this->consumedMinor($company, $currency), $commit);
+
+        return app(CreditJournal::class)->account($company, $currency, $invoices, $commit);
     }
 
     /**
@@ -262,25 +291,6 @@ class OverpaymentCreditService
         ]);
 
         $this->recalculateTotals($invoice);
-    }
-
-    /**
-     * Sum of absolute credit amounts on all non-draft, non-void invoices for a
-     * company. Only these count as "consumed" because drafts regenerate freely.
-     */
-    private function consumedMinor(ClientCompany $company, string $currency): int
-    {
-        $sum = (int) ClientInvoiceLine::query()
-            ->join('client_invoices', 'client_invoices.id', '=', 'client_invoice_lines.client_invoice_id')
-            ->where('client_invoices.workspace_id', $company->workspace_id)
-            ->where('client_invoices.client_company_id', $company->id)
-            ->where('client_invoices.currency', $currency)
-            ->where('client_invoice_lines.workspace_id', $company->workspace_id)
-            ->whereIn('client_invoices.status', InvoiceStatus::charged())
-            ->where('client_invoice_lines.type', InvoiceLineType::Credit->value)
-            ->sum('client_invoice_lines.total_amount');
-
-        return abs($sum);
     }
 
     /**

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AccountPreferencesController;
+use App\Http\Controllers\Billing\CreditDecisionController;
 use App\Http\Controllers\Billing\InvoiceProformaController;
 use App\Http\Controllers\Billing\PortalBillingController;
 use App\Http\Controllers\Billing\PortalPaymentMethodController;
@@ -167,6 +168,8 @@ Route::middleware('auth')->group(function (): void {
             ->name('clients.show');
         Route::get('/workspaces/{workspace}/clients/{clientCompany}/agreements', ClientAgreementsController::class)
             ->name('clients.agreements');
+        Route::post('/workspaces/{workspace}/clients/{clientCompany}/credit-decisions', CreditDecisionController::class)
+            ->middleware('throttle:web-writes')->name('clients.credit.decisions');
         Route::get('/workspaces/{workspace}/clients/{clientCompany}/invoices', [ClientDirectoryController::class, 'invoices'])
             ->name('clients.invoices');
         Route::get('/workspaces/{workspace}/clients/{clientCompany}/tasks', [ClientDirectoryController::class, 'tasks'])

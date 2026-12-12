@@ -104,6 +104,7 @@ final class InvoiceAccountingJournal
                 'line_type' => $line->type, 'line_type_label' => $this->label($line->type),
                 'description' => $line->description, 'quantity' => (string) $line->quantity, 'unit_amount' => (int) $line->unit_amount, 'net_amount' => $net, 'tax_amount' => $tax,
                 'total_amount' => (int) $line->total_amount,
+                'purchased_settlement' => (int) $line->getAttribute('purchased_settlement'),
                 // No tax policy is stored per line. Null rate distinguishes unknown from zero.
                 'tax_rate' => $net === 0 ? null : round(abs($tax / $net) * 100, 6),
                 'taxable' => $tax !== 0,
