@@ -166,6 +166,39 @@ final class OverpaymentCreditServiceTest extends TestCase
         $this->assertSame(0, $consumer->refresh()->balance_amount);
     }
 
+    public function test_a_refunded_recovery_cannot_displace_a_funded_replacement(): void
+    {
+        $service = app(InvoiceLifecycleService::class);
+        $source = $this->funded(10000, 10000);
+        $this->bill('SYNTH-REPLACEMENT', 10000);
+        $service->setRefundedAmount($source->payments()->sole(), 10000, $this->workspace);
+        $first = $this->funded(10000, 10000)->payments()->sole();
+        $this->decide($source, 'recovery', 10000, $first->public_id);
+        $service->setRefundedAmount($first, 6000, $this->workspace);
+        self::assertSame(6000, $this->service()->account($this->company, 'USD')['deficit']);
+        $second = $this->funded(6000, 6000)->payments()->sole();
+        $this->decide($source, 'recovery', 6000, $second->public_id);
+        self::assertSame(0, $this->service()->account($this->company, 'USD')['deficit']);
+        self::assertSame(0.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $service->setRefundedAmount($first->refresh(), 0, $this->workspace);
+        self::assertSame(60.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+    }
+
+    public function test_ordinary_restoration_permanently_releases_recovery(): void
+    {
+        $source = $this->invoice('SYNTH-RESTORED', 'paid', 10000, paid: 15000);
+        $this->bill('SYNTH-SPENT', 5000);
+        $service = app(InvoiceLifecycleService::class);
+        $payment = $source->payments()->sole();
+        $service->setRefundedAmount($payment, 5000, $this->workspace);
+        $receipt = $this->funded(5000, 5000)->payments()->sole();
+        $this->decide($source, 'recovery', 5000, $receipt->public_id);
+        $service->setRefundedAmount($payment->refresh(), 0, $this->workspace);
+        self::assertSame(50.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $service->setRefundedAmount($payment->refresh(), 5000, $this->workspace);
+        self::assertSame(5000, $this->service()->account($this->company, 'USD')['deficit']);
+    }
+
     public function test_restoration_releases_only_the_redundant_recovery_once(): void
     {
         $source = $this->funded(100000, 100000);

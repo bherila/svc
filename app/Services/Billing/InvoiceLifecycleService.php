@@ -1438,6 +1438,11 @@ final class InvoiceLifecycleService
             $this->releaseCredit($locked);
             $this->accounting->reverse($locked, 'reopen', (string) $locked->document_revision);
 
+            // The journal retains the old revision. Adjustments and expenses
+            // may survive regeneration, but their former settlement cannot.
+            $locked->lines()->where('workspace_id', $locked->workspace_id)
+                ->update(['settled_net' => 0, 'settled_tax' => 0, 'purchased_settlement' => 0]);
+
             $settlementLineIds = $settlementLines->modelKeys();
             $settlementHistory = null;
             if ($settlementLineIds !== []) {
@@ -2663,6 +2668,16 @@ final class InvoiceLifecycleService
             $face -= $cancelled;
             $this->overpaymentCreditService->account($company, $invoice->currency, true);
             $this->overpaymentCreditService->recordPoolChange($invoice->workspace_id, $company->id);
+        } elseif (DB::table('account_credit_events')->where('workspace_id', $invoice->workspace_id)
+            ->where('client_company_id', $invoice->client_company_id)->where('currency', $invoice->currency)
+            ->where('invoice_id', $invoice->id)->where('kind', 'recovery')->exists()) {
+            // A restored ordinary overpayment retires its recovery permanently,
+            // even if no other credit operation occurs before the next loss.
+            $company = $this->overpaymentCreditService->lockForSpending($invoice->workspace_id, (int) $invoice->client_company_id);
+            if (! $company instanceof ClientCompany) {
+                throw new DomainException('Missing credit account.');
+            }
+            $this->overpaymentCreditService->account($company, $invoice->currency, true);
         }
         $paid = min($paid, (int) $invoice->total_amount);
         $balance = max(0, $face - $paid);
@@ -2694,9 +2709,7 @@ final class InvoiceLifecycleService
     private function advancePaymentRevision(ClientInvoice $invoice): void
     {
         // Verify before our own update can mask a newer committed revision.
-        if ($invoice->invoice_kind === 'credit_purchase') {
-            $this->overpaymentCreditService->lockForSpending($invoice->workspace_id, (int) $invoice->client_company_id);
-        }
+        $this->overpaymentCreditService->lockForSpending($invoice->workspace_id, (int) $invoice->client_company_id);
         $this->overpaymentCreditService->recordPoolChange($invoice->workspace_id, (int) $invoice->client_company_id);
     }
 

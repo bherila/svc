@@ -88,13 +88,15 @@ final class CreditJournal
         // and record its signed release, so a later loss needs a new decision.
         if ($recoveries !== []) {
             $invoices = is_array($invoices) ? $invoices : iterator_to_array($invoices);
-            $needs = [];
+            $needs = $usable = [];
             $targets = [];
             foreach ($invoices as $origin) {
                 $face = max(0, $origin->total_amount - $origin->purchase_cancelled);
                 foreach ($origin->payments->sortBy('id') as $original) {
                     $cash = $original->status === 'succeeded' && $original->currency === $currency
-                        ? max(0, $original->amount - $original->refunded_amount - array_sum($recoveries[$original->public_id] ?? [])) : 0;
+                        ? max(0, $original->amount - $original->refunded_amount) : 0;
+                    $usable[$original->public_id] = $cash;
+                    $cash = max(0, $cash - array_sum($recoveries[$original->public_id] ?? []));
                     $base = min($cash, $face);
                     $face -= $base;
                     foreach (['purchase' => $base, 'overpayment' => $cash - $base] as $type => $current) {
@@ -105,16 +107,18 @@ final class CreditJournal
                 }
             }
             foreach ($recoveries as $receipt => $links) {
+                $remainingReceipt = $usable[$receipt] ?? 0;
                 foreach ($links as $target => $requested) {
                     if (! isset($targets[$target])) {
                         continue;
                     }
-                    $retained = min($needs[$target], $requested);
+                    $retained = min($needs[$target], $requested, $remainingReceipt);
+                    $remainingReceipt -= $retained;
                     $needs[$target] -= $retained;
                     $recoveries[$receipt][$target] = $retained;
                     if ($commit && $retained < $requested) {
                         $this->append($targets[$target], 'recovery_release', $target, $retained - $requested, [
-                            'receipt' => $receipt, 'reason' => 'Original exposure reduced',
+                            'receipt' => $receipt, 'reason' => 'Exposure or available recovery funding reduced',
                         ]);
                     }
                 }
