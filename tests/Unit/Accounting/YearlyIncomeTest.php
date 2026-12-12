@@ -12,15 +12,18 @@ final class YearlyIncomeTest extends TestCase
     {
         $line = ['effective_on' => '2026-02-02', 'line_type' => 'milestone', 'net_amount' => 60000, 'tax_amount' => 6000];
         $receipt = ['effective_on' => '2026-01-01', 'kind' => 'payment', 'amount' => 50000, 'fee_amount' => 100, 'unattributed_refund_amount' => 0, 'prepayment' => true];
+        $credit = [...$line, 'line_type' => 'credit', 'net_amount' => -30000, 'tax_amount' => 0, 'purchased_settlement' => 30000];
         $months = YearlyIncome::calculate(2026, [
             $line, [...$line, 'line_type' => 'credit_purchase', 'net_amount' => 50000, 'tax_amount' => 0],
-            [...$line, 'line_type' => 'credit', 'net_amount' => -50000, 'tax_amount' => 0, 'purchased_settlement' => 50000],
-        ], [$receipt, [...$receipt, 'effective_on' => '2026-02-04', 'amount' => 16000, 'prepayment' => false]])->months;
+            $credit, [...$credit, 'net_amount' => -20000, 'purchased_settlement' => 20000],
+        ], [[...$receipt, 'amount' => 30000], [...$receipt, 'amount' => 20000], [...$receipt, 'effective_on' => '2026-02-04', 'amount' => 16000, 'prepayment' => false]])->months;
         self::assertSame(50000, $months[0]['prepayments_received']);
         self::assertSame(60000, $months[1]['invoiced_net']);
         self::assertSame(6000, $months[1]['invoiced_tax']);
         self::assertSame(16000, $months[1]['cash_received']);
         self::assertSame(50000, $months[1]['prepayments_applied']);
+        $facts = new InvoiceLineFacts([...$credit, 'total_amount' => -30000]);
+        self::assertSame(-30000, $facts->reverse('void', 'synthetic-credit')->data['purchased_settlement']);
     }
 
     public function test_reversals_preserve_identity_and_tax_rate_and_negate_only_money(): void

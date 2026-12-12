@@ -44,6 +44,9 @@ final class CreditAllocator
         foreach (str_split(decbin($amount)) as $bit) {
             $quotient *= 2;
             foreach ([$remainder, $bit === '1' ? $part : 0] as $increment) {
+                // At equality, deferring the carry represents the same value as
+                // (quotient - 1, whole). The final rounding adds that unit back.
+                /** @infection-ignore GreaterThanOrEqualTo */
                 if ($remainder >= $whole - $increment) {
                     $quotient++;
                     $remainder -= $whole - $increment;
@@ -133,6 +136,8 @@ final class CreditAllocator
                 continue;
             }
             foreach ($lots as $j => $lot) {
+                // PHP arithmetic already promotes either boolean to the same 0 or 1.
+                /** @infection-ignore CastInt */
                 $policy = (int) $lot['retainer'] + 2 * (int) $lot['expenses'];
                 if (! in_array($policy, $policies, true)) {
                     continue;
