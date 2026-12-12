@@ -976,7 +976,7 @@ final class InvoiceLifecycleService
             InvoiceKind::CadencePeriod, InvoiceKind::InterimOverage, InvoiceKind::Terminal, InvoiceKind::DeferredBuyDown => true,
             // Hand-picked time is priced at each entry's own terms, under no
             // agreement's segment.
-            InvoiceKind::AdHoc => false,
+            InvoiceKind::CreditPurchase, InvoiceKind::AdHoc => false,
         };
     }
 

@@ -48,6 +48,7 @@ enum DocumentSection: string
             InvoiceLineType::CarriedDeferredApplied,
             InvoiceLineType::CarriedDeferredBilled,
             InvoiceLineType::DeferredBuyDown => self::DeferredWork,
+            InvoiceLineType::CreditPurchase,
             InvoiceLineType::Credit,
             InvoiceLineType::Adjustment,
             InvoiceLineType::Reconciliation,

@@ -16,6 +16,7 @@ enum InvoiceLineType: string
     case PriorMonthRetainer = 'prior_month_retainer';
     case PriorMonthBillable = 'prior_month_billable';
     case AdditionalHours = 'additional_hours';
+    case CreditPurchase = 'credit_purchase';
     case Credit = 'credit';
     case Expense = 'expense';
     case Milestone = 'milestone';
@@ -56,6 +57,7 @@ enum InvoiceLineType: string
             self::PriorMonthRetainer->value,
             self::PriorMonthBillable->value,
             self::AdditionalHours->value,
+            self::CreditPurchase->value,
             self::Credit->value,
             self::Milestone->value,
             self::RecurringItem->value,
@@ -90,6 +92,7 @@ enum InvoiceLineType: string
             self::CarriedDeferredApplied->value,
             self::CarriedDeferredBilled->value,
             self::DeferredBuyDown->value,
+            self::CreditPurchase->value,
             self::Credit->value,
             self::Expense->value,
             self::Retainer->value,

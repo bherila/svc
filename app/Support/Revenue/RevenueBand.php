@@ -69,6 +69,7 @@ enum RevenueBand: string
             InvoiceLineType::Milestone,
             InvoiceLineType::Adjustment,
             InvoiceLineType::Reconciliation,
+            InvoiceLineType::CreditPurchase,
             InvoiceLineType::Credit => self::OverageAndOther,
             InvoiceLineType::Expense => self::Expenses,
         };
@@ -106,6 +107,7 @@ enum RevenueBand: string
             InvoiceLineType::PriorMonthRetainer,
             InvoiceLineType::PriorMonthBillable,
             InvoiceLineType::AdditionalHours,
+            InvoiceLineType::CreditPurchase,
             InvoiceLineType::Credit,
             InvoiceLineType::Expense,
             InvoiceLineType::Milestone,
@@ -133,6 +135,7 @@ enum RevenueBand: string
             InvoiceLineType::AdditionalHours, InvoiceLineType::PriorMonthBillable => true,
             InvoiceLineType::Retainer,
             InvoiceLineType::PriorMonthRetainer,
+            InvoiceLineType::CreditPurchase,
             InvoiceLineType::Credit,
             InvoiceLineType::Expense,
             InvoiceLineType::Milestone,
