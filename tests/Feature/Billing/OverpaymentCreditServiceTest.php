@@ -18,6 +18,7 @@ use App\Support\Billing\InvoiceLineType;
 use DomainException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Tests\Concerns\WritesLegacyCrossTenantRows;
 use Tests\TestCase;
 
@@ -182,6 +183,45 @@ final class OverpaymentCreditServiceTest extends TestCase
         self::assertSame(0.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
         $service->setRefundedAmount($first->refresh(), 0, $this->workspace);
         self::assertSame(60.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+    }
+
+    public function test_restoring_funding_releases_the_entire_recovery_chain_before_a_new_loss(): void
+    {
+        $service = app(InvoiceLifecycleService::class);
+        $a = $this->funded(10000, 10000);
+        $first = $this->bill('SYNTH-CHAIN-FIRST', 10000);
+        $service->setRefundedAmount($a->payments()->sole(), 10000, $this->workspace);
+
+        $b = $this->funded(20000, 20000);
+        $this->decide($a, 'recovery', 10000, $b->payments()->sole()->public_id);
+        $second = $this->bill('SYNTH-CHAIN-SECOND', 10000);
+        $service->setRefundedAmount($b->payments()->sole(), 10000, $this->workspace);
+        $c = $this->funded(10000, 10000);
+        $this->decide($b, 'recovery', 10000, $c->payments()->sole()->public_id);
+        self::assertSame(0.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+
+        $releases = fn () => DB::table('account_credit_events')
+            ->where('workspace_id', $this->workspace->id)->where('client_company_id', $this->company->id)
+            ->where('currency', 'USD')->where('kind', 'recovery_release')->orderBy('invoice_id')->orderBy('id')
+            ->get()->map(static fn (object $row): array => [(int) $row->invoice_id, (int) $row->amount, json_decode($row->evidence, true)['receipt']])->all();
+        $expected = [
+            [$a->id, -10000, $b->payments()->sole()->public_id],
+            [$b->id, -10000, $c->payments()->sole()->public_id],
+        ];
+        $service->setRefundedAmount($a->payments()->sole(), 0, $this->workspace);
+        self::assertSame($expected, $releases());
+        self::assertSame(100.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+
+        $service->setRefundedAmount($b->payments()->sole(), 20000, $this->workspace);
+        self::assertSame(10000, $this->service()->account($this->company, 'USD')['deficit']);
+        self::assertSame(0.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        self::assertSame($expected, $releases());
+        self::assertSame(0, $this->service()->account($this->company, 'EUR')['deficit']);
+        foreach ([$first, $second] as $invoice) {
+            self::assertSame('paid', $invoice->refresh()->status);
+            self::assertSame(0, $invoice->balance_amount);
+            self::assertSame(-10000, $invoice->lines()->where('type', 'credit')->sole()->total_amount);
+        }
     }
 
     public function test_ordinary_restoration_permanently_releases_recovery(): void

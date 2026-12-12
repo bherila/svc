@@ -88,38 +88,66 @@ final class CreditJournal
         // and record its signed release, so a later loss needs a new decision.
         if ($recoveries !== []) {
             $invoices = is_array($invoices) ? $invoices : iterator_to_array($invoices);
-            $needs = $usable = [];
-            $targets = [];
+            $originalLinks = $recoveries;
+            $usable = $targets = $funding = [];
             foreach ($invoices as $origin) {
-                $face = max(0, $origin->total_amount - $origin->purchase_cancelled);
-                foreach ($origin->payments->sortBy('id') as $original) {
-                    $cash = $original->status === 'succeeded' && $original->currency === $currency
-                        ? max(0, $original->amount - $original->refunded_amount) : 0;
-                    $usable[$original->public_id] = $cash;
-                    $cash = max(0, $cash - array_sum($recoveries[$original->public_id] ?? []));
-                    $base = min($cash, $face);
-                    $face -= $base;
-                    foreach (['purchase' => $base, 'overpayment' => $cash - $base] as $type => $current) {
-                        $target = $type.':'.$origin->id.':'.$original->id;
-                        $needs[$target] = max(0, ($used[$target] ?? 0) - $current - ($resolved[$target] ?? 0));
-                        $targets[$target] = $origin;
+                $ordered = [];
+                foreach ($origin->payments->sortBy('id') as $payment) {
+                    $usable[$payment->public_id] = $payment->status === 'succeeded' && $payment->currency === $currency
+                        ? max(0, $payment->amount - $payment->refunded_amount) : 0;
+                    $ordered[$payment->public_id] = $origin->id.':'.$payment->id;
+                    foreach (['purchase', 'overpayment'] as $type) {
+                        $targets[$type.':'.$origin->id.':'.$payment->id] = $origin;
                     }
                 }
+                $funding[] = [max(0, $origin->total_amount - $origin->purchase_cancelled), $ordered];
             }
-            foreach ($recoveries as $receipt => $links) {
-                $remainingReceipt = $usable[$receipt] ?? 0;
-                foreach ($links as $target => $requested) {
-                    if (! isset($targets[$target])) {
-                        continue;
+
+            // Releasing B's payment from A can also free C's payment from B.
+            // Each changing pass strictly reduces the integer sum of retained
+            // links. Reprice from the same in-memory receipts until stable.
+            do {
+                $changed = false;
+                $needs = [];
+                foreach ($funding as [$face, $ordered]) {
+                    foreach ($ordered as $receipt => $suffix) {
+                        $cash = max(0, $usable[$receipt] - array_sum($recoveries[$receipt] ?? []));
+                        $base = min($cash, $face);
+                        $face -= $base;
+                        foreach (['purchase' => $base, 'overpayment' => $cash - $base] as $type => $current) {
+                            $target = $type.':'.$suffix;
+                            $needs[$target] = max(0, ($used[$target] ?? 0) - $current - ($resolved[$target] ?? 0));
+                        }
                     }
-                    $retained = min($needs[$target], $requested, $remainingReceipt);
-                    $remainingReceipt -= $retained;
-                    $needs[$target] -= $retained;
-                    $recoveries[$receipt][$target] = $retained;
-                    if ($commit && $retained < $requested) {
-                        $this->append($targets[$target], 'recovery_release', $target, $retained - $requested, [
-                            'receipt' => $receipt, 'reason' => 'Exposure or available recovery funding reduced',
-                        ]);
+                }
+                foreach ($recoveries as $receipt => $links) {
+                    $remainingReceipt = $usable[$receipt] ?? 0;
+                    foreach ($links as $target => $requested) {
+                        if (! isset($needs[$target])) {
+                            continue;
+                        }
+                        $retained = min($needs[$target], $requested, $remainingReceipt);
+                        $remainingReceipt -= $retained;
+                        $needs[$target] -= $retained;
+                        if ($retained < $requested) {
+                            $recoveries[$receipt][$target] = $retained;
+                            $changed = true;
+                        }
+                    }
+                }
+            } while ($changed);
+
+            // One compensating event per link, even if several upstream
+            // changes reduced that link in successive passes.
+            if ($commit) {
+                foreach ($originalLinks as $receipt => $links) {
+                    foreach ($links as $target => $requested) {
+                        $delta = $recoveries[$receipt][$target] - $requested;
+                        if ($delta < 0) {
+                            $this->append($targets[$target], 'recovery_release', $target, $delta, [
+                                'receipt' => $receipt, 'reason' => 'Exposure or available recovery funding reduced',
+                            ]);
+                        }
                     }
                 }
             }
