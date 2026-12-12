@@ -89,7 +89,7 @@ final class InvoiceDocumentBuilder
             && $company instanceof ClientCompany && $viewer instanceof User
             && app(PortalAccess::class)->visibleProjectIds($company, $viewer) === null;
         $purchase = [];
-        if ($invoice->invoice_kind === 'credit_purchase' && $canSeeAccount && $company instanceof ClientCompany) {
+        if ($invoice->invoice_kind === 'credit_purchase' && $canSeeAccount) {
             $account = app(OverpaymentCreditService::class)->account($company, $invoice->currency);
             $purchase = ['Canceled principal' => $invoice->purchase_cancelled, 'Refunded' => 0, 'Funded' => 0, 'Used' => 0, 'Unreserved' => 0];
             foreach ($invoice->payments()->where('workspace_id', $invoice->workspace_id)->get() as $payment) {

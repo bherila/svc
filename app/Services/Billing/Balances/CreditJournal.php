@@ -127,7 +127,7 @@ final class CreditJournal
                     $delta = $amount - ($funded[$key] ?? 0);
                     if ($commit && $delta !== 0) {
                         $this->append($invoice, 'funding', $key, $delta, $lots[$key] + [
-                            'event' => $payment->getAttribute('provider_event_id'),
+                            'previous_event' => $payment->getAttribute('provider_event_id'),
                             'payment' => $payment->public_id, 'status' => $payment->status,
                             'refunded' => $payment->refunded_amount, 'disputed' => $payment->disputed_amount,
                         ]);
@@ -178,7 +178,7 @@ final class CreditJournal
             $change = $shortfall - ($exposures[$key] ?? 0);
             if ($commit && $change !== 0) {
                 $this->append($source, 'exposure', $key, $change, [
-                    'payment' => $payment->public_id, 'status' => $payment->status, 'event' => $payment->getAttribute('provider_event_id'),
+                    'payment' => $payment->public_id, 'status' => $payment->status, 'previous_event' => $payment->getAttribute('provider_event_id'),
                 ]);
             }
             $latePayment = isset($late['payment:'.$payment->id]);

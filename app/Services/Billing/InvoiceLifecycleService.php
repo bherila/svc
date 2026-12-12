@@ -1794,7 +1794,7 @@ final class InvoiceLifecycleService
             }
             $previousInvoiceStatus = $locked->status;
             $revision = (int) $locked->lock_version;
-            $this->refreshStatus($locked);
+            $this->refreshStatus($locked, $payment);
             if (in_array($locked->automatic_delivery_status, ['scheduled', 'held', 'failed'], true)) {
                 // Automatic delivery is an issuance notice, not a payment
                 // reminder. Any payment attempt moves the invoice out of that
@@ -2110,7 +2110,7 @@ final class InvoiceLifecycleService
                 $this->flagActiveReconciliations($lockedPayment, ReconciliationReviewReason::ProcessorDispute);
                 $this->advancePaymentRevision($invoice);
                 $lockedPayment->forceFill(['disputed_amount' => $nextDisputedAmount])->save();
-                $this->refreshStatus($invoice);
+                $this->refreshStatus($invoice, $lockedPayment);
 
                 return ClientInvoicePayment::query()->where('workspace_id', $lockedPayment->workspace_id)->whereKey($lockedPayment->id)->firstOrFail();
             }
@@ -2188,7 +2188,7 @@ final class InvoiceLifecycleService
             // operation that addresses it. Any *other* payment still carrying an
             // unknown status does roll this back, which is the intended answer:
             // one row at a time is a repair, two is a balance nobody can total.
-            $this->refreshStatus($invoice);
+            $this->refreshStatus($invoice, $lockedPayment);
 
             $action = match ($next) {
                 InvoicePaymentStatus::Succeeded => 'invoice.payment_received',
@@ -2524,7 +2524,7 @@ final class InvoiceLifecycleService
                         ? InvoicePaymentStatus::Refunded->value
                         : InvoicePaymentStatus::Succeeded->value),
             ])->save();
-            $this->refreshStatus($invoice);
+            $this->refreshStatus($invoice, $lockedPayment);
             // A processor's lower total gives money back - a refund that
             // failed or was canceled - and is recorded as that, not as a
             // second refund.
@@ -2585,7 +2585,7 @@ final class InvoiceLifecycleService
      * Private, because every caller is in this class and the transition it
      * guards belongs to `issue()`.
      */
-    private function refreshStatus(ClientInvoice $invoice): ClientInvoice
+    private function refreshStatus(ClientInvoice $invoice, ?ClientInvoicePayment $changed = null): ClientInvoice
     {
         // Exhaustive, with no `default`. A sixth status added to
         // `InvoiceStatus` has to answer this question rather than inheriting
@@ -2651,7 +2651,9 @@ final class InvoiceLifecycleService
             $cancelled = min($face, $independent + $refunded);
             $change = $cancelled - $invoice->purchase_cancelled;
             if ($change !== 0) {
-                app(CreditJournal::class)->append($invoice, 'refund_cancellation', '', $change, ['refunded' => $refunded]);
+                app(CreditJournal::class)->append($invoice, 'refund_cancellation', 'payment:'.$changed?->id, $change, [
+                    'payment' => $changed?->public_id, 'refunded' => $refunded, 'payment_refunded' => $changed?->refunded_amount,
+                ]);
             }
             $invoice->forceFill(['purchase_cancelled' => $cancelled])->save();
             $face -= $cancelled;

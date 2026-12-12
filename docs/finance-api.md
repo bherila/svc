@@ -813,3 +813,5 @@ Use `invoices.create_draft` with `company_id`, `currency` and a single `credit_p
 - In `finance.income.yearly`, `prepayments_received` and `prepayments_applied` identify different events. A $1,000 receipt, $600 service settlement and $400 return give $600 net cash and $600 service value. The service invoice retains its recorded tax. The purchase records zero service tax under this product policy.
 
 These measures do not select an income-tax method. See [account reconciliation](client-management/overpayment-credits.md).
+
+For a private movement export, run `php artisan svc:billing:audit-overpayment-credit --workspace=PUBLIC_ID --movements --format=json`. Each JSON line contains a journal sequence, currency, lot, invoice revision, signed minor units, record time and evidence. Group by company and currency. Add funding deltas and subtract applications and their signed reversals. Reservations and releases affect availability only. Exposure, recovery and writeoff explain shortfalls. Recovery receipts already reduce the funding total. Never sum all movement kinds as cash. Treat this export as private billing data.

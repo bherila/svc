@@ -9,12 +9,15 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Billing\CreditOperations;
 use App\Services\Billing\CreditPurchase;
+use App\Services\Billing\InvoiceDocumentBuilder;
 use App\Services\Billing\InvoiceLifecycleService;
 use App\Services\Billing\OverpaymentCreditService;
 use App\Support\AgentApi\AgentApiVersion;
+use App\Support\Billing\InvoiceLineDetail;
 use App\Support\Billing\InvoiceLineType;
 use DomainException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Tests\Concerns\WritesLegacyCrossTenantRows;
 use Tests\TestCase;
 
@@ -173,6 +176,60 @@ final class OverpaymentCreditServiceTest extends TestCase
             $this->assertSame(30000, (int) $service->refresh()->getAttribute('credit_after_issue'));
         }
         $this->assertSame(300.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+    }
+
+    public function test_opening_usage_is_reconstructed_once_before_new_funding_and_preserves_the_original_rows(): void
+    {
+        $original = $this->invoice('SYNTH-OPEN', 'paid', 10000, paid: 15000);
+        $old = $this->invoice('SYNTH-CONSUMER', 'issued', 3000);
+        $this->line($old, 'credit', -3000);
+        $before = [$original->refresh()->getAttributes(), $original->payments()->sole()->getAttributes(), $old->refresh()->getAttributes()];
+        $this->assertSame(20.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $this->funded(1000, 1000);
+        $this->funded(2000, 2000);
+        $this->assertSame(50.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $this->assertSame($before, [$original->refresh()->getAttributes(), $original->payments()->sole()->getAttributes(), $old->refresh()->getAttributes()]);
+        $statement = $this->service()->statements($this->company, true)[0];
+        $this->assertSame(3000, $statement['positions'][0]['used']);
+        $this->assertCount(1, $statement['positions'][0]['history']);
+        $this->assertTrue($statement['positions'][0]['history'][0]['legacy']);
+        $this->assertSame(0, $this->bill('SYNTH-MIXED', 3000)->balance_amount);
+        $this->assertSame(20.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+    }
+
+    public function test_the_document_keeps_the_issued_snapshot_and_limits_account_details_to_billing_viewers(): void
+    {
+        $manager = User::factory()->create();
+        $this->workspace->memberships()->create(['user_id' => $manager->id, 'role' => 'admin']);
+        $purchase = $this->funded(100000, 100000);
+        $work = $this->bill('SYNTH-INITIAL', 60000);
+        $this->bill('SYNTH-LATER', 10000);
+        $builder = app(InvoiceDocumentBuilder::class);
+        $totals = $builder->build($work->refresh(), InvoiceLineDetail::OPERATOR, viewer: $manager)->toArray()['totals'];
+        $this->assertSame(60000, $totals['credit_applied']);
+        $this->assertSame(40000, $totals['credit_after_issue']);
+        $this->assertSame(30000, $builder->build($purchase, InvoiceLineDetail::OPERATOR, viewer: $manager)->purchase['Unreserved']);
+        $this->assertNull($builder->build($work, InvoiceLineDetail::CLIENT, viewer: User::factory()->create())->creditAfterIssue);
+        $this->assertSame([], $builder->build($purchase, InvoiceLineDetail::CLIENT)->purchase);
+    }
+
+    public function test_movement_export_requires_a_workspace_and_preserves_signed_source_evidence(): void
+    {
+        $request = $this->funded(10000, 10000);
+        $work = $this->bill('SYNTH-EXPORT', 3000);
+        $other = Workspace::query()->create(['name' => 'Synthetic other', 'slug' => 'synthetic-other']);
+        $command = 'svc:billing:audit-overpayment-credit';
+        $options = ['--movements' => true, '--format' => 'json'];
+        $this->assertSame(2, Artisan::call($command, $options));
+        $this->assertSame(0, Artisan::call($command, $options + ['--workspace' => $other->public_id]));
+        $this->assertSame('', trim(Artisan::output()));
+        $this->assertSame(0, Artisan::call($command, $options + ['--workspace' => $this->workspace->public_id]));
+        $rows = array_map(static fn (string $line): array => json_decode($line, true, flags: JSON_THROW_ON_ERROR), explode(PHP_EOL, trim(Artisan::output())));
+        $this->assertSame([$request->public_id, $work->public_id], array_column($rows, 'invoice'));
+        $this->assertSame(['funding', 'apply'], array_column($rows, 'kind'));
+        $this->assertSame([10000, 3000], array_column($rows, 'amount_minor'));
+        $this->assertSame($rows[0]['lot'], $rows[1]['lot']);
+        $this->assertSame('exact', $rows[1]['evidence']['provenance']);
     }
 
     public function test_an_overpayment_becomes_available_credit(): void

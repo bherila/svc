@@ -25,6 +25,7 @@ final class AuditOverpaymentCreditCommand extends SvcCommand
 {
     protected $signature = 'svc:billing:audit-overpayment-credit
         {--format=text : Output text or json}
+        {--movements : Export the private journal as JSON lines for one workspace}
         {--list : Also list each pool by public id (not safe to paste)}
         {--workspace= : Audit only this workspace (its public id); every workspace by default}';
 
@@ -47,6 +48,19 @@ final class AuditOverpaymentCreditCommand extends SvcCommand
 
                 return self::INVALID;
             }
+        }
+
+        if ($this->option('movements')) {
+            if ($workspace === null || $format !== 'json' || $this->option('list')) {
+                $this->error('Use --movements with --workspace and --format=json only.');
+
+                return self::INVALID;
+            }
+            foreach ($auditor->movements($workspace) as $movement) {
+                $this->line(json_encode($movement, JSON_THROW_ON_ERROR | JSON_HEX_TAG));
+            }
+
+            return self::SUCCESS;
         }
 
         $partitions = $auditor->partitions($workspace);

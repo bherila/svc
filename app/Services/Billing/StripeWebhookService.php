@@ -446,6 +446,10 @@ final class StripeWebhookService
                 ->whereKey($payment->client_invoice_id)->where('invoice_kind', 'credit_purchase')->tap(Locks::forUpdate())->first();
             if ($request !== null) {
                 $lot = 'purchase:'.$request->id.':'.$payment->id;
+                app(CreditJournal::class)->append($request, 'refund_snapshot', $lot, 0, [
+                    'event' => (string) $event->id, 'payment' => $payment->public_id,
+                    'refunded' => $standingRefunds['amount'], 'pending' => $standingRefunds['pending'],
+                ]);
                 $held = (int) DB::table('account_credit_events')->where('workspace_id', $request->workspace_id)
                     ->where('invoice_id', $request->id)->where('lot', $lot)->where('kind', 'processor_hold')->sum('amount');
                 if ($held !== $standingRefunds['pending']) {
