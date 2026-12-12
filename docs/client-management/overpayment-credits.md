@@ -15,7 +15,7 @@ Service-only funds settle service charges first. Retainer-only and expense-only 
 1. Complete final billing. Cancel only the unfunded portion of any request that is no longer needed. Check external collection arrangements first.
 2. Review the selected payment and its consuming invoices. Prepare a refund to reserve unused principal. This action moves no money. Return the money through the original payment process. Record a manual refund only after money has moved. Processor reconciliation records processor refunds.
 3. Verify the reservation has cleared and the returned principal is canceled. Release an abandoned reservation. Check the payment before retrying a return. A payment arriving after cancellation needs operator review.
-4. If a forced reversal exceeds unused funds, spending stops in that account. The work invoices stay issued. For example, refunding $500 after $700 of a $1,000 purchase was used leaves a $200 shortfall. An unrelated deposit stays held. Wait for dispute resolution, link an unrestricted replacement payment explicitly to the confirmed shortfall, or document a writeoff. Review any subsequent restoration against prior resolutions.
+4. If a forced reversal exceeds unused funds, spending stops in that account. The work invoices stay issued. For example, refunding $500 after $700 of a $1,000 purchase was used leaves a $200 shortfall. An unrelated deposit stays held. Wait for dispute resolution, link an unrestricted replacement payment explicitly to the confirmed shortfall, or document a writeoff. Restoring the original funds releases any replacement money no longer needed, including linked recoveries further down the chain. Each release appears in the journal. A later loss requires a new decision.
 
 ## Rollout and reconciliation
 

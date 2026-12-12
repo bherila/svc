@@ -262,7 +262,7 @@ final class BillingEligibilityOrderConcurrencyTest extends TestCase
     {
         $prefix = sys_get_temp_dir().'/svc-eligibility-order-'.Str::lower(Str::random(16));
         [$started, $ready, $release] = [$prefix.'-started', $prefix.'-ready', $prefix.'-release'];
-        array_push($this->barriers, $started, $ready, $release);
+        array_push($this->barriers, $started, $ready, $release, $started.'.pending', $ready.'.pending');
         $payload = base64_encode(json_encode($input + ['connection' => config('database.connections.'.DB::getDefaultConnection()),
             'workspace' => $workspace->id, 'started' => $started, 'ready' => $pause ? $ready : null, 'release' => $pause ? $release : null], JSON_THROW_ON_ERROR));
         $worker = new Process([PHP_BINARY, base_path('tests/Fixtures/Concurrency/billing-eligibility-order-worker.php'), $payload],
