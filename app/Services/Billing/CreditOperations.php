@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Billing\Balances\CreditJournal;
 use App\Support\AgentApi\AgentApiVersion;
+use App\Support\Billing\InvoiceStatus;
 use App\Support\Concurrency\Locks;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -25,11 +26,22 @@ final readonly class CreditOperations
         if ($company->workspace_id !== $workspace->id) {
             throw new DomainException('Unknown credit account.');
         }
+        if (! is_string($input['invoice']) || ! is_string($input['key']) || ! is_string($input['action'])
+            || ! is_string($input['expected_version']) || ! is_string($input['reason'])
+            || ! is_numeric($input['amount'] ?? 0)) {
+            throw new DomainException('Invalid account instruction.');
+        }
         DB::transaction(function () use ($workspace, $company, $actor, $input): void {
             BillingMaintenance::share($workspace->id);
             $invoice = ClientInvoice::query()->where('workspace_id', $workspace->id)
                 ->where('client_company_id', $company->id)->where('public_id', $input['invoice'])
                 ->tap(Locks::forUpdate())->firstOrFail();
+            if ($input['action'] === 'refresh' && $invoice->status === 'draft' && $invoice->invoice_kind !== 'credit_purchase') {
+                abort_unless(AgentApiVersion::matches($invoice, $input['expected_version']), 409, 'Reload the draft first.');
+                $this->credits->refreshExistingDraft($invoice);
+
+                return;
+            }
             $locked = $this->credits->lockForSpending($workspace->id, $company->id);
             if (! $locked instanceof ClientCompany) {
                 throw new DomainException('Unknown credit account.');
@@ -42,7 +54,8 @@ final readonly class CreditOperations
             $prior = DB::table('account_credit_events')->where('workspace_id', $workspace->id)
                 ->where('client_company_id', $company->id)->where('lot', $reference)->first();
             if ($prior !== null) {
-                if (! hash_equals((string) json_decode($prior->evidence, true, flags: JSON_THROW_ON_ERROR)['digest'], $digest)) {
+                $saved = json_decode($prior->evidence, true, flags: JSON_THROW_ON_ERROR);
+                if (! is_array($saved) || ! is_string($saved['digest'] ?? null) || ! hash_equals($saved['digest'], $digest)) {
                     throw new DomainException('The original request used different terms.');
                 }
 
@@ -51,15 +64,13 @@ final readonly class CreditOperations
 
             $evidence = ['actor' => $actor->id, 'reason' => $input['reason'], 'reference' => $reference, 'digest' => $digest];
             abort_unless(AgentApiVersion::matches($invoice, $input['expected_version']), 409, 'Refresh the purchase before making this decision.');
-            if ($kind === 'refresh' && $invoice->status === 'draft' && $invoice->invoice_kind !== 'credit_purchase') {
-                $this->credits->applyCreditsToDraftInvoice($invoice);
-
-                return;
-            }
             if ($invoice->invoice_kind !== 'credit_purchase') {
                 throw new DomainException('Select a prepayment request.');
             }
             if ($kind === 'terms') {
+                if (! is_bool($input['can_cover_retainer'] ?? null) || ! is_bool($input['can_cover_expenses'] ?? null)) {
+                    throw new DomainException('Choose both purchase permissions.');
+                }
                 if ($invoice->status !== 'draft') {
                     throw new DomainException('Issued purchase permissions are fixed.');
                 }
@@ -77,13 +88,13 @@ final readonly class CreditOperations
             }
             $account = $this->credits->account($locked, $invoice->currency, true);
             if ($kind === 'cancel') {
-                if (! in_array($invoice->status, ['issued', 'partially_paid'], true) || $amount > $invoice->balance_amount
+                if (! in_array($invoice->status, InvoiceStatus::collectible(), true) || $amount > $invoice->balance_amount
                     || $invoice->payments()->where('workspace_id', $workspace->id)->whereIn('status', ['pending', 'disputed'])->exists()
                     || $invoice->emailDeliveries()->where('workspace_id', $workspace->id)->whereIn('status', ['pending', 'sending'])->exists()) {
                     throw new DomainException('Only the uncollected remainder without an active collection can be cancelled.');
                 }
                 $invoice->forceFill([
-                    'purchase_cancelled' => (int) $invoice->getAttribute('purchase_cancelled') + $amount,
+                    'purchase_cancelled' => $invoice->purchase_cancelled + $amount,
                     'balance_amount' => $invoice->balance_amount - $amount,
                     'status' => $invoice->balance_amount === $amount ? 'paid' : $invoice->status,
                     'automatic_delivery_status' => $invoice->automatic_delivery_status === null ? null : 'cancelled',

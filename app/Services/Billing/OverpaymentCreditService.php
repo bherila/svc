@@ -31,10 +31,6 @@ class OverpaymentCreditService
     /**
      * Total credit currently available for a company, in dollars.
      *
-     * available_credit =
-     *     Σ max(0, total_payments − invoice_total)   (non-void invoices)
-     *   − Σ |credit line_total|                      (on issued/paid invoices)
-     *
      * Drafts don't count as "consumed" since they regenerate freely.
      */
     public function availableCreditForCompany(ClientCompany $company, string $currency): float
@@ -69,8 +65,9 @@ class OverpaymentCreditService
             $result[] = [
                 'invoice' => $invoice->public_id, 'version' => AgentApiVersion::for($invoice),
                 'number' => $invoice->invoice_number, 'currency' => $currency, 'purchase' => $purchase,
-                'draft' => $invoice->status === 'draft', 'requested' => $invoice->total_amount, 'paid' => $invoice->paid_amount,
-                'outstanding' => $invoice->balance_amount, 'cancelled' => (int) $invoice->getAttribute('purchase_cancelled'),
+                'draft' => $invoice->status === InvoiceStatus::Draft->value,
+                'requested' => $invoice->total_amount, 'paid' => $invoice->paid_amount,
+                'outstanding' => $invoice->balance_amount, 'cancelled' => $invoice->purchase_cancelled,
                 'retainer' => (bool) $invoice->getAttribute('can_cover_retainer'), 'expenses' => (bool) $invoice->getAttribute('can_cover_expenses'),
                 'unspent' => $unspent, 'eligible' => $plan['applied'] ?? 0, 'ambiguous' => $plan['ambiguous'] ?? false,
             ];
@@ -87,6 +84,9 @@ class OverpaymentCreditService
             ->distinct()->pluck('currency');
         $statements = [];
         foreach ($currencies as $currency) {
+            if (! is_string($currency)) {
+                throw new DomainException('Unreadable credit currency.');
+            }
             $account = $this->account($company, $currency);
             $positions = array_values($account['positions']);
             if ($positions === [] && $account['deficit'] === 0) {
@@ -94,6 +94,11 @@ class OverpaymentCreditService
             }
             if (! $operator) {
                 foreach ($positions as $i => $position) {
+                    if (! $position['visible']) {
+                        $positions[$i]['number'] = 'Account credit';
+                    }
+                    $entries = is_array($position['history']) ? $position['history'] : [];
+                    $positions[$i]['history'] = array_values(array_filter($entries, static fn (mixed $entry): bool => is_array($entry) && $entry['visible'] === true));
                     unset($positions[$i]['version'], $positions[$i]['payment'], $positions[$i]['invoice']);
                 }
             }
@@ -260,6 +265,17 @@ class OverpaymentCreditService
      *
      * Never takes the invoice below $0 — any unused credit rolls forward.
      */
+    public function refreshExistingDraft(ClientInvoice $invoice): void
+    {
+        $lines = static fn () => ClientInvoiceLine::query()->where('workspace_id', $invoice->workspace_id)
+            ->where('client_invoice_id', $invoice->id)->orderBy('id');
+        $current = $lines()->tap(Locks::forUpdate())->get()->toArray();
+        if ($lines()->get()->toArray() !== $current) {
+            throw new DomainException('This invoice changed. Reload it before refreshing credit.');
+        }
+        $this->applyCreditsToDraftInvoice($invoice);
+    }
+
     public function applyCreditsToDraftInvoice(ClientInvoice $invoice): void
     {
         if ($invoice->status !== 'draft') {

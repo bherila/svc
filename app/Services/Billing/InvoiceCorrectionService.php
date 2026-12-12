@@ -66,6 +66,9 @@ final class InvoiceCorrectionService
             $company = $this->loadOwningCompany($locked, $workspace);
             $locked->setRelation('clientCompany', $company);
 
+            if ($locked->invoice_kind === 'credit_purchase' || $locked->credit_after_issue !== null) {
+                throw new DomainException('Issued purchase terms and account credit allocations cannot be corrected in place.');
+            }
             if ($locked->status !== InvoiceStatus::Issued->value || $locked->paid_amount > 0) {
                 throw new DomainException('Only an unpaid issued invoice can be corrected. Paid, partially paid, draft, and void invoices are unchanged.');
             }

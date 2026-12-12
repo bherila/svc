@@ -33,6 +33,7 @@ export default function ClientInvoices({
     company,
     invoice_base_href: invoiceBaseHref,
     invoice_create_href: invoiceCreateHref = null,
+    credit_purchase_href: purchaseHref = null,
     credit_requests: requests = [],
     credit_accounts: accounts = [],
     credit_decision_href: decisionHref = null,
@@ -46,6 +47,7 @@ export default function ClientInvoices({
      * the client's own copy of this page), and then the form is not drawn.
      */
     invoice_create_href?: string | null;
+    credit_purchase_href?: string | null;
     credit_requests?: CreditRequest[];
     credit_accounts?: CreditAccount[];
     credit_decision_href?: string | null;
@@ -82,10 +84,10 @@ export default function ClientInvoices({
                         </CardContent>
                     </Card>
                 )}
-                {invoiceCreateHref && (
+                {purchaseHref && (
                     <PurchaseForm
                         key={company.id}
-                        href={invoiceCreateHref}
+                        href={purchaseHref}
                         clientId={company.id}
                     />
                 )}

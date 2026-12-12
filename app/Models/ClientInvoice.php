@@ -36,6 +36,8 @@ use RuntimeException;
  * @property CarbonImmutable|null $cycle_start
  * @property CarbonImmutable|null $cycle_end
  * @property CarbonImmutable|null $paid_on
+ * @property int $purchase_cancelled
+ * @property int|null $credit_after_issue
  * @property int $lock_version
  * @property int $document_revision
  * @property string|null $automatic_delivery_status
@@ -98,6 +100,8 @@ class ClientInvoice extends Model implements WorkspaceOwned
     {
         return [
             'billing_eligibility_event_id' => 'integer',
+            'purchase_cancelled' => 'integer',
+            'credit_after_issue' => 'integer',
             'issue_date' => DateOnly::class,
             'due_date' => DateOnly::class,
             'scheduled_issue_date' => DateOnly::class,

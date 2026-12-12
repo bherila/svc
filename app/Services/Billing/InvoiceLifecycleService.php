@@ -1468,6 +1468,7 @@ final class InvoiceLifecycleService
             }
             $locked->forceFill([
                 'status' => InvoiceStatus::Draft->value,
+                'credit_after_issue' => null,
                 'reopened_at' => $this->clock->now($owningWorkspace)->utc(),
                 'reopen_reason' => $reason,
                 'is_visible_to_client' => false,
@@ -1786,7 +1787,7 @@ final class InvoiceLifecycleService
                 'idempotency_key' => $key,
             ]);
 
-            if ($processorPurchase && (int) $locked->getAttribute('purchase_cancelled') > 0) {
+            if ($processorPurchase && $locked->purchase_cancelled > 0) {
                 app(CreditJournal::class)->append($locked, 'late_payment', 'payment:'.$payment->id, $amount, [
                     'payment' => $payment->public_id, 'provider' => $payment->provider,
                 ]);
@@ -2149,7 +2150,7 @@ final class InvoiceLifecycleService
                     // again in the meantime: it is recorded and the excess is
                     // left to the derived overpayment credit, named in the
                     // activity for review. Everything else is still refused.
-                    if (! $processorRestoration) {
+                    if (! $processorRestoration && ($invoice->invoice_kind !== 'credit_purchase' || $manual)) {
                         throw new DomainException('Successful payments cannot exceed the invoice total.');
                     }
                     $restoredOverpayment = min($overpaid, $lockedPayment->amount - $lockedPayment->refunded_amount);
@@ -2163,6 +2164,15 @@ final class InvoiceLifecycleService
             // revision.
             $this->advancePaymentRevision($invoice);
             $previousInvoiceStatus = $invoice->status;
+            if ($next === InvoicePaymentStatus::Refunded) {
+                $this->settleReservation($invoice, $lockedPayment, $lockedPayment->amount, $lockedPayment->refunded_amount);
+            }
+            if ($next === InvoicePaymentStatus::Succeeded && $invoice->invoice_kind === 'credit_purchase'
+                && $invoice->purchase_cancelled > 0 && ! $processorRestoration) {
+                app(CreditJournal::class)->append($invoice, 'late_payment', 'payment:'.$lockedPayment->id, $lockedPayment->amount, [
+                    'payment' => $lockedPayment->public_id,
+                ]);
+            }
             $lockedPayment->forceFill([
                 'status' => $next->value,
                 'refunded_amount' => $next === InvoicePaymentStatus::Refunded
@@ -2495,7 +2505,7 @@ final class InvoiceLifecycleService
                     ->where('id', '!=', $lockedPayment->id)
                     ->get(['status', 'amount', 'refunded_amount', 'disputed_amount'])
                     ->sum(fn (ClientInvoicePayment $other): int => $other->paidContribution());
-                if (($lockedPayment->amount - $amount) > ($invoice->total_amount - $otherPaid)) {
+                if ($invoice->invoice_kind !== 'credit_purchase' && ($lockedPayment->amount - $amount) > ($invoice->total_amount - $otherPaid)) {
                     throw new DomainException('Reversing this refund would make successful payments exceed the invoice total. Withdraw the payment that replaced the refunded money first. Nothing has been changed.');
                 }
             }
@@ -2505,16 +2515,7 @@ final class InvoiceLifecycleService
             // for this or refuses on the moved revision.
             $this->advancePaymentRevision($invoice);
             $previousInvoiceStatus = $invoice->status;
-            if ($invoice->invoice_kind === 'credit_purchase' && $amount > $previousAmount) {
-                $lot = 'purchase:'.$invoice->id.':'.$lockedPayment->id;
-                $reserved = (int) DB::table('account_credit_events')->where('workspace_id', $invoice->workspace_id)
-                    ->where('client_company_id', $invoice->client_company_id)->where('lot', $lot)->whereIn('kind', ['reserve', 'release'])->sum('amount');
-                if ($reserved > 0) {
-                    app(CreditJournal::class)->append($invoice, 'release', $lot, -min($reserved, $amount - $previousAmount), [
-                        'payment' => $lockedPayment->public_id, 'refunded' => $amount, 'previous' => $previousAmount,
-                    ]);
-                }
-            }
+            $this->settleReservation($invoice, $lockedPayment, $amount, $previousAmount);
             $lockedPayment->forceFill([
                 'refunded_amount' => $amount,
                 'status' => $currentStatus === InvoicePaymentStatus::Disputed
@@ -2648,7 +2649,7 @@ final class InvoiceLifecycleService
             $independent = (int) DB::table('account_credit_events')->where('workspace_id', $invoice->workspace_id)
                 ->where('client_company_id', $company->id)->where('invoice_id', $invoice->id)->where('kind', 'cancel')->sum('amount');
             $cancelled = min($face, $independent + $refunded);
-            $change = $cancelled - (int) $invoice->getAttribute('purchase_cancelled');
+            $change = $cancelled - $invoice->purchase_cancelled;
             if ($change !== 0) {
                 app(CreditJournal::class)->append($invoice, 'refund_cancellation', '', $change, ['refunded' => $refunded]);
             }
@@ -2668,6 +2669,20 @@ final class InvoiceLifecycleService
         ])->save();
 
         return ClientInvoice::query()->where('workspace_id', $invoice->workspace_id)->whereKey($invoice->id)->firstOrFail();
+    }
+
+    private function settleReservation(ClientInvoice $invoice, ClientInvoicePayment $lockedPayment, int $amount, int $previousAmount): void
+    {
+        if ($invoice->invoice_kind === 'credit_purchase' && $amount > $previousAmount) {
+            $lot = 'purchase:'.$invoice->id.':'.$lockedPayment->id;
+            $reserved = (int) DB::table('account_credit_events')->where('workspace_id', $invoice->workspace_id)
+                ->where('client_company_id', $invoice->client_company_id)->where('lot', $lot)->whereIn('kind', ['reserve', 'release'])->sum('amount');
+            if ($reserved > 0) {
+                app(CreditJournal::class)->append($invoice, 'release', $lot, -min($reserved, $amount - $previousAmount), [
+                    'payment' => $lockedPayment->public_id, 'refunded' => $amount, 'previous' => $previousAmount,
+                ]);
+            }
+        }
     }
 
     private function advancePaymentRevision(ClientInvoice $invoice): void

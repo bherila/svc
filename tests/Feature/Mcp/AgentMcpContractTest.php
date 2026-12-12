@@ -302,6 +302,7 @@ final class AgentMcpContractTest extends TestCase
             'invoices.corrections.get' => ['billing:read'],
             'invoices.create_deferred_buydown' => ['billing:write', 'billing:read'],
             'invoices.create_draft' => ['billing:write'],
+            'invoices.credit_decision' => ['billing:write', 'billing:read'],
             'invoices.discard_draft' => ['billing:write'],
             'invoices.download_pdf' => ['billing:read'],
             'invoices.generate_period' => ['billing:write', 'billing:read'],

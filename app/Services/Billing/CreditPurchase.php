@@ -16,6 +16,18 @@ final readonly class CreditPurchase
         private InvoiceNumberAllocator $numbers,
     ) {}
 
+    public static function collectionHeld(ClientInvoice $invoice): bool
+    {
+        if ($invoice->invoice_kind !== 'credit_purchase') {
+            return false;
+        }
+
+        return $invoice->status === 'disputed' || (int) DB::table('account_credit_events')
+            ->where('workspace_id', $invoice->workspace_id)->where('client_company_id', $invoice->client_company_id)
+            ->where('invoice_id', $invoice->id)->whereIn('kind', ['reserve', 'release', 'processor_hold'])
+            ->sum('amount') > 0;
+    }
+
     public static function description(bool $retainer, bool $expenses): string
     {
         return 'Prepaid balance for future invoices. No hours or rate guaranteed. '
@@ -24,6 +36,9 @@ final readonly class CreditPurchase
 
     public function draft(Workspace $workspace, ClientCompany $company, string $currency, int $amount, bool $retainer = true, bool $expenses = true): ClientInvoice
     {
+        if (! config('billing.credit_purchases_enabled')) {
+            throw new DomainException('New prepaid balance requests are disabled.');
+        }
         if ($amount <= 0 || $company->workspace_id !== $workspace->id) {
             throw new DomainException('A positive purchase for a client in this workspace is required.');
         }

@@ -15,6 +15,14 @@ type Source = {
     expenses: boolean;
     funded: number;
     used: number;
+    refunded: number;
+    history: {
+        number: string;
+        amount: number;
+        legacy: boolean;
+        recorded: string | null;
+        revision: number;
+    }[];
     available: number;
     reserved: number;
     shortfall: number;
@@ -167,7 +175,11 @@ export function CreditAccounts({
                     )}
                     {account.positions.map((source, index) => (
                         <section
-                            key={source.payment ?? index}
+                            key={
+                                source.payment
+                                    ? source.payment + String(source.purchased)
+                                    : index
+                            }
                             className="grid grid-cols-1 gap-2 border-t pt-3"
                         >
                             <h3 className="font-medium">
@@ -187,6 +199,39 @@ export function CreditAccounts({
                                 {money(source.available)} · Reserved{' '}
                                 {money(source.reserved)}
                             </p>
+                            {source.refunded > 0 && source.purchased && (
+                                <p>
+                                    Returned on this payment{' '}
+                                    {money(source.refunded)}
+                                </p>
+                            )}
+                            {source.history.length > 0 && (
+                                <details>
+                                    <summary>
+                                        Invoices using this balance
+                                    </summary>
+                                    <ul>
+                                        {source.history.map((entry, i) => (
+                                            <li key={i}>
+                                                {entry.number} · revision{' '}
+                                                {entry.revision} ·{' '}
+                                                {entry.amount < 0
+                                                    ? 'Restored'
+                                                    : 'Applied'}{' '}
+                                                {money(Math.abs(entry.amount))}
+                                                {entry.legacy
+                                                    ? ' · Reconstructed'
+                                                    : ''}
+                                                {entry.recorded
+                                                    ? ' · Recorded ' +
+                                                      entry.recorded +
+                                                      ' UTC'
+                                                    : ''}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </details>
+                            )}
                             {source.late && (
                                 <p>
                                     Received after cancellation. Held for refund

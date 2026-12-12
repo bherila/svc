@@ -5,11 +5,15 @@ namespace Tests\Feature\Billing;
 use App\Models\ClientCompany;
 use App\Models\ClientInvoice;
 use App\Models\ClientInvoiceLine;
+use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Billing\CreditOperations;
 use App\Services\Billing\CreditPurchase;
 use App\Services\Billing\InvoiceLifecycleService;
 use App\Services\Billing\OverpaymentCreditService;
+use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Billing\InvoiceLineType;
+use DomainException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Concerns\WritesLegacyCrossTenantRows;
 use Tests\TestCase;
@@ -38,6 +42,87 @@ final class OverpaymentCreditServiceTest extends TestCase
         $this->company = ClientCompany::query()->create([
             'workspace_id' => $this->workspace->id, 'name' => 'Credit Client', 'slug' => 'credit-client',
         ]);
+    }
+
+    private function funded(int $face, int $amount): ClientInvoice
+    {
+        $service = app(InvoiceLifecycleService::class);
+        $invoice = $service->issue(app(CreditPurchase::class)->draft($this->workspace, $this->company, 'USD', $face), $this->workspace);
+        $service->applyPayment($invoice, [
+            'currency' => 'USD', 'amount' => $amount, 'method' => 'ach', 'status' => 'succeeded',
+        ], $this->workspace);
+
+        return $invoice->refresh();
+    }
+
+    private function bill(string $number, int $amount): ClientInvoice
+    {
+        $service = app(InvoiceLifecycleService::class);
+        $draft = $service->createDraft($this->workspace, $this->company, [
+            'invoice_number' => $number, 'currency' => 'USD',
+        ], [['type' => 'milestone', 'description' => 'Synthetic work', 'quantity' => '1', 'unit_amount' => $amount]]);
+
+        return $service->issue($draft, $this->workspace);
+    }
+
+    private function decide(ClientInvoice $request, string $action, int $amount, ?string $receipt = null): void
+    {
+        $operator = User::factory()->create();
+        $this->workspace->memberships()->create(['user_id' => $operator->id, 'role' => 'admin']);
+        $input = [
+            'expected_version' => AgentApiVersion::for($request->refresh()), 'invoice' => $request->public_id,
+            'payment' => $request->payments()->sole()->public_id, 'action' => $action, 'amount' => $amount,
+            'reason' => 'Synthetic settlement', 'key' => 'synthetic-'.$action, 'receipt' => $receipt,
+        ];
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            app(CreditOperations::class)->record($this->workspace, $this->company, $operator, $input);
+        }
+    }
+
+    public function test_surge_balance_carries_across_invoices_when_purchases_are_disabled(): void
+    {
+        $this->funded(500000, 500000);
+        config(['billing.credit_purchases_enabled' => false]);
+        $first = $this->bill('SYNTH-FIRST', 320000);
+        $this->assertSame(0, $first->balance_amount);
+        $this->assertSame(1800.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $this->assertSame(70000, $this->bill('SYNTH-SECOND', 250000)->balance_amount);
+        $this->assertSame(180000, (int) $first->refresh()->getAttribute('credit_after_issue'));
+        $this->assertSame(0.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $this->expectException(DomainException::class);
+        app(CreditPurchase::class)->draft($this->workspace, $this->company, 'USD', 1);
+    }
+
+    public function test_reservation_becomes_a_refund_and_only_unfunded_principal_can_be_cancelled(): void
+    {
+        $request = $this->funded(120000, 100000);
+        $this->decide($request, 'reserve', 40000);
+        $this->assertTrue(CreditPurchase::collectionHeld($request));
+        $this->assertSame(10000, $this->bill('SYNTH-RESERVED', 70000)->balance_amount);
+        $payment = $request->payments()->sole();
+        app(InvoiceLifecycleService::class)->setRefundedAmount($payment, 40000, $this->workspace);
+        $this->assertFalse(CreditPurchase::collectionHeld($request->refresh()));
+        $this->assertSame(20000, $request->balance_amount);
+        $this->decide($request, 'cancel', 20000);
+        $this->assertSame(0, $request->refresh()->balance_amount);
+        $this->assertSame(120000, $request->total_amount);
+        $this->assertSame(60000, (int) $request->getAttribute('purchase_cancelled'));
+        $this->assertSame(0, $this->service()->account($this->company, 'USD')['deficit']);
+    }
+
+    public function test_recovery_and_writeoff_only_resolve_the_selected_consumed_shortfall(): void
+    {
+        $source = $this->funded(100000, 100000);
+        $work = $this->bill('SYNTH-CONSUMED', 70000);
+        $lifecycle = app(InvoiceLifecycleService::class);
+        $lifecycle->setRefundedAmount($source->payments()->sole(), 50000, $this->workspace);
+        $other = $this->funded(30000, 30000);
+        $this->assertSame(0.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $this->decide($source, 'recovery', 12000, $other->payments()->sole()->public_id);
+        $this->assertSame(8000, $this->service()->account($this->company, 'USD')['deficit']);
+        $this->decide($source, 'writeoff', 8000);
+        $this->assertSame(180.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $this->assertSame(0, $work->refresh()->balance_amount);
     }
 
     public function test_purchases_fund_incrementally_and_do_not_spend_other_credit(): void

@@ -55,7 +55,7 @@ final class StripePaymentIntentService
     /** @return array{payment_intent_id:string,client_secret:string|null,payment:ClientInvoicePayment} */
     private function createLocked(ClientInvoice $invoice, ?Workspace $workspace, ?string $paymentMethodId, string $idempotencyKey): array
     {
-        if (! in_array($invoice->status, InvoiceStatus::collectible(), true)) {
+        if (CreditPurchase::collectionHeld($invoice) || ! in_array($invoice->status, InvoiceStatus::collectible(), true)) {
             throw new DomainException('Stripe payment intents require an issued invoice with a balance.');
         }
         if ($invoice->balance_amount <= 0) {

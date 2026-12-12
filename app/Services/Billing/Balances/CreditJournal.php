@@ -48,6 +48,7 @@ final class CreditJournal
      */
     public function account(ClientCompany $company, string $currency, iterable $invoices, bool $commit = false): array
     {
+        $history = $visible = $numbers = [];
         $recoveries = $late = $reserved = $resolved = $positions = $unmatched = $allocations = $payments = $exposures = [];
         $used = $funded = $order = $sources = $entries = $lots = [];
         foreach ($this->events($company, $currency)->orderBy('id')->get() as $event) {
@@ -58,6 +59,9 @@ final class CreditJournal
                 $reserved[$key] = ($reserved[$key] ?? 0) + (int) $event->amount;
             } elseif ($event->kind === 'recovery') {
                 $link = json_decode($event->evidence, true, flags: JSON_THROW_ON_ERROR);
+                if (! is_array($link) || ! is_string($link['receipt'] ?? null)) {
+                    throw new CreditPoolChanged($company->credit_revision, $company->credit_revision, stalePreview: true);
+                }
                 $recoveries[$link['receipt']][] = [$key, (int) $event->amount];
             } elseif ($event->kind === 'writeoff') {
                 $resolved[$key] = ($resolved[$key] ?? 0) + (int) $event->amount;
@@ -68,20 +72,30 @@ final class CreditJournal
                 $funded[$key] = ($funded[$key] ?? 0) + (int) $event->amount;
             } elseif (in_array($event->kind, ['apply', 'reverse'], true)) {
                 $consumer = (int) $event->invoice_id;
+                $detail = json_decode($event->evidence, true, flags: JSON_THROW_ON_ERROR);
+                $history[$key][] = [
+                    'consumer' => $consumer, 'revision' => $event->revision, 'amount' => (int) $event->amount,
+                    'recorded' => $event->created_at, 'legacy' => is_array($detail) && ($detail['provenance'] ?? null) === 'legacy_reconstructed',
+                ];
                 $allocations[$consumer] = ($allocations[$consumer] ?? 0) + (int) $event->amount;
                 $used[$key] = ($used[$key] ?? 0) + (int) $event->amount;
             }
         }
 
         foreach ($invoices as $invoice) {
+            $visible[$invoice->id] = $invoice->is_visible_to_client && in_array($invoice->status, InvoiceStatus::charged(), true);
+            $numbers[$invoice->id] = $invoice->invoice_number;
             if (in_array($invoice->status, InvoiceStatus::charged(), true)) {
-                $missing = -(int) $invoice->lines->sum('total_amount') - ($allocations[$invoice->id] ?? 0);
+                $missing = -($allocations[$invoice->id] ?? 0);
+                foreach ($invoice->lines as $credit) {
+                    $missing -= $credit->total_amount;
+                }
                 if ($missing > 0) {
                     $unmatched[] = [$invoice, $missing];
                 }
             }
             $purchase = $invoice->invoice_kind === InvoiceKind::CreditPurchase->value;
-            $principal = max(0, $invoice->total_amount - (int) $invoice->getAttribute('purchase_cancelled'));
+            $principal = max(0, $invoice->total_amount - $invoice->purchase_cancelled);
             foreach ($invoice->payments->sortBy('id') as $payment) {
                 $net = $payment->status === 'succeeded' && $payment->currency === $currency
                     ? max(0, $payment->amount - $payment->refunded_amount) : 0;
@@ -137,6 +151,10 @@ final class CreditJournal
                     if ($commit) {
                         $this->append($consumer, 'apply', $key, $opening, ['provenance' => 'legacy_reconstructed']);
                     }
+                    $history[$key][] = [
+                        'consumer' => $consumer->id, 'revision' => $consumer->document_revision,
+                        'amount' => $opening, 'legacy' => true, 'recorded' => null,
+                    ];
                     $used[$key] = ($used[$key] ?? 0) + $opening;
                     $missing -= $opening;
                 }
@@ -166,12 +184,19 @@ final class CreditJournal
             $latePayment = isset($late['payment:'.$payment->id]);
             $hold = $latePayment ? $amount : ($reserved[$key] ?? 0);
             $available = max(0, $amount - $spent - $hold);
+            $activity = [];
+            foreach ($history[$key] ?? [] as $entry) {
+                $id = $entry['consumer'];
+                unset($entry['consumer']);
+                $activity[] = $entry + ['number' => $numbers[$id] ?? 'Archived invoice', 'visible' => $visible[$id] ?? false];
+            }
             $positions[$key] = [
+                'history' => $activity, 'visible' => $visible[$source->id],
                 'version' => AgentApiVersion::for($source),
                 'invoice' => $source->public_id, 'number' => $source->invoice_number, 'payment' => $payment->public_id,
                 'purchased' => str_starts_with($key, 'purchase:'), 'retainer' => $lot['retainer'], 'expenses' => $lot['expenses'],
                 'refunded' => $payment->refunded_amount, 'funded' => $amount, 'used' => $spent, 'available' => $available, 'reserved' => $hold, 'shortfall' => $shortfall,
-                'late' => $latePayment, 'disputed' => $payment->status === 'disputed', 'cancelled' => (int) $source->getAttribute('purchase_cancelled'),
+                'late' => $latePayment, 'disputed' => $payment->status === 'disputed', 'cancelled' => $source->purchase_cancelled,
             ];
             $lots[$key]['available'] = $available;
             $remaining += $available;
@@ -219,7 +244,7 @@ final class CreditJournal
             if ($line->type === 'time' && in_array($line->id, $work, true)) {
                 $charge['type'] = InvoiceLineType::AdditionalHours->value;
             }
-            if ($invoice->invoice_kind === InvoiceKind::DeferredBuyDown->value && $line->type === 'adjustment'
+            if ($line->type === 'adjustment'
                 && $line->sort_order === InvoiceLineType::DEFERRED_BUYDOWN_ADJUSTMENT_SORT_ORDER) {
                 $charge['discount'] = 'deferred_buydown';
             }

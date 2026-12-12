@@ -197,6 +197,14 @@ export default function Dashboard({
                             kpis={revenue.kpis}
                             months={revenue.months}
                         />
+                        {revenue.prepayments?.map((item) => (
+                            <p key={item.currency}>
+                                Gross prepayments this month through{' '}
+                                {revenue.assumptions.as_of} ·{' '}
+                                {formatMoney(item.amount, item.currency)}{' '}
+                                {item.currency} (excluded from service revenue)
+                            </p>
+                        ))}
                         <AtRiskList
                             atRisk={revenue.at_risk}
                             currency={revenue.assumptions.currency}

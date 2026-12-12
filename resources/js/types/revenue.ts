@@ -89,6 +89,7 @@ export type AtRiskAgreement = {
 };
 
 export type DashboardRevenue = {
+    prepayments?: { currency: string; amount: number }[];
     /** Where a toggle asks for fresh figures. */
     toggle_href: string;
     filters: RevenueFilters;

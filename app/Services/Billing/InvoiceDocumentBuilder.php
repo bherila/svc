@@ -79,7 +79,13 @@ final class InvoiceDocumentBuilder
             ->first();
         $issuer = Workspace::query()->whereKey($invoice->workspace_id)->first();
 
-        $payUrl = $company !== null && InvoiceDocumentNotices::offersPayLink(
+        $applied = 0;
+        foreach ($lineModels as $line) {
+            if ($line->type === 'credit') {
+                $applied -= $line->total_amount;
+            }
+        }
+        $payUrl = $company !== null && ! CreditPurchase::collectionHeld($invoice) && InvoiceDocumentNotices::offersPayLink(
             $mode,
             (string) $invoice->status,
             (int) $invoice->balance_amount,
@@ -104,10 +110,10 @@ final class InvoiceDocumentBuilder
             voidedOn: $invoice->voided_at?->format('Y-m-d'),
             sections: InvoiceDocumentGrouper::group($lines),
             lines: $lines,
-            creditApplied: -(int) $lineModels->where('type', 'credit')->sum('total_amount'),
-            creditAfterIssue: $invoice->getAttribute('credit_after_issue') !== null && $company instanceof ClientCompany
+            creditApplied: $applied,
+            creditAfterIssue: $invoice->credit_after_issue !== null && $company instanceof ClientCompany
                 && $viewer instanceof User && app(PortalAccess::class)->visibleProjectIds($company, $viewer) === null
-                ? (int) $invoice->getAttribute('credit_after_issue') : null,
+                ? $invoice->credit_after_issue : null,
             subtotal: (int) $invoice->subtotal_amount,
             tax: (int) $invoice->tax_amount,
             total: (int) $invoice->total_amount,

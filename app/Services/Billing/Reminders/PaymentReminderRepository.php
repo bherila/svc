@@ -8,6 +8,7 @@ use App\Models\ClientInvoicePayment;
 use App\Models\InvoiceReminderLog;
 use App\Models\SquareInvoiceSnapshot;
 use App\Models\Workspace;
+use App\Services\Billing\CreditPurchase;
 use App\Services\Billing\InvoiceEmailService;
 use App\Services\Square\SquareCollectionGuard;
 use App\Services\Square\SquareConfiguration;
@@ -85,7 +86,7 @@ final class PaymentReminderRepository
 
         return new PaymentReminderFacts(
             invoiceStatus: (string) $invoice->status,
-            balanceAmount: (int) $invoice->balance_amount,
+            balanceAmount: CreditPurchase::collectionHeld($invoice) ? 0 : (int) $invoice->balance_amount,
             issueDate: $invoice->issue_date,
             dueDate: $invoice->due_date,
             now: $now,

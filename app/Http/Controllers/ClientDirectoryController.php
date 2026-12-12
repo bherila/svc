@@ -309,6 +309,8 @@ class ClientDirectoryController extends Controller
         $manager = Gate::forUser($user)->allows('manage', $workspace);
 
         return Inertia::render('clients/invoices', [
+            'credit_purchase_href' => $manager && config('billing.credit_purchases_enabled')
+                ? route('agent-api.v1.invoices.store', $workspace, absolute: false) : null,
             'credit_requests' => $manager ? app(OverpaymentCreditService::class)->requests($clientCompany) : [],
             'credit_accounts' => $manager ? app(OverpaymentCreditService::class)->statements($clientCompany, true) : [],
             'credit_decision_href' => $manager ? route('agent-api.v1.invoices.credit-decision', $workspace, absolute: false) : null,
