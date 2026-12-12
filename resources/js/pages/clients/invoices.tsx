@@ -1,6 +1,6 @@
 import { Head } from '@inertiajs/react';
-import { PurchaseForm } from '@/components/billing/purchase-form';
 import { InvoiceForm } from '@/components/billing/invoice-draft-form';
+import { PurchaseForm } from '@/components/billing/purchase-form';
 import { InvoiceTable } from '@/components/clients/invoice-table';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import WorkspaceShell from '@/layouts/workspace-shell';

@@ -13,7 +13,7 @@ final class InvoiceLineTypeSetsTest extends TestCase
     public function test_the_system_generated_set_is_what_a_draft_rebuild_releases(): void
     {
         $this->assertSame([
-            'retainer', 'prior_month_retainer', 'prior_month_billable', 'additional_hours', 'credit', 'milestone',
+            'retainer', 'prior_month_retainer', 'prior_month_billable', 'additional_hours', 'credit_purchase', 'credit', 'milestone',
             'recurring_item', 'reconciliation', 'subcontractor', 'carried_deferred_applied', 'carried_deferred_billed',
         ], InvoiceLineType::systemGeneratedValues());
     }
@@ -24,6 +24,6 @@ final class InvoiceLineTypeSetsTest extends TestCase
             'prior_month_retainer', 'prior_month_billable', 'additional_hours', 'milestone', 'expense', 'subcontractor',
             'reconciliation', 'adjustment', 'carried_deferred_applied', 'carried_deferred_billed', 'deferred_buydown',
         ], InvoiceLineType::definingTheWorkPeriod());
-        $this->assertSame(['retainer', 'credit', 'recurring_item'], InvoiceLineType::billedInAdvance());
+        $this->assertSame(['retainer', 'credit_purchase', 'credit', 'recurring_item'], InvoiceLineType::billedInAdvance());
     }
 }

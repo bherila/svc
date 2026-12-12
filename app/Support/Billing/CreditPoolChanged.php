@@ -17,8 +17,13 @@ use DomainException;
  */
 final class CreditPoolChanged extends DomainException implements RetryableConflict
 {
-    public function __construct(public readonly int $snapshotRevision, public readonly int $currentRevision)
+    public function __construct(public readonly int $snapshotRevision, public readonly int $currentRevision, bool $stalePreview = false)
     {
+        if ($stalePreview) {
+            parent::__construct('Account credit changed. Regenerate the draft and review the amount due.');
+
+            return;
+        }
         parent::__construct(
             'This client\'s available credit changed while the invoice was being issued, so it was not issued '
             .'and nothing was changed. Retry to issue it against the current credit.',

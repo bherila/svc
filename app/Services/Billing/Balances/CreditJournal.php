@@ -7,7 +7,7 @@ use App\Models\ClientInvoice;
 use App\Support\Billing\InvoiceKind;
 use App\Support\Billing\InvoiceLineType;
 use App\Support\Billing\InvoiceStatus;
-use DomainException;
+use App\Support\Billing\CreditPoolChanged;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -158,7 +158,8 @@ final class CreditJournal
     {
         $plan = $this->preview($invoice, $lots);
         if ($plan['applied'] !== $expected || $plan['digest'] !== $invoice->getAttribute('credit_preview')) {
-            throw new DomainException('Account credit changed. Regenerate the draft and review the amount due.');
+            $revision = (int) $invoice->clientCompany?->credit_revision;
+            throw new CreditPoolChanged($revision, $revision, stalePreview: true);
         }
         $purchased = 0;
         $components = [];

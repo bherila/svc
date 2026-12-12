@@ -192,6 +192,14 @@ final class BillingTenantIsolationTest extends TestCase
         $lifecycle->issue($first->refresh());
         $this->assertSame(40000, (int) $first->refresh()->total_amount, 'The first issue spends the credit');
 
+        try {
+            $lifecycle->issue($second->refresh());
+            $this->fail('A stale preview must not increase the amount due.');
+        } catch (\App\Support\Billing\CreditPoolChanged) {
+            $this->assertSame('draft', $second->refresh()->status);
+            $this->assertSame(40000, $second->total_amount);
+        }
+        $credits->applyCreditsToDraftInvoice($second);
         $lifecycle->issue($second->refresh());
         $this->assertSame(
             50000,

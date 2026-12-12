@@ -61,6 +61,7 @@ use RuntimeException;
  * @property int|null $billing_eligibility_event_id first issue's immutable eligibility boundary
  */
 #[Fillable([
+    'can_cover_retainer', 'can_cover_expenses', 'purchase_cancelled', 'credit_after_issue', 'credit_preview',
     'workspace_id', 'client_company_id', 'client_agreement_id', 'client_billing_schedule_id',
     'invoice_number', 'status', 'document_revision', 'issue_date', 'due_date', 'service_period_start',
     'service_period_end', 'currency', 'subtotal_amount', 'tax_amount', 'total_amount',
@@ -82,7 +83,7 @@ use RuntimeException;
     // stale-draft audit reads, never a trigger: nothing issues on it.
     'scheduled_issue_date',
 ])]
-#[Hidden(['id', 'workspace_id', 'client_company_id', 'client_agreement_id', 'client_billing_schedule_id', 'notes', 'void_reason', 'reopen_reason', 'hours_statement', 'deferred_work_statement', 'catch_up_basis', 'held_work_basis', 'pricing_basis', 'billing_eligibility_event_id'])]
+#[Hidden(['credit_preview', 'credit_after_issue', 'id', 'workspace_id', 'client_company_id', 'client_agreement_id', 'client_billing_schedule_id', 'notes', 'void_reason', 'reopen_reason', 'hours_statement', 'deferred_work_statement', 'catch_up_basis', 'held_work_basis', 'pricing_basis', 'billing_eligibility_event_id'])]
 class ClientInvoice extends Model implements WorkspaceOwned
 {
     use BelongsToWorkspace, HasPublicId, IncrementsAgentRevision;

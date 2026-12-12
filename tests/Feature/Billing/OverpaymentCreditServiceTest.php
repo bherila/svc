@@ -38,6 +38,31 @@ final class OverpaymentCreditServiceTest extends TestCase
         ]);
     }
 
+    public function test_purchases_fund_incrementally_and_do_not_spend_other_credit(): void
+    {
+        $purchases = app(\App\Services\Billing\CreditPurchase::class);
+        $lifecycle = app(\App\Services\Billing\InvoiceLifecycleService::class);
+        $draft = $purchases->draft($this->workspace, $this->company, 'USD', 100000, false, false);
+        $invoice = $lifecycle->issue($draft, $this->workspace);
+        $this->assertNull($invoice->getAttribute('credit_preview'));
+        $this->assertNull($invoice->getAttribute('credit_after_issue'));
+        $this->assertSame(0.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        foreach ([30000 => 300.0, 70000 => 1000.0] as $amount => $expected) {
+            for ($retry = 0; $retry < 2; $retry++) {
+                $lifecycle->applyPayment($invoice->refresh(), [
+                    'amount' => $amount, 'method' => 'ach', 'status' => 'succeeded', 'currency' => 'USD',
+                    'idempotency_key' => 'synthetic-'.$amount,
+                ], $this->workspace);
+                $this->assertSame($expected, $this->service()->availableCreditForCompany($this->company, 'USD'));
+            }
+        }
+        $this->assertSame(0.0, $this->service()->availableCreditForCompany($this->company, 'EUR'));
+        $next = $purchases->draft($this->workspace, $this->company, 'USD', 10000);
+        $this->assertSame(10000, $next->total_amount);
+        $this->assertSame('credit_purchase', $next->lines->sole()->type);
+        $this->assertSame(1000.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+    }
+
     public function test_an_overpayment_becomes_available_credit(): void
     {
         // Billed 100.00, paid 150.00.

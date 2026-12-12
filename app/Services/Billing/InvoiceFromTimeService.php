@@ -165,6 +165,7 @@ final class InvoiceFromTimeService
                 'total_amount' => $total, 'balance_amount' => ClientInvoice::balanceOwed($total, $locked->paid_amount),
                 'lock_version' => $locked->lock_version + 1,
             ])->save();
+            app(OverpaymentCreditService::class)->applyCreditsToDraftInvoice($locked);
             app(ClientActivityRecorder::class)->record(
                 $workspace, $company, 'invoice.updated', $locked,
                 ['invoice_kind' => $locked->invoiceKindValue(), 'total_amount' => $locked->total_amount,

@@ -176,6 +176,8 @@ final class NullSemanticsRegistryTest extends TestCase
      * @var list<string>
      */
     private const REGISTERED_BRANCHES = [
+        'client_invoices.credit_preview => covered_by:Tests\Feature\Billing\OverpaymentCreditServiceTest::test_purchases_fund_incrementally_and_do_not_spend_other_credit',
+        'client_invoices.credit_after_issue => covered_by:Tests\Feature\Billing\OverpaymentCreditServiceTest::test_purchases_fund_incrementally_and_do_not_spend_other_credit',
         'client_invoices.billing_eligibility_event_id => covered_by:Tests\Feature\Billing\LateWorkTest::test_ambiguous_legacy_rows_keep_the_strict_timestamp_policy',
         'client_time_entries.billing_eligibility_event_id => covered_by:Tests\Feature\Billing\LateWorkTest::test_an_entry_without_ordering_evidence_is_not_guessed_from_equal_seconds',
         'client_agreements.activated_at => covered_by:Tests\Feature\EngagementWorkflowTest::test_only_an_unstamped_agreement_takes_an_activation_date',
@@ -371,6 +373,14 @@ final class NullSemanticsRegistryTest extends TestCase
      */
     private const REGISTRY = [
         'client_invoices' => [
+            'credit_preview' => [
+                'covered_by' => \Tests\Feature\Billing\OverpaymentCreditServiceTest::class,
+                'method' => 'test_purchases_fund_incrementally_and_do_not_spend_other_credit',
+            ],
+            'credit_after_issue' => [
+                'covered_by' => \Tests\Feature\Billing\OverpaymentCreditServiceTest::class,
+                'method' => 'test_purchases_fund_incrementally_and_do_not_spend_other_credit',
+            ],
             'billing_eligibility_event_id' => [
                 'covered_by' => LateWorkTest::class,
                 'method' => 'test_ambiguous_legacy_rows_keep_the_strict_timestamp_policy',

@@ -32,6 +32,10 @@ return new class extends Migration
             $table->bigInteger('amount');
             $table->json('evidence');
             $table->timestamp('created_at');
+            $table->foreign(['workspace_id', 'client_company_id'], 'credit_ws_company_fk')
+                ->references(['workspace_id', 'id'])->on('client_companies')->restrictOnDelete();
+            $table->foreign(['workspace_id', 'invoice_id'], 'credit_ws_invoice_fk')
+                ->references(['workspace_id', 'id'])->on('client_invoices')->restrictOnDelete();
             $table->index(['workspace_id', 'client_company_id', 'currency', 'id'], 'credit_account_order');
         });
     }

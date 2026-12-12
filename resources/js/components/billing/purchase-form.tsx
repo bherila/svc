@@ -14,6 +14,7 @@ export function PurchaseForm({
 }) {
     const mutation = useInvoiceMutation();
     const [error, setError] = useState('');
+
     return (
         <Card>
             <CardHeader>
@@ -29,11 +30,16 @@ export function PurchaseForm({
                         event.preventDefault();
                         const form = event.currentTarget;
                         const data = new FormData(form);
-                        const amount = toMinorUnits(String(data.get('amount')));
+                        const raw = data.get('amount');
+                        const amount =
+                            typeof raw === 'string' ? toMinorUnits(raw) : null;
+
                         if (amount === null || amount <= 0) {
                             setError('Enter a positive amount.');
+
                             return;
                         }
+
                         setError('');
                         await mutation.submit(
                             'POST',
@@ -89,11 +95,16 @@ export function PurchaseForm({
                         <p role="alert">{mutation.error || error}</p>
                     )}
                     {mutation.locked && !mutation.busy && (
-                        <Button type="button" onClick={mutation.retry}>
+                        <Button
+                            variant="outline"
+                            type="button"
+                            onClick={mutation.retry}
+                        >
                             Check original request
                         </Button>
                     )}
                     <Button
+                        variant="outline"
                         type="submit"
                         className="mt-4"
                         disabled={mutation.locked}
