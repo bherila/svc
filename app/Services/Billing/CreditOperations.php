@@ -65,7 +65,8 @@ final readonly class CreditOperations
 
             $evidence = ['actor' => $actor->id, 'reason' => $input['reason'], 'reference' => $reference, 'digest' => $digest];
             abort_unless(AgentApiVersion::matches($invoice, $input['expected_version']), 409, 'Refresh the purchase before making this decision.');
-            if ($invoice->invoice_kind !== 'credit_purchase') {
+            $resolution = in_array($kind, ['recovery', 'writeoff'], true);
+            if ($invoice->invoice_kind !== 'credit_purchase' && ! $resolution) {
                 throw new DomainException('Select a prepayment request.');
             }
             if ($kind === 'terms') {
@@ -110,7 +111,7 @@ final readonly class CreditOperations
             } else {
                 $position = null;
                 foreach ($account['positions'] as $key => $row) {
-                    if ($row['purchased'] && $row['invoice'] === $invoice->public_id && $row['payment'] === ($input['payment'] ?? null)) {
+                    if (($resolution ? $row['shortfall'] > 0 : $row['purchased']) && $row['invoice'] === $invoice->public_id && $row['payment'] === ($input['payment'] ?? null)) {
                         $position = $row;
                         $lot = $key;
                         break;

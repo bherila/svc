@@ -128,6 +128,61 @@ final class OverpaymentCreditServiceTest extends TestCase
         $this->assertSame(0, $work->refresh()->balance_amount);
     }
 
+    public function test_authorized_processor_payments_after_a_partial_refund_still_fund_the_request(): void
+    {
+        $service = app(InvoiceLifecycleService::class);
+        $request = $this->funded(100000, 30000);
+        $service->setRefundedAmount($request->payments()->sole(), 10000, $this->workspace);
+        $this->assertSame(70000, $request->refresh()->balance_amount);
+        foreach (['succeeded', 'pending'] as $state) {
+            $payment = $service->applyPayment($request->refresh(), [
+                'amount' => 35000, 'currency' => 'USD', 'method' => 'stripe', 'status' => $state,
+                'provider' => 'stripe', 'provider_payment_identifier' => 'pi_synthetic_'.$state,
+            ], $this->workspace);
+            if ($state === 'pending') {
+                $service->setPaymentStatus($payment, 'succeeded', $this->workspace);
+            }
+        }
+        $this->assertSame(900.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $this->assertSame(0, $request->refresh()->balance_amount);
+        $service->applyPayment($request, [
+            'amount' => 1000, 'currency' => 'USD', 'method' => 'stripe', 'status' => 'succeeded',
+            'provider' => 'stripe', 'provider_payment_identifier' => 'pi_synthetic_late',
+        ], $this->workspace);
+        $this->assertSame(900.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $this->assertSame(1000, array_sum(array_column($this->service()->account($this->company, 'USD')['positions'], 'reserved')));
+    }
+
+    public function test_a_reversed_ordinary_overpayment_can_be_resolved_without_rewriting_the_consumer(): void
+    {
+        $source = $this->invoice('SYNTH-ORIGINAL', 'paid', 10000, paid: 15000);
+        $consumer = $this->bill('SYNTH-SPENT', 5000);
+        app(InvoiceLifecycleService::class)->setRefundedAmount($source->payments()->sole(), 5000, $this->workspace);
+        $this->assertSame(5000, $this->service()->account($this->company, 'USD')['deficit']);
+        $receipt = $this->funded(4000, 4000);
+        $this->decide($source, 'recovery', 3000, $receipt->payments()->sole()->public_id);
+        $this->decide($source, 'writeoff', 2000);
+        $this->assertSame(10.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $this->assertSame(0, $consumer->refresh()->balance_amount);
+    }
+
+    public function test_restoration_releases_only_the_redundant_recovery_once(): void
+    {
+        $source = $this->funded(100000, 100000);
+        $this->bill('SYNTH-RECOVER', 70000);
+        $payment = $source->payments()->sole();
+        $service = app(InvoiceLifecycleService::class);
+        $service->setRefundedAmount($payment, 50000, $this->workspace);
+        $replacement = $this->funded(20000, 20000);
+        $this->decide($source, 'recovery', 20000, $replacement->payments()->sole()->public_id);
+        foreach ([50000 => 0.0, 40000 => 100.0, 0 => 500.0] as $refund => $expected) {
+            $service->setRefundedAmount($payment->refresh(), $refund, $this->workspace);
+            $this->assertSame($expected, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        }
+        $service->setRefundedAmount($payment->refresh(), 50000, $this->workspace);
+        $this->assertSame(20000, $this->service()->account($this->company, 'USD')['deficit']);
+    }
+
     public function test_purchases_fund_incrementally_and_do_not_spend_other_credit(): void
     {
         $purchases = app(CreditPurchase::class);

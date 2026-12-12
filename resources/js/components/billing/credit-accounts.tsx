@@ -252,51 +252,57 @@ export function CreditAccounts({
                                     {money(source.shortfall)}
                                 </p>
                             )}
-                            {href && source.purchased && (
-                                <>
-                                    <p>
-                                        Payment {source.payment}. Preparing a
-                                        refund reserves funds. Return money
-                                        separately and record the refund against
-                                        this payment.
-                                    </p>
-                                    {source.available > 0 &&
-                                        account.deficit === 0 && (
-                                            <Decision
-                                                href={href}
-                                                source={source}
-                                                action="reserve"
-                                                label="Prepare refund"
-                                            />
+                            {href &&
+                                (source.purchased || source.shortfall > 0) && (
+                                    <>
+                                        {source.purchased && (
+                                            <p>
+                                                Payment {source.payment}.
+                                                Preparing a refund reserves
+                                                funds. Return money separately
+                                                and record the refund against
+                                                this payment.
+                                            </p>
                                         )}
-                                    {source.reserved > 0 && !source.late && (
-                                        <Decision
-                                            href={href}
-                                            source={source}
-                                            action="release"
-                                            label="Release reservation"
-                                        />
-                                    )}
-                                    {source.shortfall > 0 &&
-                                        !source.disputed && (
-                                            <Decision
-                                                href={href}
-                                                source={source}
-                                                action="recovery"
-                                                label="Link recovery payment"
-                                            />
-                                        )}
-                                    {source.shortfall > 0 &&
-                                        !source.disputed && (
-                                            <Decision
-                                                href={href}
-                                                source={source}
-                                                action="writeoff"
-                                                label="Record writeoff"
-                                            />
-                                        )}
-                                </>
-                            )}
+                                        {source.purchased &&
+                                            source.available > 0 &&
+                                            account.deficit === 0 && (
+                                                <Decision
+                                                    href={href}
+                                                    source={source}
+                                                    action="reserve"
+                                                    label="Prepare refund"
+                                                />
+                                            )}
+                                        {source.reserved > 0 &&
+                                            !source.late && (
+                                                <Decision
+                                                    href={href}
+                                                    source={source}
+                                                    action="release"
+                                                    label="Release reservation"
+                                                />
+                                            )}
+                                        {source.shortfall > 0 &&
+                                            !source.disputed && (
+                                                <Decision
+                                                    href={href}
+                                                    source={source}
+                                                    action="recovery"
+                                                    label="Link recovery payment"
+                                                />
+                                            )}
+                                        {source.shortfall > 0 &&
+                                            !source.disputed && (
+                                                <Decision
+                                                    href={href}
+                                                    source={source}
+                                                    action="writeoff"
+                                                    label="Record writeoff"
+                                                />
+                                            )}
+                                    </>
+                                )}
                         </section>
                     ))}
                 </CardContent>

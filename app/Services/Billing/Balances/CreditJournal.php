@@ -54,15 +54,16 @@ final class CreditJournal
         foreach ($this->events($company, $currency)->orderBy('id')->get() as $event) {
             $key = (string) $event->lot;
             if ($event->kind === 'late_payment') {
-                $late[$key] = true;
+                $late[$key] = (int) $event->amount;
             } elseif (in_array($event->kind, ['reserve', 'release'], true)) {
                 $reserved[$key] = ($reserved[$key] ?? 0) + (int) $event->amount;
-            } elseif ($event->kind === 'recovery') {
+            } elseif (in_array($event->kind, ['recovery', 'recovery_release'], true)) {
                 $link = json_decode($event->evidence, true, flags: JSON_THROW_ON_ERROR);
                 if (! is_array($link) || ! is_string($link['receipt'] ?? null)) {
                     throw new CreditPoolChanged($company->credit_revision, $company->credit_revision, stalePreview: true);
                 }
-                $recoveries[$link['receipt']][] = [$key, (int) $event->amount];
+                $receipt = $link['receipt'];
+                $recoveries[$receipt][$key] = ($recoveries[$receipt][$key] ?? 0) + (int) $event->amount;
             } elseif ($event->kind === 'writeoff') {
                 $resolved[$key] = ($resolved[$key] ?? 0) + (int) $event->amount;
             } elseif ($event->kind === 'exposure') {
@@ -79,6 +80,44 @@ final class CreditJournal
                 ];
                 $allocations[$consumer] = ($allocations[$consumer] ?? 0) + (int) $event->amount;
                 $used[$key] = ($used[$key] ?? 0) + (int) $event->amount;
+            }
+        }
+
+        // Restoration (or an allowed consumer reversal) releases the part
+        // of a replacement receipt no longer needed. Keep the original link
+        // and record its signed release, so a later loss needs a new decision.
+        if ($recoveries !== []) {
+            $invoices = is_array($invoices) ? $invoices : iterator_to_array($invoices);
+            $needs = [];
+            $targets = [];
+            foreach ($invoices as $origin) {
+                $face = max(0, $origin->total_amount - $origin->purchase_cancelled);
+                foreach ($origin->payments->sortBy('id') as $original) {
+                    $cash = $original->status === 'succeeded' && $original->currency === $currency
+                        ? max(0, $original->amount - $original->refunded_amount - array_sum($recoveries[$original->public_id] ?? [])) : 0;
+                    $base = min($cash, $face);
+                    $face -= $base;
+                    foreach (['purchase' => $base, 'overpayment' => $cash - $base] as $type => $current) {
+                        $target = $type.':'.$origin->id.':'.$original->id;
+                        $needs[$target] = max(0, ($used[$target] ?? 0) - $current - ($resolved[$target] ?? 0));
+                        $targets[$target] = $origin;
+                    }
+                }
+            }
+            foreach ($recoveries as $receipt => $links) {
+                foreach ($links as $target => $requested) {
+                    if (! isset($targets[$target])) {
+                        continue;
+                    }
+                    $retained = min($needs[$target], $requested);
+                    $needs[$target] -= $retained;
+                    $recoveries[$receipt][$target] = $retained;
+                    if ($commit && $retained < $requested) {
+                        $this->append($targets[$target], 'recovery_release', $target, $retained - $requested, [
+                            'receipt' => $receipt, 'reason' => 'Original exposure reduced',
+                        ]);
+                    }
+                }
             }
         }
 
@@ -101,7 +140,7 @@ final class CreditJournal
                     ? max(0, $payment->amount - $payment->refunded_amount) : 0;
                 // A linked recovery is removed before either economic
                 // classification. A later reversal reopens its own exposure.
-                foreach ($recoveries[$payment->public_id] ?? [] as [$target, $requested]) {
+                foreach ($recoveries[$payment->public_id] ?? [] as $target => $requested) {
                     $applied = min($net, $requested);
                     $resolved[$target] = ($resolved[$target] ?? 0) + $applied;
                     $net -= $applied;
@@ -181,8 +220,9 @@ final class CreditJournal
                     'payment' => $payment->public_id, 'status' => $payment->status, 'previous_event' => $payment->getAttribute('provider_event_id'),
                 ]);
             }
-            $latePayment = isset($late['payment:'.$payment->id]);
-            $hold = $latePayment ? $amount : ($reserved[$key] ?? 0);
+            $lateAmount = str_starts_with($key, 'overpayment:') ? min($amount, $late['payment:'.$payment->id] ?? 0) : 0;
+            $latePayment = $lateAmount > 0;
+            $hold = $lateAmount + ($reserved[$key] ?? 0);
             $available = max(0, $amount - $spent - $hold);
             $activity = [];
             foreach ($history[$key] ?? [] as $entry) {

@@ -148,7 +148,8 @@ final class InvoiceLifecycleService
             if ($beforeGenerationRecorded !== null) {
                 $beforeGenerationRecorded($invoice);
             }
-            if (in_array($invoice->invoice_kind, [InvoiceKind::AdHoc->value, InvoiceKind::DeferredBuyDown->value], true)) {
+            if ($invoice->client_billing_schedule_id !== null
+                || in_array($invoice->invoice_kind, [InvoiceKind::AdHoc->value, InvoiceKind::DeferredBuyDown->value], true)) {
                 $this->overpaymentCreditService->applyCreditsToDraftInvoice($invoice);
             }
             $this->activities->record($workspace, $company, 'invoice.generated', $invoice, [
@@ -1787,8 +1788,8 @@ final class InvoiceLifecycleService
                 'idempotency_key' => $key,
             ]);
 
-            if ($processorPurchase && $locked->purchase_cancelled > 0) {
-                app(CreditJournal::class)->append($locked, 'late_payment', 'payment:'.$payment->id, $amount, [
+            if ($processorPurchase && $status === InvoicePaymentStatus::Succeeded && $locked->purchase_cancelled > 0 && $amount > $locked->balance_amount) {
+                app(CreditJournal::class)->append($locked, 'late_payment', 'payment:'.$payment->id, $amount - $locked->balance_amount, [
                     'payment' => $payment->public_id, 'provider' => $payment->provider,
                 ]);
             }
@@ -2168,8 +2169,9 @@ final class InvoiceLifecycleService
                 $this->settleReservation($invoice, $lockedPayment, $lockedPayment->amount, $lockedPayment->refunded_amount);
             }
             if ($next === InvoicePaymentStatus::Succeeded && $invoice->invoice_kind === 'credit_purchase'
-                && $invoice->purchase_cancelled > 0 && ! $processorRestoration) {
-                app(CreditJournal::class)->append($invoice, 'late_payment', 'payment:'.$lockedPayment->id, $lockedPayment->amount, [
+                && $invoice->purchase_cancelled > 0 && ! $processorRestoration
+                && $lockedPayment->amount - $lockedPayment->refunded_amount > $invoice->balance_amount) {
+                app(CreditJournal::class)->append($invoice, 'late_payment', 'payment:'.$lockedPayment->id, $lockedPayment->amount - $lockedPayment->refunded_amount - $invoice->balance_amount, [
                     'payment' => $lockedPayment->public_id,
                 ]);
             }

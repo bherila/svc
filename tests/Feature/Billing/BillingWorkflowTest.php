@@ -13,6 +13,7 @@ use App\Models\ClientTimeEntry;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Billing\BillingScheduleService;
+use App\Services\Billing\CreditPurchase;
 use App\Services\Billing\InvoiceDocumentService;
 use App\Services\Billing\InvoiceLifecycleService;
 use App\Services\Billing\OverpaymentCreditService;
@@ -208,6 +209,29 @@ class BillingWorkflowTest extends TestCase
 
         $this->expectException(DomainException::class);
         $service->applyPayment($invoice, ['amount' => 100, 'currency' => 'USD', 'method' => 'cash'], $workspace);
+    }
+
+    public function test_schedule_uses_credit_before_automatic_issue(): void
+    {
+        [, $workspace, $company] = $this->tenant('Schedule Workspace');
+        $agreement = ClientAgreement::query()->create([
+            'workspace_id' => $workspace->id, 'client_company_id' => $company->id, 'title' => 'Synthetic agreement',
+            'currency' => 'USD', 'billing_cadence' => 'monthly', 'status' => 'active', 'starts_on' => '2026-01-01',
+        ]);
+        $schedule = ClientBillingSchedule::query()->create([
+            'workspace_id' => $workspace->id, 'client_company_id' => $company->id, 'client_agreement_id' => $agreement->id,
+            'cadence' => 'monthly', 'next_run_on' => '2026-08-01', 'due_days' => 14, 'currency' => 'USD',
+            'line_template' => [$this->line()],
+        ]);
+
+        $service = app(InvoiceLifecycleService::class);
+        $source = $service->issue(app(CreditPurchase::class)->draft($workspace, $company, 'USD', 10000), $workspace);
+        $service->applyPayment($source, ['amount' => 10000, 'currency' => 'USD', 'method' => 'ach', 'status' => 'succeeded'], $workspace);
+        app(BillingScheduleService::class)->generateDue($schedule, CarbonImmutable::parse('2026-08-01'));
+        $invoice = ClientInvoice::query()->where('workspace_id', $workspace->id)->where('client_billing_schedule_id', $schedule->id)->sole();
+        $this->assertSame('paid', $invoice->status);
+        $this->assertSame(0, $invoice->balance_amount);
+        $this->assertSame(-10000, $invoice->lines()->where('type', 'credit')->sole()->total_amount);
     }
 
     public function test_schedule_generation_is_idempotent_per_service_period(): void
