@@ -1248,9 +1248,13 @@ final class InvoiceLifecycleService
      */
     private function commitCreditAtIssue(ClientInvoice $invoice): bool
     {
-        $creditLine = $invoice->lines()
-            ->where('type', InvoiceLineType::Credit->value)
-            ->first();
+        $creditLines = $invoice->lines()->where('workspace_id', $invoice->workspace_id)
+            ->where('type', InvoiceLineType::Credit->value)->get();
+        $creditLine = $creditLines->first();
+        if ($creditLines->count() > 1 || ($creditLine !== null && $creditLine->total_amount >= 0)
+            || ($creditLine === null && $invoice->getAttribute('credit_preview') !== null)) {
+            throw new DomainException('Regenerate the draft before issuing it. Its settlement lines have changed.');
+        }
 
         if (! $creditLine instanceof ClientInvoiceLine) {
             return false;
@@ -1751,7 +1755,9 @@ final class InvoiceLifecycleService
             // matches was ever looked for. The larger the payment the less
             // idempotent it was, and a payment settling an invoice in full is
             // the ordinary case rather than an edge one.
-            if ($status === InvoicePaymentStatus::Succeeded && $amount > $locked->balance_amount) {
+            $processorPurchase = $locked->invoice_kind === 'credit_purchase' && in_array($data['provider'] ?? null, ['stripe', 'square'], true)
+                && isset($data['provider_payment_identifier']);
+            if ($status === InvoicePaymentStatus::Succeeded && $amount > $locked->balance_amount && ! $processorPurchase) {
                 throw new DomainException('Payment cannot exceed the invoice balance.');
             }
 
@@ -1780,6 +1786,11 @@ final class InvoiceLifecycleService
                 'idempotency_key' => $key,
             ]);
 
+            if ($processorPurchase && (int) $locked->getAttribute('purchase_cancelled') > 0) {
+                app(CreditJournal::class)->append($locked, 'late_payment', 'payment:'.$payment->id, $amount, [
+                    'payment' => $payment->public_id, 'provider' => $payment->provider,
+                ]);
+            }
             $previousInvoiceStatus = $locked->status;
             $revision = (int) $locked->lock_version;
             $this->refreshStatus($locked);
@@ -2096,7 +2107,7 @@ final class InvoiceLifecycleService
             if ($disputeMoved) {
                 // The same dispute now holds a different amount.
                 $this->flagActiveReconciliations($lockedPayment, ReconciliationReviewReason::ProcessorDispute);
-                $this->overpaymentCreditService->recordPoolChange((int) $invoice->workspace_id, (int) $invoice->client_company_id);
+                $this->advancePaymentRevision($invoice);
                 $lockedPayment->forceFill(['disputed_amount' => $nextDisputedAmount])->save();
                 $this->refreshStatus($invoice);
 
@@ -2150,7 +2161,7 @@ final class InvoiceLifecycleService
             // the reconciliations and the invoice above, so an issue spending
             // credit concurrently either waits for this or refuses on the moved
             // revision.
-            $this->overpaymentCreditService->recordPoolChange((int) $invoice->workspace_id, (int) $invoice->client_company_id);
+            $this->advancePaymentRevision($invoice);
             $previousInvoiceStatus = $invoice->status;
             $lockedPayment->forceFill([
                 'status' => $next->value,
@@ -2492,7 +2503,7 @@ final class InvoiceLifecycleService
             // from. Recorded under the company lock, after the payment and the
             // invoice, so an issue spending credit concurrently either waits
             // for this or refuses on the moved revision.
-            $this->overpaymentCreditService->recordPoolChange((int) $invoice->workspace_id, (int) $invoice->client_company_id);
+            $this->advancePaymentRevision($invoice);
             $previousInvoiceStatus = $invoice->status;
             if ($invoice->invoice_kind === 'credit_purchase' && $amount > $previousAmount) {
                 $lot = 'purchase:'.$invoice->id.':'.$lockedPayment->id;
@@ -2657,6 +2668,15 @@ final class InvoiceLifecycleService
         ])->save();
 
         return ClientInvoice::query()->where('workspace_id', $invoice->workspace_id)->whereKey($invoice->id)->firstOrFail();
+    }
+
+    private function advancePaymentRevision(ClientInvoice $invoice): void
+    {
+        // Verify before our own update can mask a newer committed revision.
+        if ($invoice->invoice_kind === 'credit_purchase') {
+            $this->overpaymentCreditService->lockForSpending($invoice->workspace_id, (int) $invoice->client_company_id);
+        }
+        $this->overpaymentCreditService->recordPoolChange($invoice->workspace_id, (int) $invoice->client_company_id);
     }
 
     public function assertTenant(Workspace $workspace, ClientInvoice $invoice): void

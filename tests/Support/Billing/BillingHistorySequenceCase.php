@@ -12,8 +12,10 @@ use App\Models\Workspace;
 use App\Services\Approval\DisputedDraftRebuilder;
 use App\Services\Approval\DisputeSettlements;
 use App\Services\Billing\ClientInvoicingService;
+use App\Services\Billing\CreditPurchase;
 use App\Services\Billing\DeferredBuyDownAction;
 use App\Services\Billing\InvoiceLifecycleService;
+use App\Services\Billing\OverpaymentCreditService;
 use App\Services\Engagement\AgreementWorkflow;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Approval\DisputeSettlement;
@@ -165,6 +167,15 @@ abstract class BillingHistorySequenceCase extends TestCase
         CarbonImmutable::setTestNow('2027-02-01 12:00:00');
         $this->random = new Randomizer(new Mt19937(crc32($world) + $seed));
         $this->build($world, $seed);
+        if ($seed % 4 === 0) {
+            $purchase = app(CreditPurchase::class)->draft(
+                $this->workspace, $this->company, 'USD', 1000, $seed % 8 === 0, $seed % 12 === 0,
+            );
+            $billing = app(InvoiceLifecycleService::class);
+            $issued = $billing->issue($purchase, $this->workspace);
+            $billing->applyPayment($issued, ['currency' => 'USD', 'amount' => 1000, 'status' => 'succeeded', 'method' => 'ach'], $this->workspace);
+            $this->assertSame(10.0, app(OverpaymentCreditService::class)->availableCreditForCompany($this->company, 'USD'));
+        }
 
         try {
             foreach (range(1, self::STEPS) as $step) {
@@ -657,7 +668,8 @@ abstract class BillingHistorySequenceCase extends TestCase
         $this->assertSame([], $leftOver->modelKeys(), 'Closed out: every billable hour must have been invoiced, including deferred work after termination.');
         $this->assertSame([], $this->invoices(InvoiceStatus::Draft->value)->modelKeys(), 'Closed out: these drafts never issued.');
         $hoursAtRate = (int) round($minutes * self::RATE / 60);
-        $billed = (int) $this->invoices(InvoiceStatus::Issued->value)->sum(static fn (ClientInvoice $invoice): int => (int) $invoice->total_amount);
+        $billed = (int) $this->lines()->whereIn('invoice.status', InvoiceStatus::charged())
+            ->whereNotIn('line.type', ['credit', 'credit_purchase'])->sum('line.total_amount');
 
         if ($this->hourly) {
             $this->assertSame($hoursAtRate, $billed, "Closed out: {$minutes} billable minutes at the rate is {$hoursAtRate}, and the live invoices total {$billed}.");

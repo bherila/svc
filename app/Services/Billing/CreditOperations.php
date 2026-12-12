@@ -80,15 +80,32 @@ final readonly class CreditOperations
                 }
                 $limit = match ($kind) {
                     'reserve' => $account['deficit'] > 0 ? 0 : $position['available'],
-                    'release' => $position['reserved'],
-                    'writeoff' => $position['disputed'] ? 0 : $position['shortfall'],
+                    'release' => $position['late'] ? 0 : $position['reserved'],
+                    'recovery', 'writeoff' => $position['disputed'] ? 0 : $position['shortfall'],
                     default => throw new DomainException('Unknown account decision.'),
                 };
                 if ($amount > $limit) {
                     throw new DomainException('The available amount changed. Refresh the account first.');
                 }
+                if ($kind === 'recovery') {
+                    $receipt = $input['receipt'] ?? null;
+                    $eligible = false;
+                    foreach ($account['positions'] as $source) {
+                        if ($source['payment'] === $receipt && $source['invoice'] !== $invoice->public_id
+                            && $source['purchased'] && $source['available'] >= $amount
+                            && $source['retainer'] && $source['expenses']) {
+                            $eligible = true;
+                            break;
+                        }
+                    }
+                    if (! $eligible) {
+                        throw new DomainException('Select a different unrestricted purchase payment with enough unused funds in this account.');
+                    }
+                    $evidence['receipt'] = $receipt;
+                }
                 $this->journal->append($invoice, $kind, $lot, $kind === 'release' ? -$amount : $amount, $evidence);
             }
+            $this->credits->account($locked, $invoice->currency, true);
             $this->journal->append($invoice, 'decision', $reference, 0, $evidence);
             $this->credits->recordPoolChange($workspace->id, $company->id);
         });

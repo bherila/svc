@@ -46,13 +46,18 @@ final class CreditJournal
      */
     public function account(ClientCompany $company, string $currency, iterable $invoices, bool $commit = false): array
     {
-        $reserved = $resolved = $positions = $unmatched = $allocations = $payments = $exposures = [];
+        $recoveries = $late = $reserved = $resolved = $positions = $unmatched = $allocations = $payments = $exposures = [];
         $used = $funded = $order = $sources = $entries = $lots = [];
         foreach ($this->events($company, $currency)->orderBy('id')->get() as $event) {
             $key = (string) $event->lot;
-            if (in_array($event->kind, ['reserve', 'release'], true)) {
+            if ($event->kind === 'late_payment') {
+                $late[$key] = true;
+            } elseif (in_array($event->kind, ['reserve', 'release'], true)) {
                 $reserved[$key] = ($reserved[$key] ?? 0) + (int) $event->amount;
-            } elseif (in_array($event->kind, ['writeoff', 'recovery'], true)) {
+            } elseif ($event->kind === 'recovery') {
+                $link = json_decode($event->evidence, true, flags: JSON_THROW_ON_ERROR);
+                $recoveries[$link['receipt']][] = [$key, (int) $event->amount];
+            } elseif ($event->kind === 'writeoff') {
                 $resolved[$key] = ($resolved[$key] ?? 0) + (int) $event->amount;
             } elseif ($event->kind === 'exposure') {
                 $exposures[$key] = ($exposures[$key] ?? 0) + (int) $event->amount;
@@ -78,6 +83,13 @@ final class CreditJournal
             foreach ($invoice->payments->sortBy('id') as $payment) {
                 $net = $payment->status === 'succeeded' && $payment->currency === $currency
                     ? max(0, $payment->amount - $payment->refunded_amount) : 0;
+                // A linked recovery is removed before either economic
+                // classification. A later reversal reopens its own exposure.
+                foreach ($recoveries[$payment->public_id] ?? [] as [$target, $requested]) {
+                    $applied = min($net, $requested);
+                    $resolved[$target] = ($resolved[$target] ?? 0) + $applied;
+                    $net -= $applied;
+                }
                 $face = min($net, $principal);
                 $principal -= $face;
                 $parts = ['overpayment' => $net - $face];
@@ -149,13 +161,14 @@ final class CreditJournal
                     'payment' => $payment->public_id, 'status' => $payment->status, 'event' => $payment->getAttribute('provider_event_id'),
                 ]);
             }
-            $hold = $reserved[$key] ?? 0;
+            $latePayment = isset($late['payment:'.$payment->id]);
+            $hold = $latePayment ? $amount : ($reserved[$key] ?? 0);
             $available = max(0, $amount - $spent - $hold);
             $positions[$key] = [
                 'invoice' => $source->public_id, 'number' => $source->invoice_number, 'payment' => $payment->public_id,
                 'purchased' => str_starts_with($key, 'purchase:'), 'retainer' => $lot['retainer'], 'expenses' => $lot['expenses'],
-                'funded' => $amount, 'used' => $spent, 'available' => $available, 'reserved' => $hold, 'shortfall' => $shortfall,
-                'disputed' => $payment->status === 'disputed', 'cancelled' => (int) $source->getAttribute('purchase_cancelled'),
+                'refunded' => $payment->refunded_amount, 'funded' => $amount, 'used' => $spent, 'available' => $available, 'reserved' => $hold, 'shortfall' => $shortfall,
+                'late' => $latePayment, 'disputed' => $payment->status === 'disputed', 'cancelled' => (int) $source->getAttribute('purchase_cancelled'),
             ];
             $lots[$key]['available'] = $available;
             $remaining += $available;
@@ -190,11 +203,19 @@ final class CreditJournal
     public function preview(ClientInvoice $invoice, array $lots): array
     {
         $charges = [];
+        $work = DB::table('client_invoice_line_time_entries as allocation')
+            ->join('client_invoice_lines as line', 'line.id', '=', 'allocation.client_invoice_line_id')
+            ->where('allocation.workspace_id', $invoice->workspace_id)->where('line.workspace_id', $invoice->workspace_id)
+            ->where('line.client_invoice_id', $invoice->id)->where('line.type', 'time')
+            ->pluck('line.id')->all();
         foreach ($invoice->lines()->where('workspace_id', $invoice->workspace_id)->orderBy('sort_order')->orderBy('id')->get() as $line) {
             if ($line->type === 'credit') {
                 continue;
             }
             $charge = ['id' => $line->id, 'gross' => (int) $line->total_amount, 'tax' => (int) $line->tax_amount, 'type' => $line->type];
+            if ($line->type === 'time' && in_array($line->id, $work, true)) {
+                $charge['type'] = InvoiceLineType::AdditionalHours->value;
+            }
             if ($invoice->invoice_kind === InvoiceKind::DeferredBuyDown->value && $line->type === 'adjustment'
                 && $line->sort_order === InvoiceLineType::DEFERRED_BUYDOWN_ADJUSTMENT_SORT_ORDER) {
                 $charge['discount'] = 'deferred_buydown';
@@ -203,7 +224,14 @@ final class CreditJournal
         }
         $plan = CreditAllocator::plan($lots, $charges);
 
-        return $plan + ['digest' => hash('sha256', json_encode([$charges, $plan], JSON_THROW_ON_ERROR))];
+        $policy = [];
+        $byKey = array_column($lots, null, 'key');
+        foreach ($plan['allocations'] as $allocation) {
+            $lot = $byKey[$allocation['key']];
+            $policy[$lot['key']] = [$lot['retainer'], $lot['expenses']];
+        }
+
+        return $plan + ['digest' => hash('sha256', json_encode([$charges, $plan, $policy], JSON_THROW_ON_ERROR))];
     }
 
     /** @param  list<Lot>  $lots */

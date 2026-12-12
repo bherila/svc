@@ -84,6 +84,7 @@ final class InvoiceFromTimeService
             [$lines, $subtotalOverrides] = $this->prepareLines($workspace, $locked->clientCompany, $attributes['currency'], $timeEntryIds, $manualLines, $locked);
             $updated = $this->invoices->updateDraft($locked, $workspace, $attributes, $lines, $subtotalOverrides);
             $this->attachTime($updated, $workspace, $lines);
+            app(OverpaymentCreditService::class)->applyCreditsToDraftInvoice($updated);
 
             return $updated->fresh(['lines', 'clientCompany']);
         });
@@ -476,7 +477,7 @@ final class InvoiceFromTimeService
     private function attachTime(ClientInvoice $invoice, Workspace $workspace, array $lines): void
     {
         foreach ($invoice->lines as $index => $line) {
-            if (isset($lines[$index]['_entry_id'])) {
+            if ($line->type !== 'credit' && isset($lines[$index]['_entry_id'])) {
                 $line->timeEntries()->attach($lines[$index]['_entry_id'], ['workspace_id' => $workspace->id]);
             }
         }

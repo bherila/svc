@@ -113,7 +113,6 @@ final class UndatedPeriodIssueRefusalTest extends TestCase
         // the identical fixture on a complete invoice and watches both change.
         ['credit' => $credit, 'entry' => $entry] = $this->attachCreditAndTime($invoice);
         $totalBefore = (int) $invoice->refresh()->total_amount;
-        app(OverpaymentCreditService::class)->applyCreditsToDraftInvoice($invoice);
         $activitiesBefore = ClientCompanyActivity::query()->count();
 
         try {

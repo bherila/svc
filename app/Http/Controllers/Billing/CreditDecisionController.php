@@ -20,7 +20,8 @@ final class CreditDecisionController
         $input = $request->validate([
             'key' => ['required', 'uuid'], 'invoice' => ['required', 'uuid'],
             'payment' => ['nullable', 'uuid'], 'amount' => ['required', 'integer', 'min:1'],
-            'action' => ['required', 'in:cancel,reserve,release,writeoff'],
+            'action' => ['required', 'in:cancel,reserve,release,writeoff,recovery'],
+            'receipt' => ['nullable', 'uuid'],
             'reason' => ['required', 'string', 'max:500'],
         ]);
         try {

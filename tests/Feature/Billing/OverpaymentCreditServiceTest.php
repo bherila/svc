@@ -65,6 +65,31 @@ final class OverpaymentCreditServiceTest extends TestCase
         $this->assertSame(1000.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
     }
 
+    public function test_refund_removes_unused_funds_then_holds_only_the_consumed_shortfall(): void
+    {
+        $lifecycle = app(InvoiceLifecycleService::class);
+        $purchase = $lifecycle->issue(app(CreditPurchase::class)->draft($this->workspace, $this->company, 'USD', 100000), $this->workspace);
+        $payment = $lifecycle->applyPayment($purchase, [
+            'currency' => 'USD', 'amount' => 100000, 'method' => 'ach', 'status' => 'succeeded',
+        ], $this->workspace);
+        $service = $lifecycle->createDraft($this->workspace, $this->company, [
+            'invoice_number' => 'SYNTH-WORK', 'currency' => 'USD',
+        ], [['type' => 'milestone', 'description' => 'Synthetic work', 'quantity' => '1', 'unit_amount' => 70000]]);
+        $this->assertSame(1000.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+        $service = $lifecycle->issue($service, $this->workspace);
+        $this->assertSame('paid', $service->status);
+        $this->assertSame(0, $service->balance_amount);
+        $this->assertSame(30000, (int) $service->getAttribute('credit_after_issue'));
+        foreach ([30000 => 0, 50000 => 20000, 0 => 0] as $refund => $deficit) {
+            $lifecycle->setRefundedAmount($payment->refresh(), $refund, $this->workspace);
+            $this->assertSame($deficit, $this->service()->account($this->company, 'USD')['deficit']);
+            $this->assertSame(100000, $purchase->refresh()->total_amount);
+            $this->assertSame(0, $purchase->balance_amount);
+            $this->assertSame(30000, (int) $service->refresh()->getAttribute('credit_after_issue'));
+        }
+        $this->assertSame(300.0, $this->service()->availableCreditForCompany($this->company, 'USD'));
+    }
+
     public function test_an_overpayment_becomes_available_credit(): void
     {
         // Billed 100.00, paid 150.00.

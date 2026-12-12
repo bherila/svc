@@ -17,6 +17,7 @@ type Source = {
     available: number;
     reserved: number;
     shortfall: number;
+    late: boolean;
     disputed: boolean;
     cancelled: number;
 };
@@ -40,7 +41,7 @@ function Decision({
     label: string;
 }) {
     const [key, setKey] = useState(() => crypto.randomUUID());
-    const form = useForm({ amount: '', reason: '', credit: '' });
+    const form = useForm({ amount: '', reason: '', credit: '', receipt: '' });
 
     return (
         <details>
@@ -57,7 +58,8 @@ function Decision({
                         return;
                     }
 
-                    form.transform(({ reason }) => ({
+                    form.transform(({ reason, receipt }) => ({
+                        receipt: receipt || null,
                         key,
                         invoice: source.invoice,
                         payment: source.payment,
@@ -83,6 +85,18 @@ function Decision({
                         onChange={(e) => form.setData('amount', e.target.value)}
                     />
                 </label>
+                {action === 'recovery' && (
+                    <label>
+                        Recovery payment ID
+                        <Input
+                            required
+                            value={form.data.receipt}
+                            onChange={(e) =>
+                                form.setData('receipt', e.target.value)
+                            }
+                        />
+                    </label>
+                )}
                 <label>
                     Reason
                     <Input
@@ -164,6 +178,12 @@ export function CreditAccounts({
                                 {money(source.available)} · Reserved{' '}
                                 {money(source.reserved)}
                             </p>
+                            {source.late && (
+                                <p>
+                                    Received after cancellation. Held for refund
+                                    review.
+                                </p>
+                            )}
                             {source.disputed && (
                                 <p>
                                     Payment disputed. Funds are unavailable
@@ -195,7 +215,7 @@ export function CreditAccounts({
                                                 label="Prepare refund"
                                             />
                                         )}
-                                    {source.reserved > 0 && (
+                                    {source.reserved > 0 && !source.late && (
                                         <Decision
                                             href={href}
                                             source={source}
@@ -203,6 +223,15 @@ export function CreditAccounts({
                                             label="Release reservation"
                                         />
                                     )}
+                                    {source.shortfall > 0 &&
+                                        !source.disputed && (
+                                            <Decision
+                                                href={href}
+                                                source={source}
+                                                action="recovery"
+                                                label="Link recovery payment"
+                                            />
+                                        )}
                                     {source.shortfall > 0 &&
                                         !source.disputed && (
                                             <Decision
