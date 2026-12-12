@@ -97,6 +97,29 @@ final class CreditAllocatorTest extends TestCase
         self::assertTrue(CreditAllocator::plan($lots, $lines)['ambiguous']);
     }
 
+    public function test_invalid_net_does_not_skip_attributable_tax_or_the_invoice_cap(): void
+    {
+        $plan = CreditAllocator::plan([['key' => 'all', 'available' => 500, 'retainer' => true, 'expenses' => true]], [
+            ['id' => 1, 'type' => 'deferred_buydown', 'gross' => 110, 'tax' => 10],
+            ['id' => 2, 'type' => 'milestone', 'gross' => 110, 'tax' => 0],
+            ['id' => 3, 'type' => 'adjustment', 'gross' => -115, 'tax' => -5, 'discount' => 'deferred_buydown'],
+        ]);
+        self::assertTrue($plan['ambiguous']);
+        self::assertSame(105, $plan['applied']);
+        self::assertSame([5], array_column($plan['allocations'], 'tax'));
+    }
+
+    public function test_zero_weight_before_a_taxable_charge_does_not_stop_discount_attribution(): void
+    {
+        $plan = CreditAllocator::plan([['key' => 'all', 'available' => 500, 'retainer' => true, 'expenses' => true]], [
+            ['id' => 1, 'type' => 'milestone', 'gross' => 100, 'tax' => 0],
+            ['id' => 2, 'type' => 'expense', 'gross' => 110, 'tax' => 10],
+            ['id' => 3, 'type' => 'adjustment', 'gross' => -25, 'tax' => -5, 'discount' => 'invoice'],
+        ]);
+        self::assertSame([90, 95], array_column($plan['allocations'], 'gross'));
+        self::assertSame([0, 5], array_column($plan['allocations'], 'tax'));
+    }
+
     public function test_exact_discount_leaves_only_tax(): void
     {
         $plan = CreditAllocator::plan([['key' => 'a', 'available' => 100, 'retainer' => false, 'expenses' => false]], [

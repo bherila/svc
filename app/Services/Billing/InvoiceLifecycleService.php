@@ -474,14 +474,19 @@ final class InvoiceLifecycleService
             // snapshot. A draft spending nothing is not refused because some
             // other invoice of the company moved the pool.
             $company = null;
+            $creditLine = null;
             if ($locked->status === 'draft') {
-                $spendsCredit = ClientInvoiceLine::query()
+                $creditLines = ClientInvoiceLine::query()
                     ->where('workspace_id', $locked->workspace_id)
                     ->where('client_invoice_id', $locked->id)
                     ->where('type', InvoiceLineType::Credit->value)
-                    ->where('total_amount', '<', 0)
                     ->tap(Locks::forUpdate())
-                    ->first(['id']) !== null;
+                    ->get(['id', 'total_amount']);
+                if ($creditLines->count() > 1) {
+                    throw new DomainException('Regenerate the draft before issuing multiple credit lines.');
+                }
+                $creditLine = $creditLines->first();
+                $spendsCredit = $creditLine !== null;
                 // A client's dispute holds a row out of billing
                 // (docs/ux-overhaul.md 7b″). The dispute rebuilds the draft
                 // without it; this refuses the draft whose rebuild could not.
@@ -669,7 +674,7 @@ final class InvoiceLifecycleService
                     throw new DomainException('A purchase requires a single untaxed principal line.');
                 }
             }
-            $spent = $this->commitCreditAtIssue($locked);
+            $spent = $this->commitCreditAtIssue($locked, $creditLine);
             if ($spent) {
                 $this->overpaymentCreditService->recordPoolChange((int) $locked->workspace_id, (int) $company->id);
             }
@@ -1242,17 +1247,14 @@ final class InvoiceLifecycleService
     }
 
     /**
-     * Cap the draft's credit line at what the pool still holds.
+     * Revalidate the locked settlement line against the reviewed allocation.
      *
      * Returns whether the invoice leaves here still spending credit - the
      * caller then records the pool change under the company lock it holds.
      */
-    private function commitCreditAtIssue(ClientInvoice $invoice): bool
+    private function commitCreditAtIssue(ClientInvoice $invoice, ?ClientInvoiceLine $creditLine): bool
     {
-        $creditLines = $invoice->lines()->where('workspace_id', $invoice->workspace_id)
-            ->where('type', InvoiceLineType::Credit->value)->get();
-        $creditLine = $creditLines->first();
-        if ($creditLines->count() > 1 || ($creditLine !== null && $creditLine->total_amount >= 0)
+        if (($creditLine !== null && $creditLine->total_amount >= 0)
             || ($creditLine === null && $invoice->getAttribute('credit_preview') !== null)) {
             throw new DomainException('Regenerate the draft before issuing it. Its settlement lines have changed.');
         }
