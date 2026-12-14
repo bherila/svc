@@ -292,6 +292,52 @@ a presigned `GET`, 15-minute expiry. The web UI uses the same endpoint for a
 single click. No server-side zip: a 2 GB folder is many direct downloads, and
 an agent recreates the tree from `relative_path`.
 
+## Previews and video
+
+Anyone who may view a request may view its files in the browser, not only
+download them.
+
+**Inline preview, no extra service.** A presigned `GET` with an explicit
+`ResponseContentType` and `inline` disposition, chosen by a fixed allowlist
+(`RequestFileViewPolicy`): raster images (not SVG), PDF, MP4/WebM video,
+audio, and any `text/*` forced to `text/plain`. Everything else is a download.
+A browser-playable video plays straight from the bucket with HTTP ranges, so a
+3 GB MP4 seeks without SVC carrying a byte.
+
+**Optional: adaptive video through s3-hls-transcoder.** When configured
+(`SVC_REQUEST_VIDEO_HLS_ENABLED` plus a destination bucket), videos also get an
+HLS rendition, which plays smoothly on slow connections and covers what
+browsers cannot play directly (`.mov` from a phone, `.mkv`, `.avi`). The
+transcoder only reads the source bucket and writes its own destination
+bucket, so SVC integrates the same way Vora does (Vora's
+`docs/media/s3-hls-integration.md`):
+
+- **Source.** The transcoder's `SOURCE_PREFIX` is the request-files prefix.
+  It only picks up keys ending in a video extension, so a video's object key
+  gets a fixed extension derived from its validated media type
+  (`…/{file_uuid}.mp4`) — never from the client's filename.
+- **State.** Read `mappings/<key>.json` (ready) or `errors/<key>.json`
+  (failed) from the destination bucket; neither ⇒ processing. SVC caches the
+  `contentId` on the file row when it first sees a mapping. With no queue
+  worker, the read happens when the request page asks for a stream, plus a
+  scheduled sweep for files still processing.
+- **Playback stays private.** A proxy route authorizes like any file read,
+  returns playlists with every child URI rewritten back through itself, and
+  302-redirects segments to presigned destination-bucket URLs, so the bucket
+  carries the bandwidth and the bytes are never public. Throttled with its own
+  limiter; unlike Vora, no audit row per segment.
+- **Until ready**, the original plays directly if the browser can, otherwise
+  the viewer shows "Preparing video…" with a download link.
+- **Withdrawal.** Deleting a request file deletes its source object; the
+  transcoder's cleanup pass removes the output.
+
+**Player.** Reuse Vora's `HlsVideoPlayer` (hls.js, native HLS on Safari)
+rather than writing another. It is small and depends on React and hls.js plus
+one URL-safety helper, so it can move to a public package that both apps
+install. Vora's mapping and playlist-rewriting proxy (`HlsMappingService`,
+`streamHls`) could become a Laravel package beside `bherila/auth-laravel` the
+same way.
+
 ## Web UI
 
 See the canvas. Four screens:
@@ -375,7 +421,8 @@ One PR per slice, stacked commits inside each:
 1. Model, workflow, policies and isolation tests; operator and portal list +
    detail + comments (no files, no proposals).
 2. Storage adapter, upload/download protocol, browser uploader with folders
-   and resume; repair command; bucket runbook.
+   and resume; inline previews; repair command; bucket runbook.
+2b. Optional HLS through s3-hls-transcoder, with the shared player package.
 3. Where the work goes (existing project or new engagement), proposals,
    retainer approval, tasks on approval, triage panel.
 4. REST + MCP `requests` toolset, `work-on-request` prompt, docs in
