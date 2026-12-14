@@ -56,7 +56,7 @@ final class RelativePathNormalizer
             throw new InvalidRelativePath(InvalidRelativePath::EMPTY, 'The path must end in a file name, not a folder.');
         }
 
-        $segments = array_values(array_filter(explode('/', $normalized), static fn (string $segment): bool => $segment !== ''));
+        $segments = array_filter(explode('/', $normalized), static fn (string $segment): bool => $segment !== '');
         foreach ($segments as $segment) {
             if ($segment === '.' || $segment === '..') {
                 throw new InvalidRelativePath(InvalidRelativePath::DOT_SEGMENT, 'The path may not contain "." or ".." folders.');
@@ -116,8 +116,10 @@ final class RelativePathNormalizer
                 }
             }
 
+            // @infection-ignore-all Equivalent: both maps are read with isset(), which any non-null value satisfies, so `false` marks a path as well as `true`.
             $files[$key] = true;
             foreach ($prefixes as $prefix) {
+                // @infection-ignore-all As above: isset() reads presence, not the value.
                 $folders[$prefix] = true;
             }
             $normalized[] = $clean;
@@ -144,6 +146,7 @@ final class RelativePathNormalizer
     private static function folderKeys(string $key): array
     {
         $segments = explode('/', $key);
+        // @infection-ignore-all Equivalent: without the pop the file's own key is also marked a folder, but no batch can tell. Its own prefix check runs before the key enters $files, and a later path equal to it meets isset($files[$key]) first and is refused as DUPLICATE.
         array_pop($segments);
         $prefixes = [];
         $current = '';

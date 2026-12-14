@@ -30,6 +30,7 @@ final readonly class DeclaredBatch
             is_string($root) && trim($root) !== '' ? RequestFileDelivery::cleanName($root) : null,
             array_map(static fn (array $file): DeclaredFile => new DeclaredFile(
                 $file['relative_path'],
+                // @infection-ignore-all Equivalent: without strict_types DeclaredFile's int parameter coerces every value the `integer` rule admits (an int, or an integer string with optional sign and padding) exactly as the cast does; the cast types the int|string input for static analysis.
                 (int) $file['bytes'],
                 DeclaredFile::cleanMediaType($file['media_type'] ?? null),
                 isset($file['sha256']) ? strtolower($file['sha256']) : null,

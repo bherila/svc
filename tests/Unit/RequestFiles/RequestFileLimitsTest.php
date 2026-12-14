@@ -80,6 +80,11 @@ final class RequestFileLimitsTest extends TestCase
         self::assertMatchesRegularExpression('#\Aworkspaces/0b9a1c3e-1111-4222-8333-444455556666/requests/ab9a1c3e-1111-4222-8333-444455556666/[0-9a-f-]{36}\z#', $key);
         self::assertTrue(RequestFileKeys::isRequestFileKey($key));
         self::assertNotSame($key, RequestFileKeys::mint($workspace, $request));
+        self::assertStringStartsWith(
+            'workspaces/0b9a1c3e-1111-4222-8333-444455556666/requests/ab9a1c3e-1111-4222-8333-444455556666/',
+            RequestFileKeys::mint(strtoupper($workspace), $request),
+            'Both ids are lower-cased, so one request has one key prefix however its ids were written.',
+        );
     }
 
     /** @return array<string, array{string}> */

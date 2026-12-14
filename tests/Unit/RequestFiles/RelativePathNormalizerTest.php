@@ -107,6 +107,33 @@ final class RelativePathNormalizerTest extends TestCase
         self::fail('Expected the path to be refused as '.$reason);
     }
 
+    /** @return array<string, array{string, string}> */
+    public static function refusalMessages(): array
+    {
+        return [
+            'invalid utf-8 is named as such' => ["a\xFFb.txt", 'The path is not valid UTF-8 text.'],
+            'empty' => ['', 'The path is empty.'],
+            'only a slash is empty, not a folder' => ['/', 'The path is empty.'],
+            'only separators are empty, not a folder' => ['//\\//', 'The path is empty.'],
+            'a trailing separator is a folder' => ['a/b/', 'The path must end in a file name, not a folder.'],
+        ];
+    }
+
+    /** The reason a person reads: an empty path is not told it names a folder. */
+    #[DataProvider('refusalMessages')]
+    public function test_a_refusal_says_what_is_wrong(string $raw, string $message): void
+    {
+        try {
+            RelativePathNormalizer::normalize($raw);
+        } catch (InvalidRelativePath $invalid) {
+            self::assertSame($message, $invalid->getMessage());
+
+            return;
+        }
+
+        self::fail('Expected the path to be refused.');
+    }
+
     public function test_the_byte_limits_are_inclusive(): void
     {
         self::assertSame(str_repeat('a', 255), RelativePathNormalizer::normalize(str_repeat('a', 255)));

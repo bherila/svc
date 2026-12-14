@@ -5,6 +5,7 @@ namespace Tests\Unit\RequestFiles;
 use App\Services\Requests\Files\RequestFileDelivery;
 use App\Services\Requests\Files\RequestFilePreview;
 use App\Services\Requests\Files\RequestFileViewPolicy;
+use ErrorException;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -140,6 +141,8 @@ final class RequestFileViewPolicyTest extends TestCase
             'a windows path keeps only its last segment' => ['attachment', 'a\\b\\c.txt', 'attachment; filename=c.txt'],
             'header injection is flattened' => ['attachment', "a\r\nSet-Cookie: x=y.txt", 'attachment; filename="a Set-Cookie: x=y.txt"'],
             'direction override removed' => ['attachment', "evil\u{202E}fdp.exe", 'attachment; filename=evilfdp.exe'],
+            'surrounding spaces are trimmed' => ['attachment', '  report.pdf  ', 'attachment; filename=report.pdf'],
+            'spaces left by a removed control are trimmed' => ['attachment', "\u{202E} report.pdf\t", 'attachment; filename=report.pdf'],
             'empty becomes download' => ['attachment', '', 'attachment; filename=download'],
             'dot dot becomes download' => ['attachment', '..', 'attachment; filename=download'],
             'all non-ascii falls back to download' => ['inline', "\u{6587}\u{4EF6}", "inline; filename=download; filename*=utf-8''%E6%96%87%E4%BB%B6"],
@@ -158,5 +161,29 @@ final class RequestFileViewPolicyTest extends TestCase
     {
         self::assertSame(str_repeat("\u{00E9}", 255), RequestFileDelivery::cleanName(str_repeat("\u{00E9}", 300)));
         self::assertSame(str_repeat('a', 255), RequestFileDelivery::cleanName(str_repeat('a', 255)));
+    }
+
+    /** @return array<string, array{string|null, string}> */
+    public static function baseTypes(): array
+    {
+        return [
+            'parameters and padding dropped, lower cased' => [' Text/HTML ; charset=utf-8', 'text/html'],
+            'empty' => ['', ''],
+            'none' => [null, ''],
+        ];
+    }
+
+    /** Read from outside the policy too (DeclaredFile), and a missing type is '' without a PHP notice. */
+    #[DataProvider('baseTypes')]
+    public function test_the_base_type_is_the_bare_lower_case_media_type(?string $mediaType, string $expected): void
+    {
+        set_error_handler(static function (int $level, string $message): never {
+            throw new ErrorException($message, 0, $level);
+        });
+        try {
+            self::assertSame($expected, RequestFileViewPolicy::baseType($mediaType));
+        } finally {
+            restore_error_handler();
+        }
     }
 }

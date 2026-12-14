@@ -60,7 +60,7 @@ final class LocalDirectTransferStore implements DirectTransferStore
 
     public static function fromConfig(): self
     {
-        return new self((string) config('svc.request_files.disk', 'svc_request_files'));
+        return new self(config()->string('svc.request_files.disk', 'svc_request_files'));
     }
 
     public function presignPut(string $key, string $mediaType, int $bytes, CarbonImmutable $expires): SignedTransfer
@@ -122,29 +122,20 @@ final class LocalDirectTransferStore implements DirectTransferStore
             if (! $disk->exists($partKey) || ! $disk->exists($partKey.'.etag')) {
                 throw new TransferRefused("Part {$part} was never uploaded.");
             }
-            $etag = trim((string) $disk->get($partKey.'.etag'));
+            $etag = trim($this->contents($partKey.'.etag'));
             if (! hash_equals($etag, self::quoted(trim($entry['etag'], '" ')))) {
                 throw new TransferRefused("Part {$part} does not match its entity tag.");
             }
+            // @infection-ignore-all Equivalent: `.=` appends false as '', exactly what the cast makes of it.
             $digests .= (string) hex2bin(trim($etag, '"'));
         }
 
+        // @infection-ignore-all Where the assembly is staged shows only if a join fails part way: it is moved to the key on success. That needs an I/O failure no unit test injects portably; an unreadable part fails in stream_copy_to_stream() under PHPUnit but in fread() under Infection's file-wrapper interceptor.
         $assembled = $directory.'/assembled';
         $target = $this->openForWrite($assembled);
+        // @infection-ignore-all Unobservable: $target is a local of this frame, and PHP closes a stream when its last reference goes, so a throw closes it as the exception leaves; with zend.exception_ignore_args on (production and CI) no trace keeps it. The explicit close is defensive; appendParts() stays mutated.
         try {
-            foreach ($parts as $entry) {
-                $source = fopen($disk->path($this->partKey($uploadId, $entry['part'])), 'rb');
-                if (! is_resource($source)) {
-                    throw new TransferRefused("Part {$entry['part']} could not be read.", 500);
-                }
-                try {
-                    if (stream_copy_to_stream($source, $target) === false) {
-                        throw new TransferRefused('The parts could not be joined.', 500);
-                    }
-                } finally {
-                    fclose($source);
-                }
-            }
+            $this->appendParts($target, $uploadId, $parts);
         } finally {
             fclose($target);
         }
@@ -154,6 +145,31 @@ final class LocalDirectTransferStore implements DirectTransferStore
         $disk->deleteDirectory($directory);
 
         return new ObjectFacts($disk->size($key), $etag);
+    }
+
+    /**
+     * Copy each listed part, in order, onto the end of the assembly.
+     *
+     * @param  resource  $target
+     * @param  list<array{part: int, etag: string}>  $parts
+     */
+    private function appendParts($target, string $uploadId, array $parts): void
+    {
+        $disk = $this->disk();
+        foreach ($parts as $entry) {
+            $source = fopen($disk->path($this->partKey($uploadId, $entry['part'])), 'rb');
+            if (! is_resource($source)) {
+                throw new TransferRefused("Part {$entry['part']} could not be read.", 500);
+            }
+            // @infection-ignore-all Unobservable, as in completeMultipart(): $source is a local of this frame and closes as an exception leaves it. The copy can fail only on an I/O error no unit test can inject portably.
+            try {
+                if (stream_copy_to_stream($source, $target) === false) {
+                    throw new TransferRefused('The parts could not be joined.', 500);
+                }
+            } finally {
+                fclose($source);
+            }
+        }
     }
 
     public function abortMultipart(string $key, string $uploadId): void
@@ -183,7 +199,7 @@ final class LocalDirectTransferStore implements DirectTransferStore
         if (! $disk->exists($key)) {
             return null;
         }
-        $etag = $disk->exists(self::ETAG_PREFIX.$key) ? trim((string) $disk->get(self::ETAG_PREFIX.$key)) : null;
+        $etag = $disk->exists(self::ETAG_PREFIX.$key) ? trim($this->contents(self::ETAG_PREFIX.$key)) : null;
 
         return new ObjectFacts($disk->size($key), $etag);
     }
@@ -291,7 +307,7 @@ final class LocalDirectTransferStore implements DirectTransferStore
             throw new TransferRefused('This upload was aborted or has already completed.', 404);
         }
         try {
-            $manifest = json_decode((string) $disk->get($manifestKey), true, 4, JSON_THROW_ON_ERROR);
+            $manifest = json_decode($this->contents($manifestKey), true, 4, JSON_THROW_ON_ERROR);
         } catch (JsonException) {
             throw new TransferRefused('This upload cannot be read.', 500);
         }
@@ -365,6 +381,13 @@ final class LocalDirectTransferStore implements DirectTransferStore
         }
 
         return $handle;
+    }
+
+    /** A file's contents, read just after the caller saw it exist. */
+    private function contents(string $path): string
+    {
+        // @infection-ignore-all get() answers null only when the read fails, and every caller reads a path it has just seen exist, so the cast changes nothing a test can reach; it types the ?string return for the strict analysis lane.
+        return (string) $this->disk()->get($path);
     }
 
     private static function quoted(string $tag): string
