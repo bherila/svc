@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Operator requests inbox</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0;background:#fff}
+a{color:#0a0a0a}a:hover{color:#404040}
+.btn{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:8px;font:500 14px 'Instrument Sans',sans-serif;text-decoration:none;border:1px solid #e5e5e5;background:#fff;color:#0a0a0a;cursor:pointer;white-space:nowrap}
+.btn.p{background:#171717;color:#fafafa;border-color:#171717}
+.bd{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap}
+.tab{font-size:14px;color:#636363;text-decoration:none;padding:17px 0;border-bottom:2px solid transparent;white-space:nowrap}
+.tab.on{color:#0a0a0a;border-bottom-color:#0a0a0a;font-weight:500}
+.st{border:1px solid #e5e5e5;border-radius:10px;padding:14px 16px;display:grid;gap:4px}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid #e5e5e5;border-radius:10px;font-size:14px}
+.t th{text-align:left;font-weight:500;color:#636363;font-size:13px;padding:10px 14px;background:#fafafa;border-bottom:1px solid #e5e5e5}
+.t td{padding:11px 14px;border-bottom:1px solid #e5e5e5;vertical-align:top}
+.t tbody tr:last-child td{border-bottom:0}
+.act{display:grid;gap:2px;text-align:left;padding:10px 12px;border:1px solid #e5e5e5;border-radius:8px;background:#fff;font:inherit;color:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="font-family: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif; color: #0a0a0a; min-height: 1080px">
+  <header style="border-bottom: 1px solid #e5e5e5">
+    <nav aria-label="Main" style="max-width: 1152px; margin: 0 auto; padding: 0 24px; display: flex; align-items: center; gap: 20px; height: 56px">
+      <span style="font-weight: 600; font-size: 14px; white-space: nowrap">Example Studio</span>
+      <div style="display: flex; gap: 20px; flex: 1; min-width: 0; overflow-x: auto">
+        <a class="tab" href="#">Dashboard</a><a class="tab" href="#">Clients</a><a class="tab on" href="#" aria-current="page">Requests</a><a class="tab" href="#">Invoices</a><a class="tab" href="#">Time</a><a class="tab" href="#">Finance</a>
+      </div>
+      <span style="width: 32px; height: 32px; border-radius: 999px; background: #171717; color: #fafafa; font-size: 12px; display: grid; place-items: center">SL</span>
+    </nav>
+  </header>
+
+  <main style="max-width: 1152px; margin: 0 auto; padding: 28px 24px 64px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px">
+    <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px">
+      <div style="display: grid; gap: 6px">
+        <h1 style="margin: 0; font-size: 28px; font-weight: 600; letter-spacing: -0.01em">Requests</h1>
+        <p style="margin: 0; font-size: 15px; color: #636363">Across all clients. Subcontractors see only the requests assigned to them.</p>
+      </div>
+      <button class="btn">Log a request for a client</button>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px">
+      <div class="st"><span style="font-size: 13px; color: #636363">New, not triaged</span><strong style="font-size: 24px; font-weight: 600">3</strong><span style="font-size: 12px; color: #a4161a">oldest 26 h</span></div>
+      <div class="st"><span style="font-size: 13px; color: #636363">Waiting on us</span><strong style="font-size: 24px; font-weight: 600">4</strong><span style="font-size: 12px; color: #636363">2 assigned to you</span></div>
+      <div class="st"><span style="font-size: 13px; color: #636363">Quotes out</span><strong style="font-size: 24px; font-weight: 600">2</strong><span style="font-size: 12px; color: #636363">$11,300 awaiting answer</span></div>
+      <div class="st"><span style="font-size: 13px; color: #636363">In progress</span><strong style="font-size: 24px; font-weight: 600">7</strong><span style="font-size: 12px; color: #636363">31 open tasks</span></div>
+    </div>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+      <div role="tablist" aria-label="Filter" style="display: inline-flex; padding: 3px; background: #f5f5f5; border-radius: 9px; gap: 2px">
+        <button class="btn" role="tab" aria-selected="true" style="height: 30px; border: 0; box-shadow: 0 1px 2px rgba(0,0,0,.08)">Needs us · 7</button>
+        <button class="btn" role="tab" aria-selected="false" style="height: 30px; border: 0; background: transparent; color: #525252">Waiting on client · 5</button>
+        <button class="btn" role="tab" aria-selected="false" style="height: 30px; border: 0; background: transparent; color: #525252">In progress · 7</button>
+        <button class="btn" role="tab" aria-selected="false" style="height: 30px; border: 0; background: transparent; color: #525252">Closed</button>
+      </div>
+      <button class="btn" style="color: #404040">All clients ▾</button><button class="btn" style="color: #404040">Any type ▾</button><button class="btn" style="color: #404040">Assignee: anyone ▾</button>
+    </div>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+      <div style="flex: 999 1 600px; min-width: 0; overflow-x: auto">
+        <table class="t" style="min-width: 680px">
+          <thead><tr>
+            <th scope="col" style="width: 42%">Request</th>
+            <th scope="col" style="width: 17%">Client</th>
+            <th scope="col" style="width: 15%">Status</th>
+            <th scope="col" style="width: 14%">Assignee</th>
+            <th scope="col" style="width: 12%">Age</th>
+          </tr></thead>
+          <tbody>
+            <tr>
+              <td style="background: #f7f9fe"><div style="display: grid; gap: 3px"><a href="#" style="font-weight: 500; text-decoration: none">Quote: rebuild the dealer locator map</a><span style="font-size: 13px; color: #636363">REQ-0153 · Quote · Urgent · 2 files, 1 uploading</span></div></td>
+              <td style="background: #f7f9fe">Acme Robotics</td>
+              <td style="background: #f7f9fe"><span class="bd" style="background: #f5f5f5; color: #404040">Submitted</span></td>
+              <td style="background: #f7f9fe; color: #a3a3a3">—</td>
+              <td style="background: #f7f9fe; color: #a4161a; font-weight: 500">26 h</td>
+            </tr>
+            <tr>
+              <td><div style="display: grid; gap: 3px"><a href="#" style="font-weight: 500; text-decoration: none">Migrate newsletter list to the new CRM</a><span style="font-size: 13px; color: #636363">REQ-0152 · Implementation</span></div></td>
+              <td>Bluebird Bakery</td>
+              <td><span class="bd" style="background: #f5f5f5; color: #404040">Submitted</span></td>
+              <td style="color: #a3a3a3">—</td>
+              <td style="color: #636363">5 h</td>
+            </tr>
+            <tr>
+              <td><div style="display: grid; gap: 3px"><a href="#" style="font-weight: 500; text-decoration: none">Is our cookie banner GDPR compliant?</a><span style="font-size: 13px; color: #636363">REQ-0150 · Question</span></div></td>
+              <td>Fieldstone Legal</td>
+              <td><span class="bd" style="background: #f5f5f5; color: #404040">Submitted</span></td>
+              <td style="color: #a3a3a3">—</td>
+              <td style="color: #636363">2 h</td>
+            </tr>
+            <tr>
+              <td><div style="display: grid; gap: 3px"><a href="#" style="font-weight: 500; text-decoration: none">CSV export times out for orders over 10k rows</a><span style="font-size: 13px; color: #636363">REQ-0149 · Bug / support · on retainer</span></div></td>
+              <td>Acme Robotics</td>
+              <td><span class="bd" style="background: #f5f5f5; color: #404040">Reviewing</span></td>
+              <td>Priya Nair</td>
+              <td style="color: #636363">3 d</td>
+            </tr>
+            <tr>
+              <td><div style="display: grid; gap: 3px"><a href="#" style="font-weight: 500; text-decoration: none">Client replied: inventory import staging URL</a><span style="font-size: 13px; color: #636363">REQ-0151 · Implementation · new reply</span></div></td>
+              <td>Acme Robotics</td>
+              <td><span class="bd" style="background: #f5f5f5; color: #404040">Reviewing</span></td>
+              <td>Sam Lee</td>
+              <td style="color: #636363">1 d</td>
+            </tr>
+            <tr>
+              <td><div style="display: grid; gap: 3px"><a href="#" style="font-weight: 500; text-decoration: none">Holiday hours banner on all locations</a><span style="font-size: 13px; color: #636363">REQ-0148 · Change</span></div></td>
+              <td>Bluebird Bakery</td>
+              <td><span class="bd" style="background: #f5f5f5; color: #404040">Reviewing</span></td>
+              <td>Sam Lee</td>
+              <td style="color: #636363">4 d</td>
+            </tr>
+            <tr>
+              <td><div style="display: grid; gap: 3px"><a href="#" style="font-weight: 500; text-decoration: none">Accessibility audit of the checkout</a><span style="font-size: 13px; color: #636363">REQ-0146 · Quote · draft quote saved</span></div></td>
+              <td>Fieldstone Legal</td>
+              <td><span class="bd" style="background: #f5f5f5; color: #404040">Reviewing</span></td>
+              <td>Sam Lee</td>
+              <td style="color: #636363">6 d</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <aside aria-labelledby="tri" style="flex: 1 1 300px; min-width: 0; max-width: 360px; border: 1px solid #e5e5e5; border-radius: 12px; padding: 18px; display: grid; gap: 14px">
+        <div style="display: grid; gap: 4px">
+          <span style="font-size: 13px; color: #636363">REQ-0153 · Acme Robotics · Dana Ortiz</span>
+          <h2 id="tri" style="margin: 0; font-size: 17px; font-weight: 600">Quote: rebuild the dealer locator map</h2>
+        </div>
+        <p style="margin: 0; font-size: 14px; line-height: 1.5; color: #404040">The current map loads 2,400 dealers at once and is unusable on phones. We want search by postcode, filters by product line, and clustering…</p>
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+          <div style="display: grid; gap: 6px"><label for="asg" style="font-size: 13px; font-weight: 500">Assignee</label><button id="asg" class="btn" style="justify-content: space-between">Sam Lee ▾</button></div>
+          <div style="display: grid; gap: 6px"><label for="prj" style="font-size: 13px; font-weight: 500">Project</label><button id="prj" class="btn" style="justify-content: space-between">Storefront ▾</button></div>
+        </div>
+        <div style="display: grid; gap: 8px">
+          <span style="font-size: 13px; font-weight: 500">Next step</span>
+          <button class="act"><strong style="font-weight: 500; font-size: 14px">Draft a quote</strong><span style="font-size: 12px; color: #636363">Creates a linked proposal, prefilled from the request</span></button>
+          <button class="act"><strong style="font-weight: 500; font-size: 14px">Ask the client</strong><span style="font-size: 12px; color: #636363">Status becomes Needs info; the client is emailed</span></button>
+          <button class="act"><strong style="font-weight: 500; font-size: 14px">Start on retainer</strong><span style="font-size: 12px; color: #636363">Approve without a quote and create tasks</span></button>
+          <button class="act" style="color: #a4161a"><strong style="font-weight: 500; font-size: 14px">Decline</strong><span style="font-size: 12px; color: #636363">With a reason the client reads as written</span></button>
+        </div>
+        <div style="display: flex; justify-content: space-between; gap: 8px; align-items: center; padding-top: 12px; border-top: 1px solid #e5e5e5; font-size: 13px">
+          <span style="color: #636363">2 files · 1 still uploading</span><a href="#" style="font-weight: 500">Open request</a>
+        </div>
+      </aside>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1080}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

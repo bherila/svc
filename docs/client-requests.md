@@ -1,0 +1,346 @@
+# Client requests — design
+
+Status: **design, not built.** Screens: [`ux-mockups/requests/`](ux-mockups/requests/)
+(the canvas sources). Every client, person and amount in them is made up.
+
+Clients ask their service business for things: a quote, a new feature, a
+change, an implementation, help with a bug, or advice. Today that arrives by
+email and gets lost between the inbox, the proposal and the task list. A
+**request** is the one record that carries the ask, the conversation, the
+files and the outcome, from "please can you…" through quote, approval and
+delivery.
+
+The same requests are reachable in three ways, with one authorization model:
+
+| Who | Web | Agent (MCP / REST) |
+| --- | --- | --- |
+| Client (portal contact of the company) | Portal › Requests | Their own requests, through their own agent credential |
+| Operator (workspace member) | Workspace › Requests, and Client › Requests | Every request in the workspace their role allows |
+| Subcontractor (participant workspace) | Requests assigned to them, under the shared project | The same assigned requests only |
+
+The motivating agent flow: a developer says to Claude Code "get svc request
+REQ-0147 and download its files"; the agent calls `requests.get`, then
+`requests.files.download_urls`, and fetches every file — a 3 GB video and a
+214-file folder included — straight from object storage. No file content
+passes through an MCP result or PHP, and nothing is base64-encoded.
+
+## Lifecycle
+
+```
+             ┌──────── needs_info ◀───────┐
+             ▼                            │
+submitted ─▶ reviewing ─▶ quoted ─▶ approved ─▶ in_progress ─▶ delivered ─▶ closed
+     │           │           │
+     │           ├─▶ declined (operator, with a reason the client reads)
+     └───────────┴─▶ withdrawn (client, any time before approved)
+```
+
+- `RequestStatus` is a backed enum. Every `match` over it is exhaustive with no
+  `default` arm, so a new status fails static analysis on every undecided path.
+- **Waiting on** is derived, never stored: `needs_info` and `quoted` wait on
+  the client; everything else open waits on the workspace. The server sends
+  the label (`"You"`, `"Example Studio"`), the browser does not compute it.
+- Transitions happen only through `RequestWorkflow` (one class, one method per
+  verb), under a row lock with `lock_version`, and each writes a
+  `ClientRequestEvent`. Allowed transitions are a table in the enum and a unit
+  test walks every pair.
+- **Quote** = an ordinary `ClientProposal` with a nullable `client_request_id`.
+  Accepting it through the existing proposal acceptance moves the request to
+  `approved` in the same transaction. Declining the proposal returns the
+  request to `reviewing`. No second pricing model.
+- **Start on retainer** approves without a proposal when the company has an
+  active agreement with capacity; the event records which agreement.
+- **Approval → work.** Approval may create tasks in the linked project
+  (`ClientTask.client_request_id`, nullable). The request shows "4 of 9 tasks
+  done" from a bounded aggregate, not per-row queries. `delivered` is an
+  explicit operator act, not inferred from tasks.
+
+## Data model
+
+All tables carry `workspace_id`, use `BelongsToWorkspace`, `HasPublicId`,
+`IncrementsAgentRevision`, and hide internal ids.
+
+**`client_requests`**
+`public_id`, `workspace_id`, `client_company_id`, `client_project_id?`,
+`number` (per-workspace sequence → `REQ-0147`, allocated like
+`WorkspaceInvoiceCounter`), `kind` (`quote|feature|change|implementation|support|question`),
+`status`, `priority` (`low|normal|urgent`), `title`, `body` (markdown,
+untrusted), `needed_by?` (date, bounded), `budget_band?` (enum, not free
+money), `requested_by_user_id`, `requested_by_name` (snapshot),
+`assignee_user_id?`, `client_proposal_id?` (current quote),
+`approved_agreement_id?`, `decline_reason?`, timestamps per state
+(`submitted_at`, `approved_at`, `closed_at`, …), `lock_version`.
+
+**`client_request_events`** — append-only: status changes, assignment,
+quote sent/accepted/declined, comment posted, files added. Drives the
+conversation timeline and notifications.
+
+**`client_request_comments`** — `body`, author snapshot, `is_internal`
+(operator-only notes never reach the portal or a client credential).
+Reuses the collaboration comment rules where they already exist.
+
+**`client_request_participants`** — explicit grants for subcontractors:
+`client_request_id`, `participant_workspace_id`, `user_id?`, granted/revoked
+by and at. Only valid while the request's project has an active
+`ClientProjectParticipation` for that workspace; revoking the participation
+revokes every request grant under it (tested).
+
+**`client_request_files`** — one row per object:
+`public_id`, `client_request_id`, `client_request_comment_id?`,
+`upload_batch_id` (a folder or a multi-select is one batch),
+`relative_path` (encrypted, normalised — see *Folders*), `display_name`
+(encrypted), `media_type`, `bytes`, `object_key`, `etag`, `sha256?`,
+`state` (`pending|uploading|available|failed|deleted`),
+`multipart_upload_id?` (encrypted), `part_size?`, `uploaded_by_user_id`,
+`completed_at?`, `lock_version`.
+
+**`client_request_upload_batches`** — `root_name` (the folder the client
+picked, or null), `file_count`, `total_bytes` declared up front, so the UI and
+quota can be checked before a byte moves.
+
+## Authorization
+
+Authorize on the relationship, never a role flag
+(`ClientRequestPolicy` + a `ClientRequestVisibility` scope used by every
+list, search, MCP and REST read):
+
+- **Workspace member** with a role that reaches the client → all requests of
+  that client.
+- **Portal contact** (`ClientCompanyMembership`) → requests of their company,
+  excluding internal comments and files flagged internal.
+- **Subcontractor** → only requests with an active
+  `client_request_participants` grant for their workspace (and user, when
+  set); never the client's budget band or internal notes.
+
+Every query is workspace-scoped and has an isolation test: a request, comment,
+file and signed URL from workspace A is unreachable from B, from another
+company's portal contact, and from a subcontractor without a grant.
+
+## Files: direct-to-storage uploads and downloads
+
+### Why the change from `file-storage-plan.md`
+
+The current plan streams every byte through an authenticated PHP controller.
+That cannot carry a 50 GB file or a 2,000-file folder: PHP's upload limits,
+request timeouts and memory make it impossible, and it doubles bandwidth. For
+request files only, SVC **signs** and **records** while the browser or agent
+moves bytes directly to and from the bucket. The plan's other rules stand:
+
+- object keys stay opaque — `workspaces/{ws}/requests/{request}/{file_uuid}`,
+  never a filename or a client path;
+- signed URLs are minted per authorized call, expire in minutes, and are
+  **never persisted** or written to logs, events, or notifications;
+- a scheduled repair reconciles rows with objects.
+
+`file-storage-plan.md` gets a "Direct transfer" section pointing here when
+this lands.
+
+### Storage adapter
+
+A dedicated disk, `svc_request_files` (`SVC_REQUEST_FILES_DISK`), configured
+in `config/filesystems.php`:
+
+```php
+'svc_request_files' => [
+    'driver' => 's3',
+    'key' => env('SVC_REQUEST_FILES_KEY'),
+    'secret' => env('SVC_REQUEST_FILES_SECRET'),
+    'region' => env('SVC_REQUEST_FILES_REGION', 'auto'),       // R2: auto, Garage: garage
+    'bucket' => env('SVC_REQUEST_FILES_BUCKET'),
+    'endpoint' => env('SVC_REQUEST_FILES_ENDPOINT'),            // https://<acct>.r2.cloudflarestorage.com or https://s3.garage.example.test
+    'use_path_style_endpoint' => (bool) env('SVC_REQUEST_FILES_PATH_STYLE', false), // true for Garage
+    // R2 and Garage reject or mishandle the SDK's default flexible checksums
+    // on presigned requests; send them only when an operation requires them.
+    'request_checksum_calculation' => 'when_required',
+    'response_checksum_validation' => 'when_required',
+    'throw' => true,
+    'report' => true,
+],
+```
+
+This needs `league/flysystem-aws-s3-v3` (pulls `aws/aws-sdk-php`). The
+dependency lands on `main` first so the cloud vendor bundle is published for
+the new lock.
+
+The domain talks to an interface, so R2, Garage and tests are adapters
+(AGENTS.md: storage is replaceable):
+
+```php
+interface DirectTransferStore
+{
+    public function presignPut(string $key, string $mediaType, int $bytes, CarbonImmutable $expires): SignedTransfer;
+    public function startMultipart(string $key, string $mediaType): string;              // upload id
+    /** @return list<SignedTransfer> */
+    public function presignParts(string $key, string $uploadId, array $partNumbers, CarbonImmutable $expires): array;
+    /** @param list<array{part:int,etag:string}> $parts */
+    public function completeMultipart(string $key, string $uploadId, array $parts): ObjectFacts;
+    public function abortMultipart(string $key, string $uploadId): void;
+    public function presignGet(string $key, string $downloadName, CarbonImmutable $expires): SignedTransfer;
+    public function head(string $key): ?ObjectFacts;                                       // bytes, etag
+}
+```
+
+`S3DirectTransferStore` uses Laravel's facade wherever Laravel has the call
+and drops to the underlying client only where it does not:
+
+| Operation | Implementation |
+| --- | --- |
+| Single-part upload (≤ 100 MB) | `Storage::disk('svc_request_files')->temporaryUploadUrl($key, $expires, ['ContentType' => …])` |
+| Download | `Storage::disk(...)->temporaryUrl($key, $expires, ['ResponseContentDisposition' => 'attachment; filename*=UTF-8\'\''.rawurlencode($name), 'ResponseContentType' => 'application/octet-stream'])` |
+| Existence / size | `Storage::disk(...)->exists($key)`, `->size($key)` |
+| Delete | `Storage::disk(...)->delete($key)` |
+| Multipart create / sign part / complete / abort | `Storage::disk(...)->getClient()` (`S3Client`): `createMultipartUpload`, `createPresignedRequest($client->getCommand('UploadPart', …))`, `completeMultipartUpload`, `abortMultipartUpload` |
+
+`LocalDirectTransferStore` (local dev, CI) serves the same contract through
+`URL::temporarySignedRoute` to a throttled controller that writes to the
+existing local disk, so the browser and agent code paths are identical. Tests
+use `Storage::fake('svc_request_files')` plus a fake store that records signed
+calls; no test talks to a real bucket.
+
+Downloads force `attachment` and `application/octet-stream`, so a client's
+uploaded HTML or SVG never renders on the bucket's origin.
+
+### Bucket setup (runbook)
+
+- **CORS** on the bucket for the app origin: `PUT`, `GET`, `HEAD`; allow
+  `Content-Type`; **expose `ETag`** (the browser needs it to complete a
+  multipart upload).
+- **Abort incomplete multipart uploads** after 2 days with a bucket lifecycle
+  rule where the store supports one (R2 does; check the Garage version in
+  use). SVC's own repair command aborts them either way.
+- Credentials scoped to the one bucket, read/write, no admin.
+- `SECURITY.md` gains the trust assumption: anyone holding a signed URL can
+  use it until it expires; we rely on short expiries and never persisting them.
+
+### Upload protocol
+
+Browser and agent use the same three calls.
+
+1. **Declare.** `POST requests/{request}/uploads` with the batch:
+   `root_name?`, and `files: [{relative_path, bytes, media_type, sha256?}]`
+   (max 1,000 entries per call; a bigger folder declares in pages). The server
+   validates paths, size (≤ `SVC_REQUEST_FILE_MAX_BYTES`, default 50 GiB),
+   count and workspace quota, creates `pending` rows, and returns per file
+   either one signed `PUT` (small) or `{upload_id, part_size, part_count}`
+   (large; part size 64 MiB, raised so parts ≤ 10,000).
+2. **Sign parts.** `POST uploads/{file}/parts` with up to 100 part numbers →
+   signed `PUT` URLs, 15-minute expiry. The client keeps 4 parts in flight and
+   asks for more as it goes, so a dropped connection resumes from the parts it
+   already sent (it lists them with `GET uploads/{file}`, which calls
+   `ListParts`).
+3. **Complete.** `POST uploads/{file}/complete` with `[{part, etag}]` (or
+   nothing, for a single `PUT`). The server completes the multipart upload,
+   `head()`s the object, checks the byte count against the declaration, and
+   marks the row `available` under its lock. A mismatch deletes the object and
+   marks the row `failed`.
+
+`abort` (`DELETE uploads/{file}`) cancels one file. A scheduled
+`svc:requests:repair-uploads` aborts uploads `pending`/`uploading` for over
+48 h, and flags `available` rows whose object is missing or the wrong size.
+Nothing is dispatched to a queue — the deployment runs no worker.
+
+### Folders
+
+A folder is a batch of files with relative paths, not an object of its own.
+The browser reads `webkitRelativePath` (picker) or walks
+`DataTransferItem.webkitGetAsEntry()` (drop). The server normalises every
+path: NFC, `/` separators, no leading `/`, no `.` or `..` segments, no control
+characters, each segment ≤ 255 bytes, total ≤ 1,024; duplicates in one batch
+are refused. Paths are display data only — they never become part of a key —
+so a hostile path cannot escape anything.
+
+### Downloads
+
+`POST requests/{request}/files/download-urls` with up to 500 file ids, or
+`{"batch": id}` / `{"prefix": "brand-assets/logos/"}` (paged with a cursor),
+returns `[{id, relative_path, bytes, sha256?, url, expires_at}]`. Each URL is
+a presigned `GET`, 15-minute expiry. The web UI uses the same endpoint for a
+single click. No server-side zip: a 2 GB folder is many direct downloads, and
+an agent recreates the tree from `relative_path`.
+
+## Web UI
+
+See the canvas. Four screens:
+
+- **Portal › Requests** (client tier tab, server-sent URL, `null` when the
+  module is off): "Waiting on you" first, then Open / Waiting on you / Closed.
+- **New request**: kind, title, description, project, needed by, budget band,
+  priority, then files and folders with per-file progress, pause/retry, and
+  submit allowed while uploads finish.
+- **Request detail**: progress steps, the quote card when one is out
+  (accept/question/decline reuse proposal acceptance), conversation and
+  composer with attach, details, files tree, and "Open in an agent" with a
+  copyable reference.
+- **Workspace › Requests** for operators and subcontractors: counts, filters,
+  table, and a triage panel (assign, project, draft a quote, ask the client,
+  start on retainer, decline).
+
+All pages render in `WorkspaceShell`/`SHELL_CONTAINER`; the title column is
+the one wrapping column; statuses print through `statusLabel`; every select
+has `items`. Layout verified at 390/820/1440/1920 before shipping.
+
+## REST and MCP
+
+Operations are declared once in `AgentOperationCatalog` and exposed as REST
+under `/api/v1/workspaces/{workspace}` and as MCP tools in a new `requests`
+toolset (not in the core list; `toolsets.enable` lists it). Scopes:
+`requests:read`, `requests:write`, `files:read`, `files:write`.
+
+| MCP tool | REST | Notes |
+| --- | --- | --- |
+| `requests.list` | `GET /requests` | filters: status, kind, client, waiting_on, assignee; cursor paged |
+| `requests.get` | `GET /requests/{id}` | accepts a public id **or** `REQ-0147`; returns body, status, waiting on, quote summary, files manifest (paths, sizes — no URLs) |
+| `requests.create` | `POST /requests` | idempotency key required |
+| `requests.update` | `PATCH /requests/{id}` | title, body, priority, project; `version` required |
+| `requests.comment` | `POST /requests/{id}/comments` | `internal` only for workspace members |
+| `requests.transition` | `POST /requests/{id}/transition` | `ask`, `withdraw`, `decline`, `approve_on_retainer`, `start`, `deliver`, `close`, `reopen`; each checked against the table and the caller's relationship |
+| `requests.assign` | `POST /requests/{id}/assign` | operator only; may grant a subcontractor |
+| `requests.quote.draft` | `POST /requests/{id}/quote` | creates a linked draft proposal; sending it reuses proposal tools |
+| `requests.files.download_urls` | `POST /requests/{id}/files/download-urls` | signed GET URLs, see *Downloads* |
+| `requests.files.upload.declare` / `.sign_parts` / `.complete` / `.abort` | the upload routes above | an agent can attach build output or a log bundle |
+
+**No bytes in tool results.** File tools return URLs and metadata only; the
+agent fetches with its own HTTP client (`curl -o "$relative_path" "$url"`).
+The tool description says so, and says the URLs are secrets that expire.
+Responses never carry base64. The MCP `instructions` gain one line: "To fetch
+a request's files, call `requests.files.download_urls` and download each URL
+directly; recreate folders from `relative_path`."
+
+An MCP prompt, `work-on-request`, walks an agent through get → download
+files → read the conversation → reply or log time.
+
+## Security checklist
+
+- **Throttles** (`RouteThrottleCensusTest`): `web-writes` for ordinary
+  request writes; a dedicated `RateLimits::REQUEST_TRANSFERS` limiter for
+  declare/sign/complete/download-urls (part signing is chatty: budget it per
+  file, not per person); `RateLimits::COSTLY` for anything that emails
+  (submit, comment, transition). The agent API keeps
+  `RateLimits::AGENT_API_THROTTLE`.
+- **Bounds** (`ValidationBoundsCensusTest`): every array has `max:`;
+  `needed_by` has `after`/`before`; byte counts have `max`; part numbers
+  `between:1,10000`; list windows capped in code.
+- **Untrusted input**: title, body, comments and paths are rendered as text.
+  If markdown is supported, it goes through a sanitizer, never raw HTML.
+- **No ids for the browser to assemble**: every action and module arrives as a
+  finished URL or `null`.
+- **Notifications** happen in the request (no queue): submit emails the
+  workspace's request contacts; ask/quote/comment emails the client's
+  followers; deferred to commit where inside a transaction.
+- **Quota**: per-workspace stored-bytes limit checked at declare time against
+  declared plus stored bytes.
+- **Erasure**: deleting a request soft-deletes it and its files; the repair
+  command deletes objects after the retention window.
+
+## Delivery slices
+
+One PR per slice, stacked commits inside each:
+
+1. Model, workflow, policies and isolation tests; operator and portal list +
+   detail + comments (no files, no quotes).
+2. Storage adapter, upload/download protocol, browser uploader with folders
+   and resume; repair command; bucket runbook.
+3. Quotes (proposal link), retainer approval, tasks on approval, triage panel.
+4. REST + MCP `requests` toolset, `work-on-request` prompt, docs in
+   `mcp-operations.md`.
+5. Subcontractor grants through shared-project participation.
