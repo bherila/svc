@@ -3,11 +3,11 @@
 Status: **design, not built.** Screens: [`ux-mockups/requests/`](ux-mockups/requests/)
 (the canvas sources). Every client, person and amount in them is made up.
 
-Clients ask their service business for things: a quote, a new feature, a
+Clients ask their service business for things: a proposal, a new feature, a
 change, an implementation, help with a bug, or advice. Today that arrives by
 email and gets lost between the inbox, the proposal and the task list. A
 **request** is the one record that carries the ask, the conversation, the
-files and the outcome, from "please can you…" through quote, approval and
+files and the outcome, from "please can you…" through proposal, approval and
 delivery.
 
 The same requests are reachable in three ways, with one authorization model:
@@ -29,7 +29,7 @@ passes through an MCP result or PHP, and nothing is base64-encoded.
 ```
              ┌──────── needs_info ◀───────┐
              ▼                            │
-submitted ─▶ reviewing ─▶ quoted ─▶ approved ─▶ in_progress ─▶ delivered ─▶ closed
+submitted ─▶ reviewing ─▶ proposal_sent ─▶ approved ─▶ in_progress ─▶ delivered ─▶ closed
      │           │           │
      │           ├─▶ declined (operator, with a reason the client reads)
      └───────────┴─▶ withdrawn (client, any time before approved)
@@ -37,14 +37,17 @@ submitted ─▶ reviewing ─▶ quoted ─▶ approved ─▶ in_progress ─�
 
 - `RequestStatus` is a backed enum. Every `match` over it is exhaustive with no
   `default` arm, so a new status fails static analysis on every undecided path.
-- **Waiting on** is derived, never stored: `needs_info` and `quoted` wait on
+- **Waiting on** is derived, never stored: `needs_info` and `proposal_sent` wait on
   the client; everything else open waits on the workspace. The server sends
   the label (`"You"`, `"Example Studio"`), the browser does not compute it.
 - Transitions happen only through `RequestWorkflow` (one class, one method per
   verb), under a row lock with `lock_version`, and each writes a
   `ClientRequestEvent`. Allowed transitions are a table in the enum and a unit
   test walks every pair.
-- **Quote** = an ordinary `ClientProposal` with a nullable `client_request_id`.
+- **Words.** SVC already has Proposals, so requests use that word throughout:
+  the request kind is "Proposal" ("get a scoped, priced proposal before
+  deciding") and the status is "Proposal sent". No "quote" anywhere.
+- **Proposal** = an ordinary `ClientProposal` with a nullable `client_request_id`.
   Accepting it through the existing proposal acceptance moves the request to
   `approved` in the same transaction. Declining the proposal returns the
   request to `reviewing`. No second pricing model.
@@ -55,6 +58,37 @@ submitted ─▶ reviewing ─▶ quoted ─▶ approved ─▶ in_progress ─�
   done" from a bounded aggregate, not per-row queries. `delivered` is an
   explicit operator act, not inferred from tasks.
 
+## Where the work goes — one choice for the contractor
+
+SVC has three related records, and the contractor should not have to think
+about all three:
+
+- **Project** — where the work happens: tasks, time, files.
+- **Agreement** — how a project is billed: hourly, fixed fee, or a
+  **retainer** (a recurring agreement with monthly hours and a fee). A
+  retainer is not a separate thing; it is one kind of agreement.
+- **Proposal** — a priced offer. Accepting it creates the agreement
+  (`client_agreements.source_proposal_id`).
+
+So triage asks one question, *Where does this work go?*, with two answers:
+
+1. **Add to existing work** — pick one of the client's projects. SVC shows
+   the agreement that will bill it, in words ("Support retainer · 6.5 of 10 h
+   left this month", "Hourly at $150", "Fixed fee — out of scope"). If that
+   agreement covers it, **Approve** (no proposal). If it does not — a fixed fee
+   already spent, a retainer without room — the screen says so and offers
+   **Send a proposal** for the extra work, which adds an agreement to the same
+   project when accepted.
+2. **New engagement** — **Send a proposal**. The proposal is prefilled from
+   the request (title, description, needed-by, budget band) and the
+   contractor picks the billing (fixed fee, hourly, or retainer) inside the
+   proposal, as today. Accepting it creates the project and its agreement and
+   moves the request to Approved.
+
+Slice 1 ships only the first half of (1): attaching a request to an existing
+project and approving it. The agreement summary and both proposal paths are
+slice 3.
+
 ## Data model
 
 All tables carry `workspace_id`, use `BelongsToWorkspace`, `HasPublicId`,
@@ -63,16 +97,16 @@ All tables carry `workspace_id`, use `BelongsToWorkspace`, `HasPublicId`,
 **`client_requests`**
 `public_id`, `workspace_id`, `client_company_id`, `client_project_id?`,
 `number` (per-workspace sequence → `REQ-0147`, allocated like
-`WorkspaceInvoiceCounter`), `kind` (`quote|feature|change|implementation|support|question`),
+`WorkspaceInvoiceCounter`), `kind` (`proposal|feature|change|implementation|support|question`),
 `status`, `priority` (`low|normal|urgent`), `title`, `body` (markdown,
 untrusted), `needed_by?` (date, bounded), `budget_band?` (enum, not free
 money), `requested_by_user_id`, `requested_by_name` (snapshot),
-`assignee_user_id?`, `client_proposal_id?` (current quote),
+`assignee_user_id?`, `client_proposal_id?` (current proposal),
 `approved_agreement_id?`, `decline_reason?`, timestamps per state
 (`submitted_at`, `approved_at`, `closed_at`, …), `lock_version`.
 
 **`client_request_events`** — append-only: status changes, assignment,
-quote sent/accepted/declined, comment posted, files added. Drives the
+proposal sent/accepted/declined, comment posted, files added. Drives the
 conversation timeline and notifications.
 
 **`client_request_comments`** — `body`, author snapshot, `is_internal`
@@ -267,12 +301,12 @@ See the canvas. Four screens:
 - **New request**: kind, title, description, project, needed by, budget band,
   priority, then files and folders with per-file progress, pause/retry, and
   submit allowed while uploads finish.
-- **Request detail**: progress steps, the quote card when one is out
+- **Request detail**: progress steps, the proposal card when one is out
   (accept/question/decline reuse proposal acceptance), conversation and
   composer with attach, details, files tree, and "Open in an agent" with a
   copyable reference.
 - **Workspace › Requests** for operators and subcontractors: counts, filters,
-  table, and a triage panel (assign, project, draft a quote, ask the client,
+  table, and a triage panel (assign, project, send a proposal, ask the client,
   start on retainer, decline).
 
 All pages render in `WorkspaceShell`/`SHELL_CONTAINER`; the title column is
@@ -289,13 +323,13 @@ toolset (not in the core list; `toolsets.enable` lists it). Scopes:
 | MCP tool | REST | Notes |
 | --- | --- | --- |
 | `requests.list` | `GET /requests` | filters: status, kind, client, waiting_on, assignee; cursor paged |
-| `requests.get` | `GET /requests/{id}` | accepts a public id **or** `REQ-0147`; returns body, status, waiting on, quote summary, files manifest (paths, sizes — no URLs) |
+| `requests.get` | `GET /requests/{id}` | accepts a public id **or** `REQ-0147`; returns body, status, waiting on, proposal summary, files manifest (paths, sizes — no URLs) |
 | `requests.create` | `POST /requests` | idempotency key required |
 | `requests.update` | `PATCH /requests/{id}` | title, body, priority, project; `version` required |
 | `requests.comment` | `POST /requests/{id}/comments` | `internal` only for workspace members |
 | `requests.transition` | `POST /requests/{id}/transition` | `ask`, `withdraw`, `decline`, `approve_on_retainer`, `start`, `deliver`, `close`, `reopen`; each checked against the table and the caller's relationship |
 | `requests.assign` | `POST /requests/{id}/assign` | operator only; may grant a subcontractor |
-| `requests.quote.draft` | `POST /requests/{id}/quote` | creates a linked draft proposal; sending it reuses proposal tools |
+| `requests.proposal.draft` | `POST /requests/{id}/proposal` | creates a linked draft proposal; sending it reuses proposal tools |
 | `requests.files.download_urls` | `POST /requests/{id}/files/download-urls` | signed GET URLs, see *Downloads* |
 | `requests.files.upload.declare` / `.sign_parts` / `.complete` / `.abort` | the upload routes above | an agent can attach build output or a log bundle |
 
@@ -325,7 +359,7 @@ files → read the conversation → reply or log time.
 - **No ids for the browser to assemble**: every action and module arrives as a
   finished URL or `null`.
 - **Notifications** happen in the request (no queue): submit emails the
-  workspace's request contacts; ask/quote/comment emails the client's
+  workspace's request contacts; ask/proposal/comment emails the client's
   followers; deferred to commit where inside a transaction.
 - **Quota**: per-workspace stored-bytes limit checked at declare time against
   declared plus stored bytes.
@@ -337,10 +371,11 @@ files → read the conversation → reply or log time.
 One PR per slice, stacked commits inside each:
 
 1. Model, workflow, policies and isolation tests; operator and portal list +
-   detail + comments (no files, no quotes).
+   detail + comments (no files, no proposals).
 2. Storage adapter, upload/download protocol, browser uploader with folders
    and resume; repair command; bucket runbook.
-3. Quotes (proposal link), retainer approval, tasks on approval, triage panel.
+3. Where the work goes (existing project or new engagement), proposals,
+   retainer approval, tasks on approval, triage panel.
 4. REST + MCP `requests` toolset, `work-on-request` prompt, docs in
    `mcp-operations.md`.
 5. Subcontractor grants through shared-project participation.
