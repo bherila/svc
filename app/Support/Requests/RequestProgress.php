@@ -60,6 +60,7 @@ final class RequestProgress
     {
         return match (true) {
             $step === $current => 'current',
+            // @infection-ignore-all Equivalent: the arm above takes the current step, and every other step has a position of its own (RequestLifecycleTableTest pins them), so `<` and `<=` agree here.
             $step->position() < $current->position() => 'done',
             default => 'upcoming',
         };

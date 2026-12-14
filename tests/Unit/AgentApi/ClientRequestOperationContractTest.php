@@ -7,10 +7,15 @@ use App\Services\AgentApi\Operations\AgentOperationCatalog;
 use App\Services\AgentApi\Operations\ClientRequestOperations;
 use App\Services\Mcp\AgentMcpRequestTools;
 use App\Support\AgentApi\AgentApiResponseSchemaCatalog;
+use App\Support\Requests\RequestSide;
+use App\Support\Requests\RequestStatus;
+use App\Support\Requests\RequestTransition;
 use Bherila\McpLaravelBridge\Capabilities\Effect;
 use Illuminate\Container\Container;
+use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Application;
 use InvalidArgumentException;
+use LogicException;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -71,8 +76,57 @@ final class ClientRequestOperationContractTest extends TestCase
                 $this->assertFalse($schemas[$request]['additionalProperties'] ?? true, $request);
             }
         }
+        // The family owns every request component the document publishes, so
+        // the generator writes each one and the check above reaches each one.
+        $owned = array_values(array_filter(array_keys($schemas), static fn (string $name): bool => preg_match('/^(ClientRequest|RequestFile)/', $name) === 1));
+        $this->assertEqualsCanonicalizing($owned, ClientRequestOperations::components());
         $this->expectException(InvalidArgumentException::class);
         ClientRequestOperations::schema('ClientRequestNothing');
+    }
+
+    public function test_enumerated_fields_list_the_wire_values_as_plain_strings(): void
+    {
+        $summary = ClientRequestOperations::schema('ClientRequestSummary')['properties'];
+        $this->assertSame(RequestStatus::values(), $summary['status']['enum']);
+        $this->assertSame(['client', 'workspace'], array_map(static fn (RequestSide $side): string => $side->value, RequestSide::cases()));
+        $this->assertSame(['client', 'workspace'], $summary['side']['enum']);
+        $this->assertSame(['client', 'workspace', null], $summary['waiting_on']['enum']);
+        $transition = ClientRequestOperations::schema('ClientRequestTransitionRequest')['properties']['transition'];
+        $this->assertSame(array_map(static fn (RequestTransition $t): string => $t->value, RequestTransition::cases()), $transition['enum']);
+    }
+
+    public function test_a_write_has_its_own_body_and_a_read_has_none(): void
+    {
+        foreach (ClientRequestOperations::DEFINITIONS as $id => [, , , , $request]) {
+            if ($request !== null) {
+                $this->assertEquals(ClientRequestOperations::schema($request), ClientRequestOperations::requestSchema($id), $id);
+                $this->assertNotEquals(ClientRequestOperations::schema(ClientRequestOperations::DEFINITIONS[$id][3]), ClientRequestOperations::requestSchema($id), $id);
+            }
+        }
+        try {
+            ClientRequestOperations::requestSchema('requests.get');
+            $this->fail('A read has no body to describe.');
+        } catch (LogicException $refused) {
+            // Exactly the refusal, not a lookup of some other component failing later.
+            $this->assertSame(LogicException::class, $refused::class);
+            $this->assertSame('Operation [requests.get] takes no body.', $refused->getMessage());
+        }
+    }
+
+    public function test_the_request_switches_name_their_environment_variables_wherever_they_sit(): void
+    {
+        $this->assertSame(
+            ['SVC_CLIENT_REQUESTS_ENABLED', 'AGENT_API_WRITES_ENABLED', 'AGENT_API_REQUEST_WRITES_ENABLED'],
+            AgentDeploymentFlags::environmentSwitches([AgentDeploymentFlags::CLIENT_REQUESTS, AgentDeploymentFlags::REQUESTS]),
+        );
+        $this->assertSame(
+            ['SVC_CLIENT_REQUESTS_ENABLED', 'SVC_REQUEST_FILES_ENABLED', 'AGENT_API_WRITES_ENABLED', 'AGENT_API_FILE_WRITES_ENABLED'],
+            AgentDeploymentFlags::environmentSwitches([AgentDeploymentFlags::REQUEST_FILES, AgentDeploymentFlags::FILES]),
+        );
+        $this->assertSame(
+            ['SVC_CLIENT_REQUESTS_ENABLED', 'SVC_REQUEST_FILES_ENABLED'],
+            AgentDeploymentFlags::environmentSwitches([AgentDeploymentFlags::REQUEST_FILES]),
+        );
     }
 
     public function test_the_documentation_is_what_the_checked_document_publishes(): void
@@ -125,6 +179,7 @@ final class ClientRequestOperationContractTest extends TestCase
                 $this->assertContains(AgentDeploymentFlags::CLIENT_REQUESTS, $flags, $id);
                 $this->assertSame($file, in_array(AgentDeploymentFlags::REQUEST_FILES, $flags, true), $id);
                 $this->assertSame($write, in_array(AgentDeploymentFlags::REQUESTS, $flags, true), $id);
+                $this->assertSame($write && $file, in_array(AgentDeploymentFlags::FILES, $flags, true), $id);
                 $this->assertContains(AgentDeploymentFlags::MCP_SWITCH.($write ? 'mcp.write' : 'mcp.read'), $flags, $id);
                 $this->assertContains(AgentDeploymentFlags::MCP_SWITCH.$id, $flags, $id);
                 $this->assertSame([$method, $path, 'agent-api.v1.'.ClientRequestOperations::ROUTES[$id][0], [$status]],
@@ -135,6 +190,36 @@ final class ClientRequestOperationContractTest extends TestCase
         } finally {
             AgentApiResponseSchemaCatalog::flush();
             Container::setInstance($previous);
+        }
+    }
+
+    public function test_write_guards_are_read_from_the_declared_bodies_not_the_checked_document(): void
+    {
+        // A checked document that has drifted from the code (or predates a
+        // field) must not change which guards a request tool requires: the
+        // bodies are code-owned and the document is generated from them.
+        $document = json_decode((string) file_get_contents(dirname(__DIR__, 3).'/public/openapi/svc-agent-v1.json'), flags: JSON_THROW_ON_ERROR);
+        foreach (['ClientRequestUpdateRequest', 'ClientRequestTransitionRequest'] as $component) {
+            $this->assertObjectHasProperty('expected_version', $document->components->schemas->{$component}->properties, $component);
+            unset($document->components->schemas->{$component}->properties->expected_version);
+        }
+        $fixture = sys_get_temp_dir().'/svc-request-contract-'.bin2hex(random_bytes(6));
+        $files = new Filesystem;
+        $files->ensureDirectoryExists($fixture.'/openapi');
+        file_put_contents($fixture.'/openapi/svc-agent-v1.json', json_encode($document, JSON_THROW_ON_ERROR));
+
+        $previous = Container::getInstance();
+        (new Application(dirname(__DIR__, 3)))->usePublicPath($fixture);
+        AgentApiResponseSchemaCatalog::flush();
+        try {
+            $registry = (new AgentOperationCatalog)->registry();
+            foreach (['requests.update' => true, 'requests.transition' => true, 'requests.create' => false, 'requests.comment' => false] as $id => $versioned) {
+                $this->assertSame($versioned, $registry->find($id)?->safety->expectedVersion, $id);
+            }
+        } finally {
+            AgentApiResponseSchemaCatalog::flush();
+            Container::setInstance($previous);
+            $files->deleteDirectory($fixture);
         }
     }
 }

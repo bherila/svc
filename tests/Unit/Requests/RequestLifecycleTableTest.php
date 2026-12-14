@@ -169,6 +169,31 @@ final class RequestLifecycleTableTest extends TestCase
             $steps = RequestProgress::steps($status, RequestStep::Submitted);
             $this->assertLessThanOrEqual(1, count(array_filter($steps, static fn (array $s): bool => $s['state'] === 'current')), $status->value);
         }
+        // Each step carries the label it is shown with.
+        $this->assertSame(
+            [
+                ['key' => 'submitted', 'label' => 'Submitted', 'state' => 'done'],
+                ['key' => 'reviewed', 'label' => 'Reviewed', 'state' => 'done'],
+                ['key' => 'proposal_sent', 'label' => 'Proposal sent', 'state' => 'current'],
+                ['key' => 'approved', 'label' => 'Approved', 'state' => 'upcoming'],
+                ['key' => 'in_progress', 'label' => 'In progress', 'state' => 'upcoming'],
+                ['key' => 'delivered', 'label' => 'Delivered', 'state' => 'upcoming'],
+            ],
+            RequestProgress::steps(RequestStatus::ProposalSent, RequestStep::Reviewed),
+        );
+    }
+
+    public function test_steps_are_ordered_by_distinct_positions(): void
+    {
+        // Distinct positions are what let a step before the current one read as
+        // done and the current one alone as current.
+        $this->assertSame(
+            ['submitted' => 0, 'reviewed' => 1, 'proposal_sent' => 2, 'approved' => 3, 'in_progress' => 4, 'delivered' => 5],
+            array_combine(
+                array_map(static fn (RequestStep $step): string => $step->value, RequestStep::cases()),
+                array_map(static fn (RequestStep $step): int => $step->position(), RequestStep::cases()),
+            ),
+        );
     }
 
     public function test_the_furthest_step_reached_comes_from_the_stored_moments(): void
@@ -200,6 +225,26 @@ final class RequestLifecycleTableTest extends TestCase
         $this->assertSame(PortalRequestTab::Open, PortalRequestTab::fromQuery(['waiting']));
         $this->assertSame(PortalRequestTab::Waiting, PortalRequestTab::fromQuery('waiting'));
         $this->assertSame('Waiting on you', PortalRequestTab::Waiting->label());
+        $this->assertSame('Open', PortalRequestTab::Open->label());
+        $this->assertSame('Closed', PortalRequestTab::Closed->label());
+    }
+
+    public function test_a_tab_answers_whether_it_holds_one_status(): void
+    {
+        foreach (OperatorRequestTab::cases() as $tab) {
+            foreach (RequestStatus::cases() as $status) {
+                $this->assertSame(in_array($status, $tab->statuses(), true), $tab->contains($status), $tab->value.' '.$status->value);
+            }
+        }
+        foreach (PortalRequestTab::cases() as $tab) {
+            foreach (RequestStatus::cases() as $status) {
+                $this->assertSame(in_array($status, $tab->statuses(), true), $tab->contains($status), $tab->value.' '.$status->value);
+            }
+        }
+        $this->assertTrue(OperatorRequestTab::NeedsUs->contains(RequestStatus::Delivered));
+        $this->assertFalse(OperatorRequestTab::NeedsUs->contains(RequestStatus::InProgress));
+        $this->assertTrue(PortalRequestTab::Waiting->contains(RequestStatus::ProposalSent));
+        $this->assertFalse(PortalRequestTab::Open->contains(RequestStatus::Withdrawn));
     }
 
     public function test_counts_classify_without_the_database_and_say_which_kind_of_nothing(): void
@@ -212,6 +257,17 @@ final class RequestLifecycleTableTest extends TestCase
         $this->assertNull($counts->emptyKind(false));
         $this->assertSame('none_in_tab', $counts->emptyKind(true));
         $this->assertSame('none_yet', (new RequestCounts([]))->emptyKind(true));
+        $this->assertSame(3, $counts->of(RequestStatus::NeedsInfo));
+        $this->assertSame(0, $counts->of(RequestStatus::Delivered));
+    }
+
+    public function test_the_statuses_waiting_on_a_side_are_a_list(): void
+    {
+        $this->assertSame([RequestStatus::NeedsInfo, RequestStatus::ProposalSent], RequestStatus::waitingOnSide(RequestSide::Client));
+        $this->assertSame(
+            [RequestStatus::Submitted, RequestStatus::Reviewing, RequestStatus::Approved, RequestStatus::InProgress, RequestStatus::Delivered],
+            RequestStatus::waitingOnSide(RequestSide::Workspace),
+        );
     }
 
     public function test_event_sentences_read_from_what_the_event_stored(): void
@@ -223,9 +279,20 @@ final class RequestLifecycleTableTest extends TestCase
         $this->assertSame('Sam assigned this to Priya', RequestEventType::Assigned->summary('Sam', 'Priya', null));
         $this->assertSame('Sam removed the assignee', RequestEventType::Unassigned->summary('Sam', null, null));
         $this->assertSame('Sam updated the details', RequestEventType::Updated->summary('Sam', null, null));
-        $this->assertTrue(RequestEventType::Assigned->isInternal());
-        $this->assertTrue(RequestEventType::Unassigned->isInternal());
-        $this->assertFalse(RequestEventType::Transitioned->isInternal());
+        // A missing detail or status still reads as a sentence.
+        $this->assertSame('Sam moved this to a new status', $this->withoutNotices(static fn (): string => RequestEventType::Transitioned->summary('Sam', null, null)));
+        $this->assertSame('Dana replied, so this moved back to Reviewing', RequestEventType::Returned->summary('Dana', null, null));
+        $this->assertSame('Dana replied, so this moved back to Submitted', RequestEventType::Returned->summary('Dana', null, RequestStatus::Submitted));
+        $this->assertSame('Sam assigned this to someone', RequestEventType::Assigned->summary('Sam', null, null));
+
+        $internal = [];
+        foreach (RequestEventType::cases() as $type) {
+            $internal[$type->value] = $type->isInternal();
+        }
+        $this->assertSame(
+            ['submitted' => false, 'transitioned' => false, 'returned' => false, 'assigned' => true, 'unassigned' => true, 'updated' => false],
+            $internal,
+        );
     }
 
     public function test_choices_carry_labels_for_the_wire_values(): void
@@ -234,10 +301,44 @@ final class RequestLifecycleTableTest extends TestCase
         $this->assertSame('Get a scoped, priced proposal before deciding', RequestKind::Proposal->description());
         $this->assertSame(['low', 'normal', 'urgent'], RequestPriority::values());
         $this->assertSame(['under_1k', '1k_5k', '5k_15k', '15k_50k', 'over_50k'], RequestBudgetBand::values());
-        $this->assertSame('Under $1,000', RequestBudgetBand::Under1k->label());
-        $this->assertSame('$1,000 – $5,000', RequestBudgetBand::From1kTo5k->label());
+        $this->assertSame(
+            ['Under $1,000', '$1,000 – $5,000', '$5,000 – $15,000', '$15,000 – $50,000', 'Over $50,000'],
+            array_map(static fn (RequestBudgetBand $band): string => $band->label(), RequestBudgetBand::cases()),
+        );
         foreach (RequestKind::cases() as $kind) {
             $this->assertNotSame('', $kind->label());
+        }
+        $this->assertSame(
+            [
+                'Get a scoped, priced proposal before deciding',
+                'Something new added to what we built for you',
+                'Change how something already works',
+                'Set up or roll out something you already have',
+                'Help with a problem or something that is broken',
+                'Advice, or a question about the work',
+            ],
+            array_map(static fn (RequestKind $kind): string => $kind->description(), RequestKind::cases()),
+        );
+    }
+
+    /**
+     * Runs a call with notices and deprecations raised as errors, so passing a
+     * null where PHP wants a string shows up here instead of in the log.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $call
+     * @return T
+     */
+    private function withoutNotices(callable $call): mixed
+    {
+        set_error_handler(static function (int $level, string $message): never {
+            throw new \ErrorException($message, 0, $level);
+        });
+        try {
+            return $call();
+        } finally {
+            restore_error_handler();
         }
     }
 

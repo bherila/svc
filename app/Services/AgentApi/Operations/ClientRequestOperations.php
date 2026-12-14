@@ -401,12 +401,12 @@ final class ClientRequestOperations
     }
 
     /**
-     * @param  list<\BackedEnum>  $cases
+     * @param  list<RequestSide|RequestStatus|RequestTransition|RequestFilePreview>  $cases
      * @return list<string>
      */
     private static function values(array $cases): array
     {
-        return array_map(static fn (\BackedEnum $case): string => (string) $case->value, $cases);
+        return array_map(static fn (RequestSide|RequestStatus|RequestTransition|RequestFilePreview $case): string => $case->value, $cases);
     }
 
     /**
