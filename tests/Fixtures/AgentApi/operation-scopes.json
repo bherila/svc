@@ -2131,6 +2131,162 @@
             "mcp.switch:proposals.send"
         ]
     },
+    "requests.comment": {
+        "scopes": [
+            "requests:write",
+            "requests:read"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.requests",
+            "svc.client_requests",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:requests.comment"
+        ]
+    },
+    "requests.create": {
+        "scopes": [
+            "requests:write",
+            "requests:read"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.requests",
+            "svc.client_requests",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:requests.create"
+        ]
+    },
+    "requests.files.download_urls": {
+        "scopes": [
+            "requests:read",
+            "files:read"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "svc.client_requests",
+            "svc.request_files",
+            "mcp",
+            "mcp.switch:mcp.read",
+            "mcp.switch:requests.files.download_urls"
+        ]
+    },
+    "requests.files.upload.abort": {
+        "scopes": [
+            "requests:write",
+            "files:write"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.requests",
+            "agent.writes.files",
+            "svc.client_requests",
+            "svc.request_files",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:requests.files.upload.abort"
+        ]
+    },
+    "requests.files.upload.complete": {
+        "scopes": [
+            "requests:write",
+            "files:write"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.requests",
+            "agent.writes.files",
+            "svc.client_requests",
+            "svc.request_files",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:requests.files.upload.complete"
+        ]
+    },
+    "requests.files.upload.declare": {
+        "scopes": [
+            "requests:write",
+            "files:write"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.requests",
+            "agent.writes.files",
+            "svc.client_requests",
+            "svc.request_files",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:requests.files.upload.declare"
+        ]
+    },
+    "requests.files.upload.sign_parts": {
+        "scopes": [
+            "requests:write",
+            "files:write"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.requests",
+            "agent.writes.files",
+            "svc.client_requests",
+            "svc.request_files",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:requests.files.upload.sign_parts"
+        ]
+    },
+    "requests.get": {
+        "scopes": [
+            "requests:read"
+        ],
+        "flags": [
+            "svc.client_requests",
+            "mcp",
+            "mcp.switch:mcp.read",
+            "mcp.switch:requests.get"
+        ]
+    },
+    "requests.list": {
+        "scopes": [
+            "requests:read"
+        ],
+        "flags": [
+            "svc.client_requests",
+            "mcp",
+            "mcp.switch:mcp.read",
+            "mcp.switch:requests.list"
+        ]
+    },
+    "requests.transition": {
+        "scopes": [
+            "requests:write",
+            "requests:read"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.requests",
+            "svc.client_requests",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:requests.transition"
+        ]
+    },
+    "requests.update": {
+        "scopes": [
+            "requests:write",
+            "requests:read"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.requests",
+            "svc.client_requests",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:requests.update"
+        ]
+    },
     "resources.agreement": {
         "scopes": [
             "billing:read"

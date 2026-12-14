@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import RequestsIndex from '@/pages/requests/index';
@@ -9,7 +9,7 @@ import {
     UNBROKEN_CLIENT,
     UNBROKEN_TITLE,
 } from '@/test/request-fixtures';
-import { inertia } from '@/test/request-inertia';
+import { inertia, SAVED_URL } from '@/test/request-inertia';
 import { chooseOption } from '@/test/select';
 import { workspaceNavigation } from '@/test/workspace-navigation';
 import type { RequestsIndexProps } from '@/types/requests';
@@ -19,7 +19,8 @@ vi.mock('@inertiajs/react', async () =>
 );
 
 const BASE = '/workspaces/workspace-1';
-const STORE = `${BASE}/clients/company-1/requests`;
+const STORE =
+    '/api/v1/workspaces/workspace-1/clients/company-1/requests?side=workspace';
 
 const OPERATOR_ROW = summary({
     url: `${BASE}/clients/company-1/requests/request-147`,
@@ -219,10 +220,12 @@ describe('operator requests list', () => {
             within(dialog).getByRole('button', { name: 'Log request' }),
         );
 
+        await waitFor(() => expect(inertia.navigations).toEqual([SAVED_URL]));
         expect(inertia.visits).toEqual([
             expect.objectContaining({
                 method: 'post',
                 url: STORE,
+                key: expect.any(String),
                 data: {
                     kind: 'support',
                     title: 'Export times out for large orders',

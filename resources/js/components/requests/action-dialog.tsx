@@ -1,5 +1,4 @@
-import { useForm } from '@inertiajs/react';
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { FieldError, fieldErrorProps } from '@/components/form-field';
 import { Button } from '@/components/ui/button';
 import {
@@ -14,12 +13,23 @@ import {
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import type { RequestAction } from '@/types/requests';
+import { useRequestMutation } from './use-request-mutation';
 
 /** Errors a transition can come back with that belong to no field on this form. */
-function formErrors(errors: Partial<Record<string, string>>): string[] {
-    return ['version', 'transition']
+function formErrors(
+    errors: Partial<Record<string, string>>,
+    failure: string | null,
+): string[] {
+    const named = ['expected_version', 'transition']
         .map((key) => errors[key])
         .filter((message): message is string => message !== undefined);
+
+    // A refusal that named no field - a stale version, a lost connection - says why once.
+    return named.length === 0 &&
+        failure !== null &&
+        errors.message === undefined
+        ? [failure]
+        : named;
 }
 
 function ActionForm({
@@ -29,36 +39,38 @@ function ActionForm({
     onDone,
 }: {
     action: RequestAction;
-    version: number;
+    version: string;
     messageMax: number;
     onDone: () => void;
 }) {
     const id = useId();
-    // Initialised when the dialog opens, so `version` is the one on screen now.
-    const form = useForm({
-        transition: action.key,
-        version,
-        message: '',
-    });
-    const errors = form.errors as Partial<Record<string, string>>;
+    // Captured when the dialog opens, so `version` is the one on screen now.
+    const [expectedVersion] = useState(version);
+    const [message, setMessage] = useState('');
+    const mutation = useRequestMutation();
+    const fieldError = mutation.errors.message;
+    const processing = mutation.locked;
 
     return (
         <form
             className="grid grid-cols-1 gap-4"
             onSubmit={(event) => {
                 event.preventDefault();
-                form.transform((data) =>
+                void mutation.run(
+                    'POST',
+                    action.url,
                     action.needs_message
-                        ? data
+                        ? {
+                              transition: action.key,
+                              expected_version: expectedVersion,
+                              message,
+                          }
                         : {
-                              transition: data.transition,
-                              version: data.version,
+                              transition: action.key,
+                              expected_version: expectedVersion,
                           },
+                    { done: onDone },
                 );
-                form.post(action.url, {
-                    preserveScroll: true,
-                    onSuccess: onDone,
-                });
             }}
         >
             {action.needs_message && (
@@ -71,20 +83,18 @@ function ActionForm({
                         required
                         rows={5}
                         maxLength={messageMax}
-                        disabled={form.processing}
-                        value={form.data.message}
-                        onChange={(event) =>
-                            form.setData('message', event.target.value)
-                        }
+                        disabled={processing}
+                        value={message}
+                        onChange={(event) => setMessage(event.target.value)}
                         className="min-h-28"
-                        {...fieldErrorProps(id, errors.message)}
+                        {...fieldErrorProps(id, fieldError)}
                     />
-                    {errors.message !== undefined && (
-                        <FieldError id={id}>{errors.message}</FieldError>
+                    {fieldError !== undefined && (
+                        <FieldError id={id}>{fieldError}</FieldError>
                     )}
                 </div>
             )}
-            {formErrors(errors).map((message) => (
+            {formErrors(mutation.errors, mutation.failure).map((message) => (
                 <p
                     key={message}
                     role="alert"
@@ -99,7 +109,7 @@ function ActionForm({
                         <Button
                             type="button"
                             variant="outline"
-                            disabled={form.processing}
+                            disabled={processing}
                         >
                             Cancel
                         </Button>
@@ -112,7 +122,7 @@ function ActionForm({
                             ? 'destructive'
                             : 'default'
                     }
-                    disabled={form.processing}
+                    disabled={mutation.pending}
                 >
                     {action.label}
                 </Button>
@@ -134,7 +144,7 @@ export function ActionDialog({
     onOpenChange,
 }: {
     action: RequestAction;
-    version: number;
+    version: string;
     messageMax: number;
     open: boolean;
     onOpenChange: (open: boolean) => void;

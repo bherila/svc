@@ -1,4 +1,3 @@
-import { router } from '@inertiajs/react';
 import { useState } from 'react';
 import { ActionDialog } from '@/components/requests/action-dialog';
 import { ApproveRequestDialog } from '@/components/requests/approve-request-dialog';
@@ -8,6 +7,7 @@ import type {
     RequestDetail,
     RequestOption,
 } from '@/types/requests';
+import { useRequestMutation } from './use-request-mutation';
 
 /** What approving needs to save the project first; only the operator's page has it. */
 export type ApproveContext = {
@@ -46,36 +46,24 @@ export function RequestActions({
     label = 'Actions',
 }: {
     actions: RequestAction[];
-    version: number;
+    version: string;
     messageMax: number;
     approve?: ApproveContext;
     label?: string;
 }) {
     const [open, setOpen] = useState<string | null>(null);
-    const [pending, setPending] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
+    const mutation = useRequestMutation();
 
     if (actions.length === 0) {
         return null;
     }
 
-    const post = (action: RequestAction) => {
-        setPending(action.key);
-        setError(null);
-        router.post(
-            action.url,
-            { transition: action.key, version },
-            {
-                preserveScroll: true,
-                onError: (errors) =>
-                    setError(
-                        Object.values(errors)[0] ??
-                            'That could not be done. Reload and try again.',
-                    ),
-                onFinish: () => setPending(null),
-            },
-        );
-    };
+    const post = (action: RequestAction) =>
+        void mutation.run('POST', action.url, {
+            transition: action.key,
+            expected_version: version,
+        });
+    const error = Object.values(mutation.errors)[0] ?? mutation.failure ?? null;
 
     const opens = (action: RequestAction) =>
         action.needs_message ||
@@ -91,7 +79,7 @@ export function RequestActions({
                         type="button"
                         variant={variantFor(action)}
                         title={action.description}
-                        disabled={pending !== null}
+                        disabled={mutation.pending}
                         onClick={() =>
                             opens(action) ? setOpen(action.key) : post(action)
                         }

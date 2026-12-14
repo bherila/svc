@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\V1\AgentBillingScheduleController;
 use App\Http\Controllers\Api\V1\AgentCapacityLedgerController;
 use App\Http\Controllers\Api\V1\AgentClientContactController;
 use App\Http\Controllers\Api\V1\AgentClientController;
+use App\Http\Controllers\Api\V1\AgentClientRequestController;
 use App\Http\Controllers\Api\V1\AgentCollaborationController;
 use App\Http\Controllers\Api\V1\AgentConnectionController;
 use App\Http\Controllers\Api\V1\AgentDisputeController;
@@ -49,6 +50,7 @@ use App\Http\Middleware\ExpectSelfRevokingOAuthResource;
 use App\Http\Middleware\NoStoreAgentResponse;
 use App\Http\Middleware\ThrottleOuterAgentRequests;
 use App\Models\Workspace;
+use App\Services\AgentApi\Operations\ClientRequestOperations;
 use App\Services\AgentApi\Operations\RevenueOperations;
 use App\Services\AgentApi\Operations\ServicePackageOperations;
 use App\Services\AgentApi\Operations\TaskPlanningOperations;
@@ -112,6 +114,20 @@ Route::prefix('v1')
         $workspaceOperation('submissions.submit', [AgentSubmissionController::class, 'submit']);
         $workspaceOperation('submissions.withdraw', [AgentSubmissionController::class, 'withdraw']);
         $workspaceOperation('timesheets.approved', [AgentSubmissionController::class, 'approved']);
+        // Client requests (docs/client-requests.md): one family for both sides, the side decided per call
+        // on the caller's relationship. {request} is a request's id or its reference (REQ-0147).
+        $requestRef = ClientRequestOperations::REQUEST_PATTERN;
+        $workspaceOperation('requests.list', [AgentClientRequestController::class, 'index']);
+        $workspaceOperation('requests.get', [AgentClientRequestController::class, 'show'])->where('request', $requestRef);
+        $workspaceOperation('requests.create', [AgentClientRequestController::class, 'store'])->whereUuid('client');
+        $workspaceOperation('requests.update', [AgentClientRequestController::class, 'update'])->where('request', $requestRef);
+        $workspaceOperation('requests.comment', [AgentClientRequestController::class, 'comment'])->where('request', $requestRef);
+        $workspaceOperation('requests.transition', [AgentClientRequestController::class, 'transition'])->where('request', $requestRef);
+        $workspaceOperation('requests.files.download_urls', [AgentClientRequestController::class, 'downloadUrls'])->where('request', $requestRef);
+        $workspaceOperation('requests.files.upload.declare', [AgentClientRequestController::class, 'declareUpload'])->where('request', $requestRef);
+        $workspaceOperation('requests.files.upload.sign_parts', [AgentClientRequestController::class, 'signParts'])->where('request', $requestRef)->whereUuid('file');
+        $workspaceOperation('requests.files.upload.complete', [AgentClientRequestController::class, 'completeUpload'])->where('request', $requestRef)->whereUuid('file');
+        $workspaceOperation('requests.files.upload.abort', [AgentClientRequestController::class, 'abortUpload'])->where('request', $requestRef)->whereUuid('file');
         $workspaceOperation('finance.invoice_lines.list', [AccountingReadController::class, 'lines']);
         $workspaceOperation('finance.cash_income.list', [AccountingReadController::class, 'income']);
         $workspaceOperation('finance.income.yearly', [AccountingReadController::class, 'yearly']);

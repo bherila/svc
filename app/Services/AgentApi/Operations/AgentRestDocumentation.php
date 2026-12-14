@@ -266,6 +266,7 @@ final class AgentRestDocumentation
             ...RevenueOperations::documentation(),
             ...AttachmentSharingOperations::documentation(),
             ...ServicePackageOperations::documentation(),
+            ...ClientRequestOperations::documentation(),
             ...self::collaborationOperations(),
             'agreements.activate' => [
                 'method' => 'POST',

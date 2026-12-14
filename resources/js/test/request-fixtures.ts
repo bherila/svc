@@ -123,7 +123,7 @@ export function detail(overrides: Partial<RequestDetail> = {}): RequestDetail {
         budget_band_label: '$1,000 – $5,000',
         requested_by_name: 'Dana Synthetic',
         decline_reason: null,
-        version: 7,
+        version: 'a'.repeat(64),
         steps: [
             { key: 'submitted', label: 'Submitted', state: 'done' },
             { key: 'reviewed', label: 'Reviewed', state: 'current' },
@@ -172,7 +172,7 @@ export function action(overrides: Partial<RequestAction> = {}): RequestAction {
         key: 'withdraw',
         label: 'Withdraw request',
         description: 'Stop the request; Synthetic Studio is told.',
-        url: '/portal/company-1/requests/0193f0a0-0000-7000-8000-000000000147/transitions',
+        url: '/api/v1/workspaces/ws-1/requests/0193f0a0-0000-7000-8000-000000000147/transition?side=client',
         needs_message: false,
         message_label: null,
         tone: 'destructive',

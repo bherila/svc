@@ -10,11 +10,13 @@ use App\Support\Requests\RequestTransition;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Concerns\BuildsClientRequests;
+use Tests\Concerns\CallsRequestApi;
 use Tests\TestCase;
 
 final class OperatorRequestPagesTest extends TestCase
 {
     use BuildsClientRequests;
+    use CallsRequestApi;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -116,7 +118,7 @@ final class OperatorRequestPagesTest extends TestCase
             ->where('scope', 'client')
             ->where('client', ['name' => $company->name])
             ->where('empty', 'none_yet')
-            ->where('create.url', "/workspaces/{$workspace->public_id}/clients/{$company->public_id}/requests")
+            ->where('create.url', "/api/v1/workspaces/{$workspace->public_id}/clients/{$company->public_id}/requests?side=workspace")
             ->has('create.options.kinds', 6)
             ->where('create.options.kinds.0', ['value' => 'proposal', 'label' => 'Proposal', 'description' => 'Get a scoped, priced proposal before deciding'])
             ->has('create.options.priorities', 3)
@@ -132,23 +134,37 @@ final class OperatorRequestPagesTest extends TestCase
     public function test_an_operator_logs_a_request_and_lands_on_it(): void
     {
         [$workspace, $owner, $company, $project] = $this->requestWorld('store');
-        $url = "/workspaces/{$workspace->public_id}/clients/{$company->public_id}/requests";
+        $url = $this->requestCreateUrl($workspace, $company, 'workspace');
+        $page = "/workspaces/{$workspace->public_id}/clients/{$company->public_id}/requests";
 
-        $response = $this->actingAs($owner)->post($url, [
+        $response = $this->requestApi($owner, 'POST', $url, [
             'kind' => 'support', 'title' => 'Login page is down', 'body' => 'Since this morning.', 'priority' => 'urgent',
             'project' => $project->public_id, 'needed_by' => now()->addWeek()->toDateString(), 'budget_band' => '1k_5k',
-        ]);
+        ], 'synthetic-store-key');
 
         $request = ClientRequest::query()->sole();
-        $response->assertStatus(303)->assertRedirect($url.'/'.$request->public_id);
+        $response->assertCreated()
+            ->assertJsonPath('data.id', $request->public_id)
+            ->assertJsonPath('data.side', 'workspace')
+            ->assertJsonPath('data.reference', 'REQ-0001')
+            ->assertJsonPath('data.project.id', $project->public_id)
+            ->assertJsonPath('data.web_url', url($page.'/'.$request->public_id));
         $this->assertSame($owner->name, $request->requested_by_name);
         $this->assertSame($project->id, $request->client_project_id);
         $this->assertSame('1k_5k', $request->budget_band?->value);
 
-        $this->post($url, ['kind' => 'nonsense', 'title' => str_repeat('x', 201), 'body' => '', 'priority' => 'normal', 'needed_by' => '1999-01-01'])
-            ->assertSessionHasErrors(['kind', 'title', 'body', 'needed_by']);
-        $this->post($url, ['kind' => 'question', 'title' => 'Far future', 'body' => 'b', 'priority' => 'normal', 'needed_by' => now()->addYears(6)->toDateString()])
-            ->assertSessionHasErrors(['needed_by']);
+        // A repeated submission with the same key is the same request, not a second one.
+        $this->requestApi($owner, 'POST', $url, [
+            'kind' => 'support', 'title' => 'Login page is down', 'body' => 'Since this morning.', 'priority' => 'urgent',
+            'project' => $project->public_id, 'needed_by' => now()->addWeek()->toDateString(), 'budget_band' => '1k_5k',
+        ], 'synthetic-store-key')->assertCreated()->assertJsonPath('data.id', $request->public_id);
+        $this->requestApi($owner, 'POST', $url, ['kind' => 'question', 'title' => 'Different', 'body' => 'b', 'priority' => 'normal'], 'synthetic-store-key')
+            ->assertStatus(409);
+
+        $this->requestApi($owner, 'POST', $url, ['kind' => 'nonsense', 'title' => str_repeat('x', 201), 'body' => '', 'priority' => 'normal', 'needed_by' => '1999-01-01'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['kind', 'title', 'body', 'needed_by']);
+        $this->requestApi($owner, 'POST', $url, ['kind' => 'question', 'title' => 'Far future', 'body' => 'b', 'priority' => 'normal', 'needed_by' => now()->addYears(6)->toDateString()])
+            ->assertUnprocessable()->assertJsonValidationErrors(['needed_by']);
         $this->assertSame(1, ClientRequest::query()->count());
     }
 
@@ -158,16 +174,16 @@ final class OperatorRequestPagesTest extends TestCase
         $member = $this->requestMember($workspace, $project, 'contributor', 'show-assignee');
         $contact = $this->requestContact($company);
         $request = $this->submitRequest($company, $contact);
-        $this->actingAs($owner)->post($this->detailUrl($request).'/comments', ['body' => 'Internal: budget is thin.', 'internal' => true])->assertStatus(303);
+        $this->requestApi($owner, 'POST', $this->apiUrl($request, '/comments'), ['body' => 'Internal: budget is thin.', 'internal' => true])->assertCreated();
         $membership = WorkspaceMembership::query()->where('workspace_id', $workspace->id)->where('user_id', $member->id)->sole();
 
-        $this->get($this->detailUrl($request))->assertOk()->assertInertia(fn (Assert $page) => $page
+        $this->actingAs($owner)->get($this->detailUrl($request))->assertOk()->assertInertia(fn (Assert $page) => $page
             ->component('requests/show')
             ->where('request.id', $request->public_id)
             ->where('request.reference', 'REQ-0001')
             ->where('request.body', 'Partners should sign in with their own identity provider.')
             ->where('request.requested_by_name', $contact->name)
-            ->where('request.version', $request->refresh()->lock_version)
+            ->where('request.version', $this->requestVersion($request))
             ->where('request.decline_reason', null)
             ->where('request.client', null)
             ->where('request.comment_count', 1)
@@ -180,11 +196,11 @@ final class OperatorRequestPagesTest extends TestCase
             ->where('timeline.1.type', 'comment')
             ->where('timeline.1.internal', true)
             ->where('timeline.1.body', 'Internal: budget is thin.')
-            ->where('comment_url', $this->detailUrl($request).'/comments')
+            ->where('comment_url', $this->apiUrl($request, '/comments'))
             ->where('can_comment_internally', true)
-            ->where('update_url', $this->detailUrl($request))
+            ->where('update_url', $this->apiUrl($request))
             ->where('actions.0', ['key' => 'review', 'label' => 'Start review', 'description' => 'Take this request into review.',
-                'url' => $this->detailUrl($request).'/transitions', 'needs_message' => false, 'message_label' => null, 'tone' => 'primary'])
+                'url' => $this->apiUrl($request, '/transition'), 'needs_message' => false, 'message_label' => null, 'tone' => 'primary'])
             ->where('actions.1.key', 'ask')
             ->where('actions.1.needs_message', true)
             ->where('actions.2.key', 'decline')
@@ -204,35 +220,44 @@ final class OperatorRequestPagesTest extends TestCase
         $member = $this->requestMember($workspace, $project, 'manager', 'writes-assignee');
         $membership = WorkspaceMembership::query()->where('workspace_id', $workspace->id)->where('user_id', $member->id)->sole();
         $request = $this->submitRequest($company, $this->requestContact($company));
-        $url = $this->detailUrl($request);
-        $this->actingAs($owner);
+        $url = $this->apiUrl($request);
+        $stale = $this->requestVersion($request);
 
-        $this->patch($url, ['version' => $request->lock_version, 'title' => 'Partner SSO', 'project' => $project->public_id, 'assignee' => $membership->public_id])
-            ->assertStatus(303)->assertRedirect($url);
+        $this->requestApi($owner, 'PATCH', $url, ['expected_version' => $stale, 'title' => 'Partner SSO', 'project' => $project->public_id, 'assignee' => $membership->public_id])
+            ->assertOk()->assertJsonPath('data.title', 'Partner SSO')->assertJsonPath('data.assignee_name', $member->name)
+            ->assertJsonPath('data.version', $this->requestVersion($request));
         $request->refresh();
         $this->assertSame('Partner SSO', $request->title);
         $this->assertSame('Partners should sign in with their own identity provider.', $request->body, 'Fields left out keep their value.');
         $this->assertSame($member->id, $request->assignee_user_id);
 
-        $this->get($url)->assertInertia(fn (Assert $page) => $page
+        $this->actingAs($owner)->get($this->detailUrl($request))->assertInertia(fn (Assert $page) => $page
             ->where('assignee', $membership->public_id)
             ->where('project_value', $project->public_id)
             ->where('request.assignee_name', $member->name)
             ->where('request.project.url', "/workspaces/{$workspace->public_id}/clients/{$company->public_id}/projects/{$project->public_id}"));
 
-        $this->patch($url, ['version' => $request->lock_version - 1, 'title' => 'Stale'])->assertSessionHasErrors('version');
-        $this->patch($url, ['version' => $request->lock_version, 'assignee' => '00000000-0000-4000-8000-000000000000'])->assertSessionHasErrors('assignee');
-        $this->patch($url, ['version' => $request->lock_version, 'project' => '00000000-0000-4000-8000-000000000000'])->assertSessionHasErrors('project');
+        $this->requestApi($owner, 'PATCH', $url, ['expected_version' => $stale, 'title' => 'Stale'])->assertStatus(409);
+        $this->requestApi($owner, 'PATCH', $url, ['title' => 'No version'])->assertUnprocessable()->assertJsonValidationErrors('expected_version');
+        $this->requestApi($owner, 'PATCH', $url, ['expected_version' => $this->requestVersion($request), 'assignee' => '00000000-0000-4000-8000-000000000000'])
+            ->assertUnprocessable()->assertJsonValidationErrors('assignee');
+        $this->requestApi($owner, 'PATCH', $url, ['expected_version' => $this->requestVersion($request), 'project' => '00000000-0000-4000-8000-000000000000'])
+            ->assertUnprocessable()->assertJsonValidationErrors('project');
+        $this->assertSame('Partner SSO', $request->refresh()->title);
 
-        $this->post($url.'/transitions', ['transition' => 'review', 'version' => $request->lock_version])->assertStatus(303)->assertRedirect($url);
+        $this->requestApi($owner, 'POST', $this->apiUrl($request, '/transition'), ['transition' => 'review', 'expected_version' => $this->requestVersion($request)])
+            ->assertOk()->assertJsonPath('data.status', 'reviewing');
         $this->assertSame(RequestStatus::Reviewing, $request->refresh()->status);
-        $this->post($url.'/transitions', ['transition' => 'ask', 'version' => $request->lock_version])->assertSessionHasErrors('message');
-        $this->post($url.'/transitions', ['transition' => 'withdraw', 'version' => $request->lock_version])->assertSessionHasErrors('transition');
-        $this->post($url.'/transitions', ['transition' => 'approve', 'version' => $request->lock_version, 'message' => 'Go ahead.'])->assertStatus(303);
+        $this->requestApi($owner, 'POST', $this->apiUrl($request, '/transition'), ['transition' => 'ask', 'expected_version' => $this->requestVersion($request)])
+            ->assertUnprocessable()->assertJsonValidationErrors('message');
+        $this->requestApi($owner, 'POST', $this->apiUrl($request, '/transition'), ['transition' => 'withdraw', 'expected_version' => $this->requestVersion($request)])
+            ->assertUnprocessable()->assertJsonValidationErrors('transition');
+        $this->requestApi($owner, 'POST', $this->apiUrl($request, '/transition'), ['transition' => 'approve', 'expected_version' => $stale])->assertStatus(409);
+        $this->requestApi($owner, 'POST', $this->apiUrl($request, '/transition'), ['transition' => 'approve', 'expected_version' => $this->requestVersion($request), 'message' => 'Go ahead.'])->assertOk();
         $this->assertSame(RequestStatus::Approved, $request->refresh()->status);
 
-        $this->post($url.'/comments', ['body' => 'Kick-off on Monday.'])->assertStatus(303)->assertRedirect($url);
-        $this->post($url.'/comments', ['body' => str_repeat('x', 20001)])->assertSessionHasErrors('body');
+        $this->requestApi($owner, 'POST', $this->apiUrl($request, '/comments'), ['body' => 'Kick-off on Monday.'])->assertCreated()->assertJsonPath('data.comments.1.body', 'Kick-off on Monday.');
+        $this->requestApi($owner, 'POST', $this->apiUrl($request, '/comments'), ['body' => str_repeat('x', 20001)])->assertUnprocessable()->assertJsonValidationErrors('body');
         $this->assertSame(2, ClientRequestComment::query()->where('client_request_id', $request->id)->where('is_internal', false)->count());
     }
 
@@ -250,6 +275,13 @@ final class OperatorRequestPagesTest extends TestCase
             ->where('update_url', null)
             ->has('actions', 1)
             ->where('actions.0.key', 'reopen'));
+    }
+
+    private function apiUrl(ClientRequest $request, string $suffix = ''): string
+    {
+        $request->loadMissing('workspace');
+
+        return "/api/v1/workspaces/{$request->workspace?->public_id}/requests/{$request->public_id}{$suffix}?side=workspace";
     }
 
     private function detailUrl(ClientRequest $request): string

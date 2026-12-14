@@ -1,17 +1,17 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PortalRequestCreate from '@/pages/portal/requests/create';
 import { horizontalOverflowRisks } from '@/test/horizontal-overflow';
 import { formOptions } from '@/test/request-fixtures';
-import { inertia } from '@/test/request-inertia';
+import { inertia, SAVED_URL } from '@/test/request-inertia';
 import { chooseOption } from '@/test/select';
 
 vi.mock('@inertiajs/react', async () =>
     (await import('@/test/request-inertia')).inertiaModule(),
 );
 
-const STORE = '/portal/company-1/requests';
+const STORE = '/api/v1/workspaces/ws-1/clients/company-1/requests?side=client';
 
 beforeEach(() => inertia.reset());
 
@@ -77,10 +77,13 @@ describe('portal new request', () => {
             screen.getByRole('button', { name: 'Submit request' }),
         );
 
+        // The new request's own page opens once the API has recorded it.
+        await waitFor(() => expect(inertia.navigations).toEqual([SAVED_URL]));
         expect(inertia.visits).toEqual([
             expect.objectContaining({
                 method: 'post',
                 url: STORE,
+                key: expect.any(String),
                 data: {
                     kind: 'proposal',
                     title: 'Rebuild the map',
@@ -125,18 +128,23 @@ describe('portal new request', () => {
         await user.click(
             screen.getByRole('button', { name: 'Submit request' }),
         );
+        await waitFor(() => expect(inertia.visits).toHaveLength(1));
         expect(inertia.visits[0].data).toMatchObject({
             project: 'project-public-id-2',
             budget_band: '1k_5k',
         });
     });
 
-    it('shows each validation error beside its field', () => {
-        inertia.errors = {
-            kind: 'Choose what kind of request this is.',
-            title: 'Give the request a title.',
-            needed_by: 'Choose a date within the next five years.',
-        };
+    it('shows each validation error beside its field', async () => {
+        const user = userEvent.setup();
+        inertia.respond(422, {
+            message: 'Choose what kind of request this is.',
+            errors: {
+                kind: ['Choose what kind of request this is.'],
+                title: ['Give the request a title.'],
+                needed_by: ['Choose a date within the next five years.'],
+            },
+        });
         render(
             <PortalRequestCreate
                 store_url={STORE}
@@ -145,9 +153,16 @@ describe('portal new request', () => {
             />,
         );
 
+        await user.type(screen.getByLabelText('Title'), 'x');
+        await user.type(screen.getByLabelText('Describe it'), 'y');
+        await user.click(
+            screen.getByRole('button', { name: 'Submit request' }),
+        );
+
         expect(
-            screen.getByText('Choose what kind of request this is.'),
+            await screen.findByText('Choose what kind of request this is.'),
         ).toHaveAttribute('role', 'alert');
+        expect(inertia.navigations).toEqual([]);
         expect(screen.getByLabelText('Title')).toHaveAttribute(
             'aria-invalid',
             'true',

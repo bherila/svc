@@ -10,11 +10,13 @@ use App\Support\Requests\RequestTransition;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Concerns\BuildsClientRequests;
+use Tests\Concerns\CallsRequestApi;
 use Tests\TestCase;
 
 final class PortalRequestPagesTest extends TestCase
 {
     use BuildsClientRequests;
+    use CallsRequestApi;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -81,20 +83,27 @@ final class PortalRequestPagesTest extends TestCase
 
         $this->actingAs($contact)->get($base.'/new')->assertOk()->assertInertia(fn (Assert $page) => $page
             ->component('portal/requests/create')
-            ->where('store_url', $base)
+            ->where('store_url', $this->requestCreateUrl($workspace, $company, 'client'))
             ->where('workspace_name', $workspace->name)
             ->has('options.kinds', 6)
             ->where('options.projects', [['value' => $project->public_id, 'label' => $project->name, 'description' => null]])
             ->where('options.limits.title_max', 200));
 
-        $response = $this->post($base, ['kind' => 'question', 'title' => 'Can we add a seat?', 'body' => 'One more editor.', 'priority' => 'low', 'project' => $project->public_id]);
+        $store = $this->requestCreateUrl($workspace, $company, 'client');
+        $response = $this->requestApi($contact, 'POST', $store, ['kind' => 'question', 'title' => 'Can we add a seat?', 'body' => 'One more editor.', 'priority' => 'low', 'project' => $project->public_id]);
 
         $request = ClientRequest::query()->sole();
-        $response->assertStatus(303)->assertRedirect($base.'/'.$request->public_id);
+        $response->assertCreated()->assertJsonPath('data.side', 'client')->assertJsonPath('data.web_url', url($base.'/'.$request->public_id));
         $this->assertSame($contact->id, $request->requested_by_user_id);
         $this->assertSame(RequestStatus::Submitted, $request->status);
+        // A contact who is no member of the workspace acts as the client without saying so.
+        $this->requestApi($contact, 'POST', $this->requestCreateUrl($workspace, $company), ['kind' => 'question', 'title' => 'Another', 'body' => 'x', 'priority' => 'low'])
+            ->assertCreated()->assertJsonPath('data.side', 'client');
+        // They are no member of the team: the workspace's door is not theirs.
+        $this->requestApi($contact, 'POST', $this->requestCreateUrl($workspace, $company, 'workspace'), ['kind' => 'question', 'title' => 'x', 'body' => 'x', 'priority' => 'low'])->assertNotFound();
 
-        $this->post($base, ['kind' => 'question', 'title' => '', 'body' => 'x', 'priority' => 'low'])->assertSessionHasErrors('title');
+        $this->requestApi($contact, 'POST', $store, ['kind' => 'question', 'title' => '', 'body' => 'x', 'priority' => 'low'])->assertUnprocessable()->assertJsonValidationErrors('title');
+        $this->assertSame(2, ClientRequest::query()->count());
     }
 
     public function test_the_detail_hides_internal_notes_and_events_and_offers_withdraw(): void
@@ -103,11 +112,10 @@ final class PortalRequestPagesTest extends TestCase
         $member = $this->requestMember($workspace, $project, 'manager', 'portal-show-assignee');
         $contact = $this->requestContact($company);
         $request = $this->submitRequest($company, $contact);
-        $operatorUrl = "/workspaces/{$workspace->public_id}/clients/{$company->public_id}/requests/{$request->public_id}";
-        $this->actingAs($owner)->post($operatorUrl.'/comments', ['body' => 'Internal: thin budget.', 'internal' => true])->assertStatus(303);
-        $this->actingAs($owner)->post($operatorUrl.'/comments', ['body' => 'Looking at this now.'])->assertStatus(303);
+        $this->requestApi($owner, 'POST', $this->requestApiUrl($workspace, $request, '/comments'), ['body' => 'Internal: thin budget.', 'internal' => true])->assertCreated();
+        $this->requestApi($owner, 'POST', $this->requestApiUrl($workspace, $request, '/comments'), ['body' => 'Looking at this now.'])->assertCreated();
         $membershipId = $workspace->memberships()->where('user_id', $member->id)->value('public_id');
-        $this->actingAs($owner)->patch($operatorUrl, ['version' => $request->refresh()->lock_version, 'assignee' => $membershipId])->assertStatus(303);
+        $this->requestApi($owner, 'PATCH', $this->requestApiUrl($workspace, $request), ['expected_version' => $this->requestVersion($request), 'assignee' => $membershipId])->assertOk();
         $base = $this->portalBase($company);
 
         $response = $this->actingAs($contact)->get($base.'/'.$request->public_id)->assertOk();
@@ -123,10 +131,10 @@ final class PortalRequestPagesTest extends TestCase
             ->where('timeline.1.type', 'comment')
             ->where('timeline.1.body', 'Looking at this now.')
             ->where('timeline.1.internal', false)
-            ->where('comment_url', $base.'/'.$request->public_id.'/comments')
+            ->where('comment_url', $this->requestApiUrl($workspace, $request, '/comments', 'client'))
             ->has('actions', 1)
             ->where('actions.0.key', 'withdraw')
-            ->where('actions.0.url', $base.'/'.$request->public_id.'/transitions')
+            ->where('actions.0.url', $this->requestApiUrl($workspace, $request, '/transition', 'client'))
             ->where('actions.0.tone', 'destructive'));
         $this->assertStringNotContainsString('Internal: thin budget.', (string) $response->getContent());
         $this->assertStringNotContainsString('assigned this to', (string) $response->getContent());
@@ -134,12 +142,12 @@ final class PortalRequestPagesTest extends TestCase
 
     public function test_a_contact_answers_a_question_and_the_request_returns_to_review(): void
     {
-        [, $owner, $company] = $this->requestWorld('portal-answer');
+        [$workspace, $owner, $company] = $this->requestWorld('portal-answer');
         $contact = $this->requestContact($company);
         $request = $this->moveRequest($this->submitRequest($company, $contact), $owner, RequestTransition::Ask, 'Which browsers?');
-        $url = $this->portalBase($company).'/'.$request->public_id;
 
-        $this->actingAs($contact)->post($url.'/comments', ['body' => 'Chrome and Safari.'])->assertStatus(303)->assertRedirect($url);
+        $this->requestApi($contact, 'POST', $this->requestApiUrl($workspace, $request, '/comments', 'client'), ['body' => 'Chrome and Safari.'])
+            ->assertCreated()->assertJsonPath('data.status', 'reviewing')->assertJsonPath('data.side', 'client');
 
         $this->assertSame(RequestStatus::Reviewing, $request->refresh()->status);
         $this->assertSame(2, ClientRequestComment::query()->where('client_request_id', $request->id)->count());
@@ -147,35 +155,40 @@ final class PortalRequestPagesTest extends TestCase
 
     public function test_a_contact_cannot_post_an_internal_note_or_use_a_team_transition(): void
     {
-        [, , $company] = $this->requestWorld('portal-refuse');
+        [$workspace, , $company] = $this->requestWorld('portal-refuse');
         $contact = $this->requestContact($company);
         $request = $this->submitRequest($company, $contact);
-        $url = $this->portalBase($company).'/'.$request->public_id;
-        $this->actingAs($contact);
 
-        $this->post($url.'/comments', ['body' => 'Sneaky.', 'internal' => true])->assertSessionHasErrors('internal');
+        $this->requestApi($contact, 'POST', $this->requestApiUrl($workspace, $request, '/comments', 'client'), ['body' => 'Sneaky.', 'internal' => true])
+            ->assertUnprocessable()->assertJsonValidationErrors('internal');
         $this->assertSame(0, ClientRequestComment::query()->count());
 
-        $this->post($url.'/transitions', ['transition' => 'approve', 'version' => $request->lock_version])->assertSessionHasErrors('transition');
+        $this->requestApi($contact, 'POST', $this->requestApiUrl($workspace, $request, '/transition', 'client'), ['transition' => 'approve', 'expected_version' => $this->requestVersion($request)])
+            ->assertUnprocessable()->assertJsonValidationErrors('transition');
+        // Editing is the team's alone.
+        $this->requestApi($contact, 'PATCH', $this->requestApiUrl($workspace, $request, side: 'client'), ['expected_version' => $this->requestVersion($request), 'title' => 'Mine now'])
+            ->assertUnprocessable()->assertJsonValidationErrors('request');
         $this->assertSame(RequestStatus::Submitted, $request->refresh()->status);
+        $this->assertSame('SSO for the partner portal', $request->title);
     }
 
     public function test_a_contact_withdraws_and_can_no_longer_comment(): void
     {
-        [, , $company] = $this->requestWorld('portal-withdraw');
+        [$workspace, , $company] = $this->requestWorld('portal-withdraw');
         $contact = $this->requestContact($company);
         $request = $this->submitRequest($company, $contact);
         $url = $this->portalBase($company).'/'.$request->public_id;
-        $this->actingAs($contact);
 
-        $this->post($url.'/transitions', ['transition' => 'withdraw', 'version' => $request->lock_version])->assertStatus(303)->assertRedirect($url);
+        $this->requestApi($contact, 'POST', $this->requestApiUrl($workspace, $request, '/transition', 'client'), ['transition' => 'withdraw', 'expected_version' => $this->requestVersion($request)])
+            ->assertOk()->assertJsonPath('data.status', 'withdrawn')->assertJsonPath('data.transitions', []);
         $this->assertSame(RequestStatus::Withdrawn, $request->refresh()->status);
 
-        $this->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page
+        $this->actingAs($contact)->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page
             ->where('request.status', 'withdrawn')
             ->where('comment_url', null)
             ->has('actions', 0));
-        $this->post($url.'/comments', ['body' => 'One more thing'])->assertSessionHasErrors('body');
+        $this->requestApi($contact, 'POST', $this->requestApiUrl($workspace, $request, '/comments', 'client'), ['body' => 'One more thing'])
+            ->assertUnprocessable()->assertJsonValidationErrors('body');
     }
 
     private function portalBase(ClientCompany $company): string

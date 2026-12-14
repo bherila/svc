@@ -1,19 +1,19 @@
-import { useForm } from '@inertiajs/react';
 import { SendIcon } from 'lucide-react';
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { FieldError, fieldErrorProps } from '@/components/form-field';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
+import { useRequestMutation } from './use-request-mutation';
 
 /**
  * The reply box under a request's conversation.
  *
  * `internal` is offered only when the server says this viewer may write
- * internal notes, and is not sent at all otherwise: the portal's endpoint
- * takes a body and nothing else.
+ * internal notes, and is not sent at all otherwise: a client's side of the
+ * request takes a body and nothing else.
  */
 export function RequestComposer({
     url,
@@ -27,9 +27,11 @@ export function RequestComposer({
     allowInternal?: boolean;
 }) {
     const id = useId();
-    const form = useForm({ body: '', internal: false as boolean });
-    const error = form.errors.body;
-    const internal = allowInternal && form.data.internal;
+    const [data, setData] = useState({ body: '', internal: false });
+    const mutation = useRequestMutation();
+    const error = mutation.errors.body ?? mutation.failure ?? undefined;
+    const internal = allowInternal && data.internal;
+    const processing = mutation.locked;
 
     return (
         <form
@@ -40,15 +42,17 @@ export function RequestComposer({
             )}
             onSubmit={(event) => {
                 event.preventDefault();
-                form.transform((data) =>
+                void mutation.run(
+                    'POST',
+                    url,
                     allowInternal
                         ? { body: data.body, internal: data.internal }
                         : { body: data.body },
+                    {
+                        done: () =>
+                            setData((current) => ({ ...current, body: '' })),
+                    },
                 );
-                form.post(url, {
-                    preserveScroll: true,
-                    onSuccess: () => form.reset('body'),
-                });
             }}
         >
             <Label htmlFor={id} className="sr-only">
@@ -60,9 +64,14 @@ export function RequestComposer({
                 required
                 maxLength={maxLength}
                 placeholder={placeholder}
-                disabled={form.processing}
-                value={form.data.body}
-                onChange={(event) => form.setData('body', event.target.value)}
+                disabled={processing}
+                value={data.body}
+                onChange={(event) =>
+                    setData((current) => ({
+                        ...current,
+                        body: event.target.value,
+                    }))
+                }
                 className="min-h-24"
                 {...fieldErrorProps(id, error)}
             />
@@ -72,10 +81,13 @@ export function RequestComposer({
                     <label className="flex min-h-8 items-center gap-2 text-sm pointer-coarse:min-h-11">
                         <Switch
                             aria-label="Internal note (the client does not see it)"
-                            checked={form.data.internal}
-                            disabled={form.processing}
+                            checked={data.internal}
+                            disabled={processing}
                             onCheckedChange={(checked) =>
-                                form.setData('internal', checked)
+                                setData((current) => ({
+                                    ...current,
+                                    internal: checked,
+                                }))
                             }
                         />
                         Internal note (the client does not see it)
@@ -83,7 +95,7 @@ export function RequestComposer({
                 ) : (
                     <span />
                 )}
-                <Button type="submit" disabled={form.processing}>
+                <Button type="submit" disabled={mutation.pending}>
                     <SendIcon aria-hidden="true" />
                     {internal ? 'Add internal note' : 'Send'}
                 </Button>

@@ -67,6 +67,12 @@ final class AgentApiScopes
     /** Authoring, publishing and retiring service packages; an Admin scope, because what it publishes reaches outside people. */
     public const string PACKAGES_WRITE = 'packages:write';
 
+    /** Client requests (docs/client-requests.md): read the requests the caller reaches, as the workspace or as the client's contact. */
+    public const string REQUESTS_READ = 'requests:read';
+
+    /** Submit, edit, move and comment on requests, as the workspace or as the client's contact. */
+    public const string REQUESTS_WRITE = 'requests:write';
+
     public const string WORKSPACES_CREATE = 'workspaces:create';
 
     public const string FILES_READ = 'files:read';
@@ -137,6 +143,8 @@ final class AgentApiScopes
             self::PROPOSALS_ACCEPT => 'Accept authorized proposals and sign their resulting agreement',
             self::PACKAGES_READ => 'Read the workspace\'s service packages, their versions, terms, public links and enrollments as a workspace owner or admin, or your own company\'s services as a client contact',
             self::PACKAGES_WRITE => 'Create, edit, publish and retire service packages as a workspace owner or admin; publishing opens a public sign-up page',
+            self::REQUESTS_READ => 'Read client requests, their conversation and their files manifest: every request of a client you work with as a workspace member, or your own company\'s as its portal contact (internal notes withheld)',
+            self::REQUESTS_WRITE => 'Submit, edit, move and comment on client requests within your relationship to them: the team works a request, a client contact asks, replies and withdraws',
             self::WORKSPACES_CREATE => 'Create new workspaces you own',
             self::FILES_READ => 'Read authorized attachments; legacy generic routes require a workspace manager and collaboration routes require exact parent access',
             self::FILES_WRITE => 'Upload, share and delete authorized files; sharing requires current publisher authority and new uploads start private',

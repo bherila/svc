@@ -84,6 +84,14 @@ final class AgentMcpReadToolSchemaContractTest extends TestCase
                     $expectedRequired[] = $name;
                 }
             }
+            // A read that takes a body (signing download URLs for named files) takes its fields too.
+            if ($operation->rest?->requestSchema !== null) {
+                $body = AgentApiResponseSchemaCatalog::requestForOperation($operation->id);
+                foreach ($body['properties'] ?? [] as $name => $property) {
+                    $expected[$name] = $this->comparable($property, $document);
+                }
+                $expectedRequired = [...$expectedRequired, ...($body['required'] ?? [])];
+            }
             sort($expectedRequired);
             $actual = array_map(fn (array $schema): array => $this->comparable($schema, $document), $properties);
             ksort($expected);

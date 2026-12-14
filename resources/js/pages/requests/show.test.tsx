@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import RequestShow from '@/pages/requests/show';
@@ -12,7 +12,7 @@ import {
     UNBROKEN_CLIENT,
     UNBROKEN_TITLE,
 } from '@/test/request-fixtures';
-import { inertia } from '@/test/request-inertia';
+import { inertia, SAVED_VERSION } from '@/test/request-inertia';
 import { chooseOption } from '@/test/select';
 import type { RequestShowProps } from '@/types/requests';
 
@@ -21,7 +21,10 @@ vi.mock('@inertiajs/react', async () =>
 );
 
 const BASE = '/workspaces/workspace-1/clients/company-1/requests/request-147';
-const TRANSITIONS = `${BASE}/transitions`;
+const API = '/api/v1/workspaces/workspace-1/requests/request-147';
+const TRANSITIONS = `${API}/transition?side=workspace`;
+const COMMENTS = `${API}/comments?side=workspace`;
+const UPDATE = `${API}?side=workspace`;
 
 const ACTIONS = [
     action({
@@ -76,11 +79,11 @@ function props(overrides: Partial<RequestShowProps> = {}): RequestShowProps {
                 body: 'Any update on this?',
             }),
         ],
-        comment_url: `${BASE}/comments`,
+        comment_url: COMMENTS,
         can_comment_internally: true,
         files: null,
         actions: ACTIONS,
-        update_url: BASE,
+        update_url: UPDATE,
         options: {
             ...formOptions(),
             assignees: [
@@ -140,10 +143,11 @@ describe('operator request detail', () => {
             screen.getByRole('button', { name: 'Add internal note' }),
         );
 
+        await waitFor(() => expect(inertia.reloads).toBe(1));
         expect(inertia.visits).toEqual([
             expect.objectContaining({
                 method: 'post',
-                url: `${BASE}/comments`,
+                url: COMMENTS,
                 data: { body: 'Priya can take this.', internal: true },
             }),
         ]);
@@ -186,13 +190,14 @@ describe('operator request detail', () => {
             within(dialog).getByRole('button', { name: 'Ask the client' }),
         );
 
+        await waitFor(() => expect(inertia.reloads).toBe(1));
         expect(inertia.visits).toEqual([
             expect.objectContaining({
                 method: 'post',
                 url: TRANSITIONS,
                 data: {
                     transition: 'ask',
-                    version: 7,
+                    expected_version: detail().version,
                     message: 'Which staging URL should the importer target?',
                 },
             }),
@@ -220,11 +225,15 @@ describe('operator request detail', () => {
         await user.click(screen.getByRole('button', { name: 'Start work' }));
 
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        await waitFor(() => expect(inertia.reloads).toBe(1));
         expect(inertia.visits).toEqual([
             expect.objectContaining({
                 method: 'post',
                 url: TRANSITIONS,
-                data: { transition: 'start', version: 7 },
+                data: {
+                    transition: 'start',
+                    expected_version: detail().version,
+                },
             }),
         ]);
     });
@@ -256,11 +265,15 @@ describe('operator request detail', () => {
         );
 
         // The project is unchanged, so nothing is saved first.
+        await waitFor(() => expect(inertia.reloads).toBe(1));
         expect(inertia.visits).toEqual([
             expect.objectContaining({
                 method: 'post',
                 url: TRANSITIONS,
-                data: { transition: 'approve', version: 7 },
+                data: {
+                    transition: 'approve',
+                    expected_version: detail().version,
+                },
             }),
         ]);
     });
@@ -281,10 +294,11 @@ describe('operator request detail', () => {
             within(dialog).getByRole('button', { name: 'Approve' }),
         );
 
-        expect(inertia.visits).toHaveLength(1);
+        await waitFor(() => expect(inertia.reloads).toBe(1));
+        expect(inertia.visits).toHaveLength(2);
         expect(inertia.visits[0]).toMatchObject({
             method: 'patch',
-            url: BASE,
+            url: UPDATE,
             data: {
                 kind: 'feature',
                 title: 'SSO for the synthetic partner portal',
@@ -293,19 +307,50 @@ describe('operator request detail', () => {
                 needed_by: '2027-02-26',
                 budget_band: '1k_5k',
                 assignee: 'member-1',
-                version: 7,
+                expected_version: detail().version,
             },
         });
-
-        inertia.visits[0].options.onSuccess?.({
-            props: { request: { version: 8 } },
-        });
-
         expect(inertia.visits[1]).toMatchObject({
             method: 'post',
             url: TRANSITIONS,
-            data: { transition: 'approve', version: 8 },
+            data: { transition: 'approve', expected_version: SAVED_VERSION },
         });
+        expect(inertia.visits[1].key).not.toBe(inertia.visits[0].key);
+    });
+
+    it('keeps the saved project when the approval is refused, and retries only the approval', async () => {
+        const user = userEvent.setup();
+        render(<RequestShow {...props()} />);
+
+        await user.click(screen.getByRole('button', { name: 'Approve' }));
+        const dialog = await screen.findByRole('dialog', {
+            name: 'Approve request',
+        });
+        await chooseOption(user, 'Project', 'Synthetic storefront');
+        inertia.respond(200, {
+            data: { version: SAVED_VERSION, web_url: BASE },
+        });
+        inertia.respond(503, { message: 'Try again shortly.' });
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Approve' }),
+        );
+
+        expect(
+            await within(dialog).findByText('Try again shortly.'),
+        ).toBeInTheDocument();
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Approve' }),
+        );
+
+        await waitFor(() => expect(inertia.reloads).toBe(1));
+        expect(inertia.visits.map((visit) => visit.method)).toEqual([
+            'patch',
+            'post',
+            'post',
+        ]);
+        // The retry is the same approval: same key, same saved version.
+        expect(inertia.visits[2].key).toBe(inertia.visits[1].key);
+        expect(inertia.visits[2].data).toEqual(inertia.visits[1].data);
     });
 
     it('edits the details in a dialog whose selects show labels', async () => {
@@ -334,17 +379,41 @@ describe('operator request detail', () => {
             within(dialog).getByRole('button', { name: 'Save details' }),
         );
 
+        await waitFor(() => expect(inertia.reloads).toBe(1));
         expect(inertia.visits).toEqual([
             expect.objectContaining({
                 method: 'patch',
-                url: BASE,
+                url: UPDATE,
                 data: expect.objectContaining({
                     assignee: 'member-2',
                     priority: 'urgent',
-                    version: 7,
+                    expected_version: detail().version,
                 }),
             }),
         ]);
+    });
+
+    it('says the request changed when the API refuses a stale edit', async () => {
+        const user = userEvent.setup();
+        inertia.respond(409, {
+            message: 'This request changed since it was read.',
+        });
+        render(<RequestShow {...props()} />);
+
+        await user.click(screen.getByRole('button', { name: 'Edit details' }));
+        const dialog = await screen.findByRole('dialog', {
+            name: 'Edit details',
+        });
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Save details' }),
+        );
+
+        expect(
+            await within(dialog).findByText(
+                'This request changed since it was read.',
+            ),
+        ).toHaveAttribute('role', 'alert');
+        expect(inertia.reloads).toBe(0);
     });
 
     it('offers no editing when the server sends no update URL', () => {

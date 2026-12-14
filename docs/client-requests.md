@@ -268,7 +268,8 @@ Browser and agent use the same three calls.
    marks the row `available` under its lock. A mismatch deletes the object and
    marks the row `failed`.
 
-`abort` (`DELETE uploads/{file}`) cancels one file. A scheduled
+`abort` (`POST uploads/{file}/abort`, idempotent: a retry answers the same
+deleted file) cancels one file. A scheduled
 `svc:requests:repair-uploads` aborts uploads `pending`/`uploading` for over
 48 h, and flags `available` rows whose object is missing or the wrong size.
 Nothing is dispatched to a queue — the deployment runs no worker.
@@ -370,16 +371,36 @@ toolset (not in the core list; `toolsets.enable` lists it). Scopes:
 
 | MCP tool | REST | Notes |
 | --- | --- | --- |
-| `requests.list` | `GET /requests` | filters: status, kind, client, waiting_on, assignee; cursor paged |
-| `requests.get` | `GET /requests/{id}` | accepts a public id **or** `REQ-0147`; returns body, status, waiting on, proposal summary, files manifest (paths, sizes — no URLs) |
-| `requests.create` | `POST /requests` | idempotency key required |
-| `requests.update` | `PATCH /requests/{id}` | title, body, priority, project; `version` required |
+| `requests.list` | `GET /requests` | filters: status, kind, client_id, waiting_on; cursor paged |
+| `requests.get` | `GET /requests/{id}` | accepts a public id **or** `REQ-0147`; returns body, status, waiting on, transitions, conversation and, with `files:read`, the files manifest (paths, sizes — no URLs) |
+| `requests.create` | `POST /clients/{client}/requests` | idempotency key required |
+| `requests.update` | `PATCH /requests/{id}` | the details; `expected_version` required, stale → 409 |
 | `requests.comment` | `POST /requests/{id}/comments` | `internal` only for workspace members |
-| `requests.transition` | `POST /requests/{id}/transition` | `ask`, `withdraw`, `decline`, `approve_on_retainer`, `start`, `deliver`, `close`, `reopen`; each checked against the table and the caller's relationship |
-| `requests.assign` | `POST /requests/{id}/assign` | operator only; may grant a subcontractor |
-| `requests.proposal.draft` | `POST /requests/{id}/proposal` | creates a linked draft proposal; sending it reuses proposal tools |
+| `requests.transition` | `POST /requests/{id}/transition` | `transition` plus `expected_version`; each checked against the table and the caller's relationship |
+| `requests.assign` | *later slice* | operator only; may grant a subcontractor |
+| `requests.proposal.draft` | *later slice* | creates a linked draft proposal; sending it reuses proposal tools |
 | `requests.files.download_urls` | `POST /requests/{id}/files/download-urls` | signed GET URLs, see *Downloads* |
-| `requests.files.upload.declare` / `.sign_parts` / `.complete` / `.abort` | the upload routes above | an agent can attach build output or a log bundle |
+| `requests.files.upload.declare` | `POST /requests/{id}/uploads` | idempotency key required; see *Upload protocol* |
+| `requests.files.upload.sign_parts` / `.complete` / `.abort` | `POST /requests/{id}/uploads/{file}/parts` / `/complete` / `/abort` | only the uploader; an agent can attach build output or a log bundle |
+
+Slice 1 as built: the operations live in `ClientRequestOperations`, served by
+`AgentClientRequestController` over `ClientRequestApi` and the request file
+services, and the MCP tools (`AgentMcpRequestTools`) run their REST operation.
+`requests:write` implies `requests:read`. A deployment needs
+`SVC_CLIENT_REQUESTS_ENABLED` (and `SVC_REQUEST_FILES_ENABLED` for the file
+operations); while either is off its operations answer 404. Agent writes also
+need `AGENT_API_REQUEST_WRITES_ENABLED`, which the signed-in pages do not.
+
+**One route family for both sides.** The caller's side is decided per call
+by their relationship to the request: a member whose role operates the
+client acts for the workspace, a portal contact of the client acts for the
+client, and the optional `?side=workspace|client` narrows that to one (a
+caller without that relationship gets 404). The request pages are a client
+of the same API: they call these operations on the signed-in session, and
+every URL they hold (`create.url`, `comment_url`, `update_url`, each action's
+`url`, the files panel's `download_urls_url`) is a finished `/api/v1` URL
+with its `side` from the server. Only the local storage adapter's byte
+transfers (`request-files.local.put`/`.part`/`.get`) remain web routes.
 
 **No bytes in tool results.** File tools return URLs and metadata only; the
 agent fetches with its own HTTP client (`curl -o "$relative_path" "$url"`).
@@ -393,12 +414,11 @@ files → read the conversation → reply or log time.
 
 ## Security checklist
 
-- **Throttles** (`RouteThrottleCensusTest`): `web-writes` for ordinary
-  request writes; a dedicated `RateLimits::REQUEST_TRANSFERS` limiter for
-  declare/sign/complete/download-urls (part signing is chatty: budget it per
-  file, not per person); `RateLimits::COSTLY` for anything that emails
-  (submit, comment, transition). The agent API keeps
-  `RateLimits::AGENT_API_THROTTLE`.
+- **Throttles** (`RouteThrottleCensusTest`): every request and request-file
+  operation, browser or agent, is on the agent API and takes
+  `RateLimits::AGENT_API_THROTTLE`; the local adapter's byte transfers keep
+  `RateLimits::REQUEST_TRANSFERS`. Mail on submit, comment and transition
+  is a later slice and brings its own `RateLimits::COSTLY` bucket.
 - **Bounds** (`ValidationBoundsCensusTest`): every array has `max:`;
   `needed_by` has `after`/`before`; byte counts have `max`; part numbers
   `between:1,10000`; list windows capped in code.

@@ -7,6 +7,7 @@ use App\Models\ClientProject;
 use App\Models\ClientRequest;
 use App\Models\ClientRequestComment;
 use App\Models\ClientRequestEvent;
+use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Requests\RequestBudgetBand;
 use App\Support\Requests\RequestKind;
 use App\Support\Requests\RequestPriority;
@@ -70,7 +71,7 @@ final class RequestPresenter
             'budget_band_label' => $request->budget_band?->label(),
             'requested_by_name' => $request->requested_by_name,
             'decline_reason' => $request->decline_reason,
-            'version' => $request->lock_version,
+            'version' => AgentApiVersion::for($request),
             'steps' => RequestProgress::steps($request->status, RequestProgress::reached(
                 $request->reviewed_at !== null,
                 $request->approved_at !== null,
@@ -87,7 +88,7 @@ final class RequestPresenter
      */
     public function actions(ClientRequest $request, ClientCompany $company, RequestViewer $viewer): array
     {
-        $url = $viewer->transitionUrl($company, $request);
+        $url = $viewer->transitionUrl($request);
         $actions = [];
 
         foreach ($request->status->transitionsFor($viewer->side) as $transition) {

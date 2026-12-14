@@ -1,4 +1,4 @@
-import { Head, useForm } from '@inertiajs/react';
+import { Head } from '@inertiajs/react';
 import { PencilIcon } from 'lucide-react';
 import { useState } from 'react';
 import { FormField } from '@/components/form-field';
@@ -20,6 +20,7 @@ import type {
     RequestFormErrors,
 } from '@/components/requests/request-form-fields';
 import { RequestTimeline } from '@/components/requests/request-timeline';
+import { useRequestMutation } from '@/components/requests/use-request-mutation';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -51,54 +52,72 @@ function EditRequestForm({
     projectValue: string | null;
     onDone: () => void;
 }) {
-    const form = useForm<RequestFormData & { assignee: string }>({
-        ...requestFormFrom(request, projectValue),
-        assignee: assignee ?? '',
-    });
-    const errors = form.errors as RequestFormErrors;
+    const [data, setData] = useState<RequestFormData & { assignee: string }>(
+        () => ({
+            ...requestFormFrom(request, projectValue),
+            assignee: assignee ?? '',
+        }),
+    );
+    // Captured when the dialog opens: the version the edits were made against.
+    const [expectedVersion] = useState(request.version);
+    const mutation = useRequestMutation();
+    const errors: RequestFormErrors = mutation.errors;
+    const processing = mutation.locked;
+    const failure =
+        errors.expected_version ??
+        (Object.keys(errors).length === 0 ? mutation.failure : null);
 
     return (
         <form
             className="grid grid-cols-1 gap-5"
             onSubmit={(event) => {
                 event.preventDefault();
-                form.transform((data) => ({
-                    ...requestPayload(data),
-                    assignee: data.assignee === '' ? null : data.assignee,
-                    version: request.version,
-                }));
-                form.patch(url, { preserveScroll: true, onSuccess: onDone });
+                void mutation.run(
+                    'PATCH',
+                    url,
+                    {
+                        ...requestPayload(data),
+                        assignee: data.assignee === '' ? null : data.assignee,
+                        expected_version: expectedVersion,
+                    },
+                    { done: onDone },
+                );
             }}
         >
             <RequestFormFields
                 layout="compact"
-                data={form.data}
+                data={data}
                 errors={errors}
                 options={options}
-                disabled={form.processing}
-                setField={(field, value) => form.setData(field, value)}
+                disabled={processing}
+                setField={(field, value) =>
+                    setData((current) => ({ ...current, [field]: value }))
+                }
             />
             <FormField label="Assignee" error={errors.assignee}>
                 {(id, aria) => (
                     <OptionSelect
                         id={id}
                         {...aria}
-                        disabled={form.processing}
-                        value={form.data.assignee}
+                        disabled={processing}
+                        value={data.assignee}
                         options={selectOptions(options.assignees, 'Nobody')}
                         onValueChange={(value) =>
-                            form.setData('assignee', value)
+                            setData((current) => ({
+                                ...current,
+                                assignee: value,
+                            }))
                         }
                         className="sm:max-w-md"
                     />
                 )}
             </FormField>
-            {errors.version !== undefined && (
+            {failure !== null && failure !== undefined && (
                 <p
                     role="alert"
                     className="text-sm wrap-anywhere text-destructive"
                 >
-                    {errors.version}
+                    {failure}
                 </p>
             )}
             <DialogFooter>
@@ -107,13 +126,13 @@ function EditRequestForm({
                         <Button
                             type="button"
                             variant="outline"
-                            disabled={form.processing}
+                            disabled={processing}
                         >
                             Cancel
                         </Button>
                     }
                 />
-                <Button type="submit" disabled={form.processing}>
+                <Button type="submit" disabled={mutation.pending}>
                     Save details
                 </Button>
             </DialogFooter>

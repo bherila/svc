@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PortalRequestShow from '@/pages/portal/requests/show';
@@ -18,7 +18,7 @@ vi.mock('@inertiajs/react', async () =>
 );
 
 const COMMENTS =
-    '/portal/company-1/requests/0193f0a0-0000-7000-8000-000000000147/comments';
+    '/api/v1/workspaces/ws-1/requests/0193f0a0-0000-7000-8000-000000000147/comments?side=client';
 
 function props(
     overrides: Partial<PortalRequestShowProps> = {},
@@ -109,13 +109,42 @@ describe('portal request detail', () => {
         );
         await user.click(screen.getByRole('button', { name: 'Send' }));
 
+        await waitFor(() => expect(inertia.reloads).toBe(1));
         expect(inertia.visits).toEqual([
             expect.objectContaining({
                 method: 'post',
                 url: COMMENTS,
                 data: { body: 'The staging URL is staging.example.test.' },
+                key: expect.any(String),
             }),
         ]);
+        // The reply box empties once the page shows the posted reply.
+        expect(
+            screen.getByPlaceholderText('Reply to Synthetic Studio…'),
+        ).toHaveValue('');
+    });
+
+    it('keeps the reply and says why when the API refuses it', async () => {
+        const user = userEvent.setup();
+        inertia.respond(422, {
+            message: 'The body field is required.',
+            errors: { body: ['The body field is required.'] },
+        });
+        render(<PortalRequestShow {...props()} />);
+
+        await user.type(
+            screen.getByPlaceholderText('Reply to Synthetic Studio…'),
+            'Draft.',
+        );
+        await user.click(screen.getByRole('button', { name: 'Send' }));
+
+        expect(
+            await screen.findByText('The body field is required.'),
+        ).toBeInTheDocument();
+        expect(inertia.reloads).toBe(0);
+        expect(
+            screen.getByPlaceholderText('Reply to Synthetic Studio…'),
+        ).toHaveValue('Draft.');
     });
 
     it('has no composer when the server sends no comment URL', () => {
@@ -144,11 +173,15 @@ describe('portal request detail', () => {
             within(dialog).getByRole('button', { name: 'Withdraw request' }),
         );
 
+        await waitFor(() => expect(inertia.reloads).toBe(1));
         expect(inertia.visits).toEqual([
             expect.objectContaining({
                 method: 'post',
                 url: action().url,
-                data: { transition: 'withdraw', version: 7 },
+                data: {
+                    transition: 'withdraw',
+                    expected_version: detail().version,
+                },
             }),
         ]);
     });
@@ -180,9 +213,10 @@ describe('portal request detail', () => {
             within(dialog).getByRole('button', { name: 'Withdraw request' }),
         );
 
+        await waitFor(() => expect(inertia.visits).toHaveLength(1));
         expect(inertia.visits[0].data).toEqual({
             transition: 'withdraw',
-            version: 7,
+            expected_version: detail().version,
             message: 'Budget moved to next year.',
         });
     });

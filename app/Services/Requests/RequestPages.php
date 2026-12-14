@@ -100,7 +100,7 @@ final class RequestPages
             'counts' => $counts->operatorHeadline(),
             'empty' => $counts->emptyKind($rows->isEmpty()),
             'create' => $company === null ? null : [
-                'url' => route('requests.store', [$workspace, $company], absolute: false),
+                'url' => $viewer->storeUrl($company),
                 'options' => $this->presenter->formOptions($this->projectOptions($this->visibility->operatorProjects($user, $workspace, $company)), RequestFormLimits::for($workspace)),
             ],
         ];
@@ -125,11 +125,11 @@ final class RequestPages
         return [
             'request' => $this->presenter->detail($request, $company, $viewer),
             'timeline' => $this->timeline($request, $viewer),
-            'comment_url' => $viewer->commentUrl($company, $request),
+            'comment_url' => $viewer->commentUrl($request),
             'files' => $this->files->present($user, $request, RequestFileAudience::Operator),
             'can_comment_internally' => true,
             'actions' => $this->presenter->actions($request, $company, $viewer),
-            'update_url' => $open ? route('requests.update', [$workspace, $company, $request], absolute: false) : null,
+            'update_url' => $open ? $viewer->updateUrl($request) : null,
             'options' => [
                 ...$this->presenter->formOptions(
                     $this->projectOptions($this->visibility->operatorProjects($user, $workspace, $company)),
@@ -191,7 +191,7 @@ final class RequestPages
         $viewer = $this->portalViewer($user, $company);
 
         return [
-            'store_url' => route('portal.requests.store', $company, absolute: false),
+            'store_url' => $viewer->storeUrl($company),
             'options' => $this->presenter->formOptions($this->projectOptions($this->visibility->portalProjects($user, $company)), RequestFormLimits::for($viewer->workspace)),
             'workspace_name' => (string) $viewer->workspace->name,
         ];
@@ -210,7 +210,7 @@ final class RequestPages
         return [
             'request' => $this->presenter->detail($request, $company, $viewer),
             'timeline' => $this->timeline($request, $viewer),
-            'comment_url' => $request->status->isFinished() ? null : $viewer->commentUrl($company, $request),
+            'comment_url' => $request->status->isFinished() ? null : $viewer->commentUrl($request),
             'actions' => $this->presenter->actions($request, $company, $viewer),
             'files' => $this->files->present($user, $request, RequestFileAudience::Portal),
             'workspace_name' => (string) $viewer->workspace->name,

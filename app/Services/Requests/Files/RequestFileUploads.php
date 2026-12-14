@@ -42,6 +42,22 @@ final class RequestFileUploads
      */
     public function declare(User $actor, ClientRequest $request, RequestFileAudience $audience, DeclaredBatch $batch): array
     {
+        $recorded = $this->record($actor, $request, $audience, $batch);
+
+        return ['batch' => $recorded['batch'], 'uploads' => $this->open($recorded['files'])];
+    }
+
+    /**
+     * The database half of a declaration: check the paths, sizes and quota and
+     * record the batch and its pending files, in one transaction, without a
+     * call to storage. {@see self::open()} then talks to storage, after the
+     * rows commit, so a caller can wrap this half in its own transaction (an
+     * idempotency receipt) and never hold a lock across the network.
+     *
+     * @return array{batch: ClientRequestUploadBatch, files: list<ClientRequestFile>}
+     */
+    public function record(User $actor, ClientRequest $request, RequestFileAudience $audience, DeclaredBatch $batch): array
+    {
         $this->access->assertCanUpload($actor, $request, $audience);
         $limits = $this->limits();
 
@@ -97,22 +113,74 @@ final class RequestFileUploads
             return [$record, $files];
         });
 
-        $expires = $this->expires($workspace);
+        return ['batch' => $record, 'files' => $files];
+    }
+
+    /**
+     * The uploader's own declared files, by public id, in the order asked for:
+     * what a replayed declaration answers with. A file that is not theirs, or
+     * not this request's, is left out.
+     *
+     * @param  list<string>  $filePublicIds
+     * @return list<ClientRequestFile>
+     */
+    public function declared(User $actor, ClientRequest $request, RequestFileAudience $audience, array $filePublicIds): array
+    {
+        $this->access->assertCanUpload($actor, $request, $audience);
+        $files = $this->access->filesOf($request)->whereIn('public_id', $filePublicIds)
+            ->where('uploaded_by_user_id', $actor->id)->get()->keyBy('public_id');
+
+        return array_values(array_filter(array_map(static fn (string $id): ?ClientRequestFile => $files->get($id), $filePublicIds)));
+    }
+
+    /**
+     * The storage half of a declaration, after its rows have committed: one
+     * signed PUT for a small file, or a multipart upload opened for a large
+     * one. Safe to repeat: a multipart upload already open is reused, and a
+     * file no longer pending gets no transfer at all.
+     *
+     * @param  list<ClientRequestFile>  $files
+     * @return list<DeclaredUpload>
+     */
+    public function open(array $files): array
+    {
+        $limits = $this->limits();
         $uploads = [];
         foreach ($files as $file) {
-            if (! $limits->isMultipart($file->bytes)) {
-                $uploads[] = new DeclaredUpload($file, $this->store->presignPut($file->object_key, $file->media_type, $file->bytes, $expires), null, null);
+            $uploads[] = $this->openOne($file, $limits);
+        }
 
-                continue;
-            }
+        return $uploads;
+    }
+
+    private function openOne(ClientRequestFile $file, RequestFileLimits $limits): DeclaredUpload
+    {
+        if (! $limits->isMultipart($file->bytes)) {
+            return $file->state === ClientRequestFile::STATE_PENDING
+                ? new DeclaredUpload($file, $this->store->presignPut($file->object_key, $file->media_type, $file->bytes, $this->expires()), null, null)
+                : new DeclaredUpload($file, null, null, null);
+        }
+        if ($file->state === ClientRequestFile::STATE_PENDING && $file->multipart_upload_id === null) {
             // Opened after the rows commit: a failure here leaves a pending row for repair, never an untracked upload.
             $partSize = $limits->partSizeFor($file->bytes);
             $uploadId = $this->store->startMultipart($file->object_key, $file->media_type);
-            $file->forceFill(['multipart_upload_id' => $uploadId, 'part_size' => $partSize, 'state' => ClientRequestFile::STATE_UPLOADING])->save();
-            $uploads[] = new DeclaredUpload($file, null, $partSize, $limits->partCountFor($file->bytes, $partSize));
+            // One conditional update, as in settle(): the stored id is the cast's ciphertext.
+            $stored = (new ClientRequestFile)->forceFill(['multipart_upload_id' => $uploadId])->getAttributes()['multipart_upload_id'];
+            $claimed = ClientRequestFile::query()->where('workspace_id', $file->workspace_id)->where('client_request_id', $file->client_request_id)
+                ->whereKey($file->id)->where('state', ClientRequestFile::STATE_PENDING)->whereNull('multipart_upload_id')
+                ->update(['multipart_upload_id' => $stored, 'part_size' => $partSize, 'state' => ClientRequestFile::STATE_UPLOADING,
+                    'lock_version' => DB::raw('lock_version + 1'), 'updated_at' => $this->clock->instant()]);
+            if ($claimed === 0) {
+                // A concurrent repeat opened it first: keep theirs and drop this one.
+                $this->store->abortMultipart($file->object_key, $uploadId);
+            }
+            $file->refresh();
+        }
+        if ($file->state !== ClientRequestFile::STATE_UPLOADING || $file->part_size === null) {
+            return new DeclaredUpload($file, null, null, null);
         }
 
-        return ['batch' => $record, 'uploads' => $uploads];
+        return new DeclaredUpload($file, null, (int) $file->part_size, $limits->partCountFor($file->bytes, (int) $file->part_size));
     }
 
     /**
@@ -180,15 +248,27 @@ final class RequestFileUploads
         return $this->settle($file, ClientRequestFile::STATE_AVAILABLE, $facts->etag);
     }
 
-    /** Cancel the uploader's open upload and remove whatever already reached storage. */
-    public function abort(User $actor, ClientRequest $request, RequestFileAudience $audience, string $filePublicId): void
+    /**
+     * Cancel the uploader's open upload and remove whatever already reached
+     * storage. Repeating it is harmless: an upload the uploader already
+     * aborted answers as it stands.
+     */
+    public function abort(User $actor, ClientRequest $request, RequestFileAudience $audience, string $filePublicId): ClientRequestFile
     {
+        $this->access->assertCanUpload($actor, $request, $audience);
+        $aborted = $this->access->filesOf($request)->where('public_id', $filePublicId)->where('state', ClientRequestFile::STATE_DELETED)->first();
+        if ($aborted !== null) {
+            $this->access->assertUploader($actor, $aborted);
+
+            return $aborted;
+        }
         $file = $this->openUpload($actor, $request, $audience, $filePublicId);
         if ($file->isMultipart()) {
             $this->store->abortMultipart($file->object_key, (string) $file->multipart_upload_id);
         }
         $this->deleteQuietly($file->object_key);
-        $this->settle($file, ClientRequestFile::STATE_DELETED, null);
+
+        return $this->settle($file, ClientRequestFile::STATE_DELETED, null);
     }
 
     private function openUpload(User $actor, ClientRequest $request, RequestFileAudience $audience, string $filePublicId, bool $allowAvailable = false): ClientRequestFile

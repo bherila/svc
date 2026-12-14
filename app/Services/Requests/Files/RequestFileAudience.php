@@ -2,8 +2,10 @@
 
 namespace App\Services\Requests\Files;
 
+use App\Support\Requests\RequestSide;
+
 /**
- * The route family a person reaches a request's files through, and so the door
+ * The side a person reaches a request's files from, and so the door
  * that authorizes them: the workspace side (`ClientRequestPolicy::operate`) or
  * the client's portal (`ClientRequestPolicy::participate`). The portal never
  * falls back to operator authority, even for a person who holds both.
@@ -22,12 +24,12 @@ enum RequestFileAudience: string
         };
     }
 
-    /** The route name prefix of this family's file routes. */
-    public function routePrefix(): string
+    /** The side of the request this audience acts on, which the API names in `side`. */
+    public function side(): RequestSide
     {
         return match ($this) {
-            self::Operator => 'requests.',
-            self::Portal => 'portal.requests.',
+            self::Operator => RequestSide::Workspace,
+            self::Portal => RequestSide::Client,
         };
     }
 
@@ -40,8 +42,11 @@ enum RequestFileAudience: string
         };
     }
 
-    public static function fromRouteName(?string $name): self
+    public static function fromSide(RequestSide $side): self
     {
-        return str_starts_with((string) $name, 'portal.') ? self::Portal : self::Operator;
+        return match ($side) {
+            RequestSide::Workspace => self::Operator,
+            RequestSide::Client => self::Portal,
+        };
     }
 }

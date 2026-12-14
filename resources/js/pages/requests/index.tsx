@@ -1,4 +1,4 @@
-import { Head, useForm } from '@inertiajs/react';
+import { Head } from '@inertiajs/react';
 import { PlusIcon } from 'lucide-react';
 import { useState } from 'react';
 import {
@@ -15,6 +15,7 @@ import {
     RequestTable,
     RequestTabs,
 } from '@/components/requests/request-list';
+import { useRequestMutation } from '@/components/requests/use-request-mutation';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -38,39 +39,56 @@ function LogRequestForm({
     url: string;
     options: RequestFormOptions;
 }) {
-    const form = useForm<RequestFormData>(emptyRequestForm(options));
-    const errors = form.errors as RequestFormErrors;
+    const [data, setData] = useState<RequestFormData>(() =>
+        emptyRequestForm(options),
+    );
+    const mutation = useRequestMutation();
+    const errors: RequestFormErrors = mutation.errors;
+    const processing = mutation.locked;
+    const failure = Object.keys(errors).length === 0 ? mutation.failure : null;
 
     return (
         <form
             className="grid grid-cols-1 gap-5"
             onSubmit={(event) => {
                 event.preventDefault();
-                form.transform((data) => requestPayload(data));
-                form.post(url);
+                // The new request's own page is where the conversation continues.
+                void mutation.run('POST', url, requestPayload(data), {
+                    navigate: true,
+                });
             }}
         >
             <RequestFormFields
                 layout="compact"
-                data={form.data}
+                data={data}
                 errors={errors}
                 options={options}
-                disabled={form.processing}
-                setField={(field, value) => form.setData(field, value)}
+                disabled={processing}
+                setField={(field, value) =>
+                    setData((current) => ({ ...current, [field]: value }))
+                }
             />
+            {failure !== null && (
+                <p
+                    role="alert"
+                    className="text-sm wrap-anywhere text-destructive"
+                >
+                    {failure}
+                </p>
+            )}
             <DialogFooter>
                 <DialogClose
                     render={
                         <Button
                             type="button"
                             variant="outline"
-                            disabled={form.processing}
+                            disabled={processing}
                         >
                             Cancel
                         </Button>
                     }
                 />
-                <Button type="submit" disabled={form.processing}>
+                <Button type="submit" disabled={mutation.pending}>
                     Log request
                 </Button>
             </DialogFooter>

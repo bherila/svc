@@ -130,7 +130,6 @@ return [
         'invitations' => env('SVC_RATE_LIMIT_INVITATIONS'),
         'credentials' => env('SVC_RATE_LIMIT_CREDENTIALS'),
         'web-writes' => env('SVC_RATE_LIMIT_WEB_WRITES'),
-        'request-files' => env('SVC_RATE_LIMIT_REQUEST_FILES'),
         'request-transfers' => env('SVC_RATE_LIMIT_REQUEST_TRANSFERS'),
         'csp-reports' => env('SVC_RATE_LIMIT_CSP_REPORTS'),
         'payment-keys' => env('SVC_RATE_LIMIT_PAYMENT_KEYS'),

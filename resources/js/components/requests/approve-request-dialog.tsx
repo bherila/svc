@@ -1,7 +1,5 @@
-import type { Errors, Page } from '@inertiajs/core';
-import { router } from '@inertiajs/react';
 import { CheckIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { FormField } from '@/components/form-field';
 import {
     requestFormFrom,
@@ -19,18 +17,39 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { OptionSelect } from '@/components/ui/option-select';
+import { useUnknownWriteGuard } from '@/hooks/use-unknown-write-guard';
+import { apiRequest, newIdempotencyKey } from '@/lib/api';
+import type { ApiResult } from '@/lib/api';
+import { refreshPageProps } from '@/lib/refresh-page-props';
 import type {
     RequestAction,
     RequestDetail,
     RequestOption,
-    RequestShowProps,
 } from '@/types/requests';
 
-function versionOf(page: Page): number | null {
-    const request = (page.props as unknown as Partial<RequestShowProps>)
-        .request;
+type Saved = { version: string };
+type Errors = Partial<Record<string, string>>;
 
-    return typeof request?.version === 'number' ? request.version : null;
+/**
+ * One approval, held until its outcome is known: the project save and the
+ * approval each keep their idempotency key, so a retry after a lost answer
+ * replays what already happened instead of doing it again.
+ */
+type Attempt = {
+    project: string;
+    saveKey: string;
+    approveKey: string;
+    uncertain: boolean;
+    /** The version the project save produced, once it is confirmed. */
+    saved?: string;
+    approved: boolean;
+};
+
+function versionOf(result: Extract<ApiResult<Saved>, { ok: true }>) {
+    return typeof result.data?.version === 'string' &&
+        result.data.version.trim() !== ''
+        ? result.data.version
+        : null;
 }
 
 function ApproveForm({
@@ -53,72 +72,142 @@ function ApproveForm({
     const [project, setProject] = useState(projectValue ?? '');
     const [errors, setErrors] = useState<Errors>({});
     const [processing, setProcessing] = useState(false);
-    const failed = (next: Errors) => {
-        setErrors(next);
-        setProcessing(false);
+    const [unresolved, setUnresolved] = useState(false);
+    const attempt = useRef<Attempt | null>(null);
+
+    useUnknownWriteGuard(
+        () => attempt.current !== null && !attempt.current.approved,
+        () =>
+            setErrors({
+                expected_version:
+                    'Check the original change before leaving this page.',
+            }),
+    );
+
+    const refused = (
+        original: Attempt,
+        result: Extract<ApiResult<Saved>, { ok: false }>,
+    ) => {
+        setErrors({
+            expected_version: result.message,
+            ...Object.fromEntries(
+                Object.entries(result.errors ?? {}).map(([field, messages]) => [
+                    field,
+                    messages[0],
+                ]),
+            ),
+        });
+        original.uncertain ||=
+            result.status === 0 ||
+            result.status === 408 ||
+            result.status >= 500;
+        setUnresolved(original.uncertain);
+
+        if (!original.uncertain) {
+            attempt.current = null;
+        }
     };
 
-    const approve = (version: number) =>
-        router.post(
-            action.url,
-            { transition: action.key, version },
-            {
-                preserveScroll: true,
-                onSuccess: () => onDone(),
-                onError: failed,
-                onFinish: () => setProcessing(false),
-            },
-        );
-
-    const submit = () => {
+    const submit = async () => {
         if (project === '') {
             setErrors({ project: 'Choose the project this work goes to.' });
 
             return;
         }
 
+        attempt.current ??= {
+            project,
+            saveKey: newIdempotencyKey(),
+            approveKey: newIdempotencyKey(),
+            uncertain: false,
+            approved: false,
+        };
+        const original = attempt.current;
         setErrors({});
         setProcessing(true);
 
-        if (project === (projectValue ?? '') || updateUrl === null) {
-            approve(request.version);
+        try {
+            let version = original.saved ?? request.version;
 
-            return;
+            // The project first, then the approval against the version that
+            // save produced: approving with the version on screen would be
+            // refused as stale the moment the project change landed.
+            if (
+                original.saved === undefined &&
+                original.project !== (projectValue ?? '') &&
+                updateUrl !== null
+            ) {
+                const saved = await apiRequest<Saved>(
+                    'PATCH',
+                    updateUrl,
+                    {
+                        ...requestPayload(
+                            requestFormFrom(request, original.project),
+                        ),
+                        assignee,
+                        expected_version: request.version,
+                    },
+                    original.saveKey,
+                );
+
+                if (!saved.ok) {
+                    refused(original, saved);
+
+                    return;
+                }
+
+                const next = versionOf(saved);
+
+                if (next === null) {
+                    original.uncertain = true;
+                    setUnresolved(true);
+                    setErrors({
+                        expected_version:
+                            'The project was saved, but the request could not be reloaded. Check it before approving again.',
+                    });
+
+                    return;
+                }
+
+                original.saved = next;
+                version = next;
+            }
+
+            if (!original.approved) {
+                const approved = await apiRequest<Saved>(
+                    'POST',
+                    action.url,
+                    { transition: action.key, expected_version: version },
+                    original.approveKey,
+                );
+
+                if (!approved.ok) {
+                    refused(original, approved);
+
+                    return;
+                }
+
+                original.approved = true;
+            }
+
+            await refreshPageProps({ requireSuccess: true });
+            attempt.current = null;
+            setUnresolved(false);
+            onDone();
+        } catch {
+            original.uncertain = true;
+            setUnresolved(true);
+            setErrors({
+                expected_version:
+                    'The approval could not be confirmed on this page. Check the request before approving again.',
+            });
+        } finally {
+            setProcessing(false);
         }
-
-        // The project first, then the approval against the version that save
-        // produced: approving with the version on screen would be refused as
-        // stale the moment the project change landed.
-        router.patch(
-            updateUrl,
-            {
-                ...requestPayload(requestFormFrom(request, project)),
-                assignee,
-                version: request.version,
-            },
-            {
-                preserveState: true,
-                preserveScroll: true,
-                onSuccess: (page) => {
-                    const version = versionOf(page);
-
-                    if (version === null) {
-                        failed({
-                            version:
-                                'The project was saved, but the request could not be reloaded. Approve it again.',
-                        });
-
-                        return;
-                    }
-
-                    approve(version);
-                },
-                onError: failed,
-            },
-        );
     };
 
-    const otherErrors = ['version', 'transition', 'message']
+    const locked = processing || unresolved;
+    const otherErrors = ['expected_version', 'transition', 'message']
         .map((key) => errors[key])
         .filter((message): message is string => message !== undefined);
 
@@ -127,7 +216,7 @@ function ApproveForm({
             className="grid grid-cols-1 gap-4"
             onSubmit={(event) => {
                 event.preventDefault();
-                submit();
+                void submit();
             }}
         >
             <fieldset className="grid min-w-0 grid-cols-1 gap-3">
@@ -147,7 +236,7 @@ function ApproveForm({
                             <OptionSelect
                                 id={id}
                                 {...aria}
-                                disabled={processing || updateUrl === null}
+                                disabled={locked || updateUrl === null}
                                 placeholder="Choose a project"
                                 value={project}
                                 options={selectOptions(projects)}

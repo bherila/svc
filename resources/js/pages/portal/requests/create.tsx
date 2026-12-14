@@ -1,4 +1,5 @@
-import { Head, useForm } from '@inertiajs/react';
+import { Head } from '@inertiajs/react';
+import { useState } from 'react';
 import {
     emptyRequestForm,
     RequestFormFields,
@@ -8,6 +9,7 @@ import type {
     RequestFormData,
     RequestFormErrors,
 } from '@/components/requests/request-form-fields';
+import { useRequestMutation } from '@/components/requests/use-request-mutation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import WorkspaceShell from '@/layouts/workspace-shell';
@@ -26,8 +28,13 @@ export default function PortalRequestCreate({
     options,
     workspace_name: workspaceName,
 }: PortalRequestCreateProps) {
-    const form = useForm<RequestFormData>(emptyRequestForm(options));
-    const errors = form.errors as RequestFormErrors;
+    const [data, setData] = useState<RequestFormData>(() =>
+        emptyRequestForm(options),
+    );
+    const mutation = useRequestMutation();
+    const errors: RequestFormErrors = mutation.errors;
+    const processing = mutation.locked;
+    const failure = Object.keys(errors).length === 0 ? mutation.failure : null;
 
     return (
         <WorkspaceShell activeModule="requests">
@@ -43,8 +50,12 @@ export default function PortalRequestCreate({
                     className="grid min-w-0 flex-[999_1_32rem] grid-cols-1 gap-7"
                     onSubmit={(event) => {
                         event.preventDefault();
-                        form.transform((data) => requestPayload(data));
-                        form.post(storeUrl);
+                        void mutation.run(
+                            'POST',
+                            storeUrl,
+                            requestPayload(data),
+                            { navigate: true },
+                        );
                     }}
                 >
                     <div className="grid grid-cols-1 gap-1.5">
@@ -58,15 +69,29 @@ export default function PortalRequestCreate({
                     </div>
 
                     <RequestFormFields
-                        data={form.data}
+                        data={data}
                         errors={errors}
                         options={options}
-                        disabled={form.processing}
-                        setField={(field, value) => form.setData(field, value)}
+                        disabled={processing}
+                        setField={(field, value) =>
+                            setData((current) => ({
+                                ...current,
+                                [field]: value,
+                            }))
+                        }
                     />
 
+                    {failure !== null && (
+                        <p
+                            role="alert"
+                            className="text-sm wrap-anywhere text-destructive"
+                        >
+                            {failure}
+                        </p>
+                    )}
+
                     <div className="flex flex-wrap items-center gap-3 border-t border-border pt-5">
-                        <Button type="submit" disabled={form.processing}>
+                        <Button type="submit" disabled={mutation.pending}>
                             Submit request
                         </Button>
                         <span className="min-w-0 flex-1 basis-64 text-sm wrap-anywhere text-muted-foreground">

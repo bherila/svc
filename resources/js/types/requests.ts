@@ -82,7 +82,7 @@ export interface RequestDetail extends RequestSummary {
     budget_band_label: string | null;
     requested_by_name: string;
     decline_reason: string | null;
-    version: number; // lock_version, sent back on update/transition
+    version: string; // opaque API version, sent back as `expected_version` on update/transition
     steps: RequestStep[]; // Submitted, Reviewed, (Proposal sent — only when status is proposal_sent), Approved, In progress, Delivered; terminal side states shown by status badge
 }
 export interface RequestTimelineItem {
@@ -99,7 +99,7 @@ export interface RequestAction {
     key: string; // transition key
     label: string;
     description: string;
-    url: string; // POST { transition: key, version, message? }
+    url: string; // /api/v1 requests.transition: POST { transition: key, expected_version, message? }
     needs_message: boolean;
     message_label: string | null;
     tone: 'default' | 'primary' | 'destructive';
@@ -116,7 +116,7 @@ export interface PortalRequestsIndexProps {
 }
 // page `portal/requests/create`
 export interface PortalRequestCreateProps {
-    store_url: string;
+    store_url: string; // /api/v1 requests.create, side=client
     options: RequestFormOptions;
     workspace_name: string;
 }
@@ -124,7 +124,7 @@ export interface PortalRequestCreateProps {
 export interface PortalRequestShowProps {
     request: RequestDetail;
     timeline: RequestTimelineItem[];
-    comment_url: string | null;
+    comment_url: string | null; // /api/v1 requests.comment, side=client
     actions: RequestAction[];
     files: RequestFilesPanelProps | null; // null while request files are off
     workspace_name: string;
@@ -143,7 +143,7 @@ export interface RequestsIndexProps {
         in_progress: number;
     };
     empty: 'none_yet' | 'none_in_tab' | null;
-    create: { url: string; options: RequestFormOptions } | null; // client scope only, when the viewer may log one
+    create: { url: string; options: RequestFormOptions } | null; // client scope only, when the viewer may log one; url is /api/v1 requests.create, side=workspace
 }
 // page `requests/show`
 export interface RequestShowProps {
@@ -153,7 +153,7 @@ export interface RequestShowProps {
     can_comment_internally: boolean;
     files: RequestFilesPanelProps | null; // null while request files are off
     actions: RequestAction[];
-    update_url: string | null;
+    update_url: string | null; // /api/v1 requests.update: PATCH { ...fields, expected_version }
     options: RequestFormOptions & { assignees: RequestOption[] };
     assignee: string | null; // current value in options.assignees
     project_value: string | null; // current value in options.projects

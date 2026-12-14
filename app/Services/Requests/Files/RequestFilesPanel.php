@@ -28,6 +28,23 @@ final class RequestFilesPanel
      */
     public function present(User $viewer, ClientRequest $request, RequestFileAudience $audience): ?array
     {
+        $manifest = $this->manifest($viewer, $request, $audience);
+
+        return $manifest === null ? null : [
+            ...$manifest,
+            'download_urls_url' => RequestFileRoutes::downloadUrls($request, $audience),
+            'url_minutes' => RequestFileLimits::fromConfig()->urlMinutes,
+        ];
+    }
+
+    /**
+     * The files alone, with no URL: what a page lists and what the API's
+     * `requests.get` returns as the request's `files`.
+     *
+     * @return array{files: list<array{id: string, relative_path: string, name: string, bytes: int, media_type: string, preview: string|null, uploaded_at: string|null}>, file_count: int, total_bytes: int, unlisted_count: int}|null
+     */
+    public function manifest(User $viewer, ClientRequest $request, RequestFileAudience $audience): ?array
+    {
         if (! RequestFilesFeature::enabled() || ! $this->access->canView($viewer, $request, $audience)) {
             return null;
         }
@@ -53,8 +70,6 @@ final class RequestFilesPanel
             'file_count' => $count,
             'total_bytes' => $total,
             'unlisted_count' => max(0, $count - count($listed)),
-            'download_urls_url' => RequestFileRoutes::downloadUrls($request, $audience),
-            'url_minutes' => RequestFileLimits::fromConfig()->urlMinutes,
         ];
     }
 }

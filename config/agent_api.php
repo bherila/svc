@@ -22,6 +22,9 @@ return [
     // Service package writes (docs/service-packages.md) require this switch and the
     // outer workflow switch, and exist only while SVC_SERVICE_PACKAGES_ENABLED is on.
     'package_writes_enabled' => (bool) env('AGENT_API_PACKAGE_WRITES_ENABLED', false),
+    // Agent writes to client requests (docs/client-requests.md) require this switch and the
+    // outer workflow switch, and exist only while SVC_CLIENT_REQUESTS_ENABLED is on.
+    'request_writes_enabled' => (bool) env('AGENT_API_REQUEST_WRITES_ENABLED', false),
     // Project administration and membership changes require this nested cutover.
     'project_writes_enabled' => (bool) env('AGENT_API_PROJECT_WRITES_ENABLED', false),
     'collaboration_writes_enabled' => (bool) env('AGENT_API_COLLABORATION_WRITES_ENABLED', false),

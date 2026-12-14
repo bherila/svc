@@ -33,7 +33,11 @@ export interface RequestFilesPanelProps {
     total_bytes: number;
     /** Files beyond the page's listing limit, reachable through an agent. */
     unlisted_count: number;
-    /** POST `{ files: [id], disposition: 'inline' | 'attachment' }` here for signed URLs. */
+    /**
+     * The `/api/v1` requests.files.download_urls operation for this request and
+     * the viewer's side: POST `{ files: [id], disposition: 'inline' | 'attachment' }`
+     * on the session for signed URLs. The answer's URLs are expiring secrets.
+     */
     download_urls_url: string;
     url_minutes: number;
 }
