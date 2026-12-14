@@ -265,6 +265,8 @@ require __DIR__.'/shared-projects.php';
 require __DIR__.'/approvals.php';
 require __DIR__.'/packages.php';
 require __DIR__.'/submissions.php';
+require __DIR__.'/requests.php';
+require __DIR__.'/request-files.php';
 
 // Every portal route is reached by a client contact, so each carries the portal ceiling and
 // every write the lower writes ceiling. Added once here, after all route files are loaded,

@@ -51,6 +51,18 @@ return [
             'report' => true,
         ],
 
+        // Client request files (docs/client-requests.md, "Files"). Local by default, served
+        // only through LocalDirectTransferStore's signed routes, never `serve`d by Laravel.
+        // A deployment on R2 or Garage swaps this for the `s3` driver block in the design doc
+        // once league/flysystem-aws-s3-v3 is installed, and sets SVC_REQUEST_FILES_STORE=s3.
+        'svc_request_files' => [
+            'driver' => 'local',
+            'root' => env('SVC_REQUEST_FILES_ROOT') ?: storage_path('app/private/svc-request-files'),
+            'serve' => false,
+            'throw' => true,
+            'report' => true,
+        ],
+
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),

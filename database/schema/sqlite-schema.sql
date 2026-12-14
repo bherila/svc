@@ -3474,6 +3474,203 @@ CREATE TABLE "provider_identity_cutover"(
   primary key("id")
 );
 
+CREATE TABLE "client_request_counters"(
+  "workspace_id" integer not null,
+  "next_number" integer not null default '1',
+  "created_at" datetime,
+  "updated_at" datetime,
+  foreign key("workspace_id") references "workspaces"("id") on delete cascade,
+  primary key("workspace_id")
+);
+CREATE TABLE "client_requests"(
+  "id" integer primary key autoincrement not null,
+  "public_id" varchar not null,
+  "workspace_id" integer not null,
+  "client_company_id" integer not null,
+  "client_project_id" integer,
+  "number" integer not null,
+  "kind" varchar not null,
+  "status" varchar not null,
+  "priority" varchar not null,
+  "title" varchar not null,
+  "body" text not null,
+  "needed_by" date,
+  "budget_band" varchar,
+  "requested_by_user_id" integer,
+  "requested_by_name" varchar not null,
+  "assignee_user_id" integer,
+  "decline_reason" text,
+  "submitted_at" datetime not null,
+  "reviewed_at" datetime,
+  "approved_at" datetime,
+  "started_at" datetime,
+  "delivered_at" datetime,
+  "closed_at" datetime,
+  "lock_version" integer not null default '1',
+  "created_at" datetime,
+  "updated_at" datetime,
+  foreign key("workspace_id") references "workspaces"("id") on delete restrict,
+  foreign key("requested_by_user_id") references "users"("id") on delete set null,
+  foreign key("assignee_user_id") references "users"("id") on delete set null,
+  foreign key("workspace_id", "client_company_id") references "client_companies"("workspace_id", "id") on delete restrict,
+  foreign key("workspace_id", "client_project_id") references "client_projects"("workspace_id", "id") on delete restrict
+);
+CREATE UNIQUE INDEX "creq_ws_id_unique" on "client_requests"(
+  "workspace_id",
+  "id"
+);
+CREATE UNIQUE INDEX "creq_ws_number_unique" on "client_requests"(
+  "workspace_id",
+  "number"
+);
+CREATE INDEX "creq_ws_status_idx" on "client_requests"(
+  "workspace_id",
+  "status",
+  "number"
+);
+CREATE INDEX "creq_company_status_idx" on "client_requests"(
+  "workspace_id",
+  "client_company_id",
+  "status",
+  "number"
+);
+CREATE UNIQUE INDEX "client_requests_public_id_unique" on "client_requests"(
+  "public_id"
+);
+CREATE TABLE "client_request_comments"(
+  "id" integer primary key autoincrement not null,
+  "public_id" varchar not null,
+  "workspace_id" integer not null,
+  "client_request_id" integer not null,
+  "body" text not null,
+  "author_user_id" integer,
+  "author_name" varchar not null,
+  "author_side" varchar not null,
+  "is_internal" tinyint(1) not null default '0',
+  "lock_version" integer not null default '1',
+  "created_at" datetime,
+  "updated_at" datetime,
+  foreign key("workspace_id") references "workspaces"("id") on delete restrict,
+  foreign key("author_user_id") references "users"("id") on delete set null,
+  foreign key("workspace_id", "client_request_id") references "client_requests"("workspace_id", "id") on delete restrict
+);
+CREATE UNIQUE INDEX "creqc_ws_id_unique" on "client_request_comments"(
+  "workspace_id",
+  "id"
+);
+CREATE INDEX "creqc_request_idx" on "client_request_comments"(
+  "workspace_id",
+  "client_request_id",
+  "id"
+);
+CREATE UNIQUE INDEX "client_request_comments_public_id_unique" on "client_request_comments"(
+  "public_id"
+);
+CREATE TABLE "client_request_events"(
+  "id" integer primary key autoincrement not null,
+  "public_id" varchar not null,
+  "workspace_id" integer not null,
+  "client_request_id" integer not null,
+  "type" varchar not null,
+  "from_status" varchar,
+  "to_status" varchar,
+  "actor_user_id" integer,
+  "actor_name" varchar not null,
+  "actor_side" varchar not null,
+  "detail" varchar,
+  "is_internal" tinyint(1) not null default '0',
+  "lock_version" integer not null default '1',
+  "created_at" datetime,
+  foreign key("workspace_id") references "workspaces"("id") on delete restrict,
+  foreign key("actor_user_id") references "users"("id") on delete set null,
+  foreign key("workspace_id", "client_request_id") references "client_requests"("workspace_id", "id") on delete restrict
+);
+CREATE UNIQUE INDEX "creqe_ws_id_unique" on "client_request_events"(
+  "workspace_id",
+  "id"
+);
+CREATE INDEX "creqe_request_idx" on "client_request_events"(
+  "workspace_id",
+  "client_request_id",
+  "id"
+);
+CREATE UNIQUE INDEX "client_request_events_public_id_unique" on "client_request_events"(
+  "public_id"
+);
+CREATE TABLE "client_request_upload_batches"(
+  "id" integer primary key autoincrement not null,
+  "public_id" varchar not null,
+  "workspace_id" integer not null,
+  "client_request_id" integer not null,
+  "root_name" text,
+  "file_count" integer not null,
+  "total_bytes" integer not null,
+  "created_by_user_id" integer,
+  "lock_version" integer not null default '1',
+  "created_at" datetime,
+  "updated_at" datetime,
+  foreign key("workspace_id") references "workspaces"("id") on delete restrict,
+  foreign key("created_by_user_id") references "users"("id") on delete set null,
+  foreign key("workspace_id", "client_request_id") references "client_requests"("workspace_id", "id") on delete restrict
+);
+CREATE UNIQUE INDEX "crub_ws_id_unique" on "client_request_upload_batches"(
+  "workspace_id",
+  "id"
+);
+CREATE INDEX "crub_ws_request_idx" on "client_request_upload_batches"(
+  "workspace_id",
+  "client_request_id"
+);
+CREATE UNIQUE INDEX "client_request_upload_batches_public_id_unique" on "client_request_upload_batches"(
+  "public_id"
+);
+CREATE TABLE "client_request_files"(
+  "id" integer primary key autoincrement not null,
+  "public_id" varchar not null,
+  "workspace_id" integer not null,
+  "client_request_id" integer not null,
+  "client_request_comment_id" integer,
+  "upload_batch_id" integer not null,
+  "relative_path" text not null,
+  "display_name" text not null,
+  "media_type" varchar not null,
+  "bytes" integer not null,
+  "object_key" varchar not null,
+  "etag" varchar,
+  "sha256" varchar,
+  "state" varchar not null default 'pending',
+  "multipart_upload_id" text,
+  "part_size" integer,
+  "uploaded_by_user_id" integer,
+  "completed_at" datetime,
+  "lock_version" integer not null default '1',
+  "created_at" datetime,
+  "updated_at" datetime,
+  foreign key("workspace_id") references "workspaces"("id") on delete restrict,
+  foreign key("uploaded_by_user_id") references "users"("id") on delete set null,
+  foreign key("workspace_id", "client_request_id") references "client_requests"("workspace_id", "id") on delete restrict,
+  foreign key("workspace_id", "client_request_comment_id") references "client_request_comments"("workspace_id", "id") on delete restrict,
+  foreign key("workspace_id", "upload_batch_id") references "client_request_upload_batches"("workspace_id", "id") on delete restrict
+);
+CREATE UNIQUE INDEX "crf_ws_id_unique" on "client_request_files"(
+  "workspace_id",
+  "id"
+);
+CREATE INDEX "crf_ws_request_state_idx" on "client_request_files"(
+  "workspace_id",
+  "client_request_id",
+  "state"
+);
+CREATE INDEX "crf_state_created_idx" on "client_request_files"(
+  "state",
+  "created_at"
+);
+CREATE UNIQUE INDEX "client_request_files_public_id_unique" on "client_request_files"(
+  "public_id"
+);
+CREATE UNIQUE INDEX "client_request_files_object_key_unique" on "client_request_files"(
+  "object_key"
+);
 INSERT INTO migrations VALUES(1,'0001_01_01_000000_create_users_table',1);
 INSERT INTO migrations VALUES(2,'0001_01_01_000001_create_cache_table',1);
 INSERT INTO migrations VALUES(3,'0001_01_01_000002_create_jobs_table',1);
@@ -3619,3 +3816,5 @@ INSERT INTO migrations VALUES(142,'2026_11_20_090000_create_client_email_budget_
 INSERT INTO migrations VALUES(143,'2026_11_21_090000_add_pricing_basis_to_client_invoices',1);
 INSERT INTO migrations VALUES(144,'2026_11_22_090000_create_client_agreement_revisions',1);
 INSERT INTO migrations VALUES(145,'2026_11_18_000000_create_provider_identity_cutover_table',1);
+INSERT INTO migrations VALUES(146,'2026_12_15_000000_create_client_requests',1);
+INSERT INTO migrations VALUES(147,'2026_12_15_000100_create_client_request_files',1);

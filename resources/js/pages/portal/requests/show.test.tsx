@@ -38,6 +38,7 @@ function props(
         ],
         comment_url: COMMENTS,
         actions: [action()],
+        files: null,
         workspace_name: 'Synthetic Studio',
         ...overrides,
     };

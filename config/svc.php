@@ -34,6 +34,12 @@ return [
         'enabled' => (bool) env('SVC_SERVICE_PACKAGES_ENABLED', false),
     ],
 
+    // Client requests (docs/client-requests.md). Off by default: while off, every
+    // request page and write answers 404 and no navigation entry points at one.
+    'client_requests' => [
+        'enabled' => (bool) env('SVC_CLIENT_REQUESTS_ENABLED', false),
+    ],
+
     // The daily scheduled `svc:finance:sync-processor-movements --apply` runs
     // (#511). Off by default: dispute recovery can change dispute state and
     // invoice receivables, so a deployment previews first and enables the
@@ -92,6 +98,28 @@ return [
         'daily_recipients' => env('SVC_CLIENT_EMAIL_DAILY_RECIPIENTS'),
     ],
 
+    // Files attached to client requests (docs/client-requests.md, "Files"). Bytes move
+    // directly between the browser or agent and the `svc_request_files` disk through
+    // signed URLs; SVC only signs and records. Off by default, and unreachable while
+    // `client_requests.enabled` is off as well. `store` picks the DirectTransferStore:
+    // `local` serves signed URLs from SVC itself (local development, CI); `s3` presigns
+    // against an S3-compatible bucket (R2, Garage) and needs league/flysystem-aws-s3-v3.
+    'request_files' => [
+        'enabled' => (bool) env('SVC_REQUEST_FILES_ENABLED', false),
+        'disk' => env('SVC_REQUEST_FILES_DISK', 'svc_request_files'),
+        'store' => env('SVC_REQUEST_FILES_STORE', 'local'),
+        // Largest single file. 50 GiB.
+        'max_file_bytes' => (int) env('SVC_REQUEST_FILE_MAX_BYTES', 53687091200),
+        // Files up to this size go up in one signed PUT; larger ones in parts. 100 MiB.
+        'single_part_max_bytes' => (int) env('SVC_REQUEST_FILE_SINGLE_PART_MAX_BYTES', 104857600),
+        // The smallest part of a multipart upload, raised so no file needs more than 10,000. 64 MiB.
+        'part_bytes' => (int) env('SVC_REQUEST_FILE_PART_BYTES', 67108864),
+        // Stored plus declared bytes a workspace may hold in request files; 0 means no limit.
+        'workspace_quota_bytes' => (int) env('SVC_REQUEST_FILES_WORKSPACE_QUOTA_BYTES', 0),
+        // How long a signed upload or download URL lives, in minutes.
+        'url_minutes' => 15,
+    ],
+
     // Attempts per minute for the named limiters in App\Support\Http\RateLimits.
     // Unset (or not a positive number) keeps the generous default.
     'rate_limits' => [
@@ -102,6 +130,8 @@ return [
         'invitations' => env('SVC_RATE_LIMIT_INVITATIONS'),
         'credentials' => env('SVC_RATE_LIMIT_CREDENTIALS'),
         'web-writes' => env('SVC_RATE_LIMIT_WEB_WRITES'),
+        'request-files' => env('SVC_RATE_LIMIT_REQUEST_FILES'),
+        'request-transfers' => env('SVC_RATE_LIMIT_REQUEST_TRANSFERS'),
         'csp-reports' => env('SVC_RATE_LIMIT_CSP_REPORTS'),
         'payment-keys' => env('SVC_RATE_LIMIT_PAYMENT_KEYS'),
         'documents' => env('SVC_RATE_LIMIT_DOCUMENTS'),

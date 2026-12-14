@@ -2,6 +2,7 @@
 
 namespace App\Services\Navigation;
 
+use App\Http\Middleware\EnsureClientRequestsEnabled;
 use App\Http\Middleware\EnsureServicePackagesEnabled;
 use App\Models\ClientCompany;
 use App\Models\ClientCompanyMembership;
@@ -171,6 +172,8 @@ final class WorkspaceNavigationFactory
             myWork: $isMember && (! $manages || $edition->isLight()) ? route('workspaces.my-work', $workspace, absolute: false) : null,
             submissions: $isMember && $edition->isLight() ? route('workspaces.submissions', $workspace, absolute: false) : null,
             timesheet: $isMember && $edition->isLight() ? route('workspaces.timesheet', $workspace, absolute: false) : null,
+            // Every request of the clients this member reaches, while the feature is on.
+            requests: $isMember && EnsureClientRequestsEnabled::enabled() ? route('requests.workspace.index', $workspace, absolute: false) : null,
         );
     }
 
@@ -236,6 +239,7 @@ final class WorkspaceNavigationFactory
             expenses: route('clients.expenses', $parameters, absolute: false),
             notes: route('collaboration.index', [...$parameters, 'kind' => 'note'], absolute: false),
             discussions: route('collaboration.index', [...$parameters, 'kind' => 'discussion'], absolute: false),
+            requests: EnsureClientRequestsEnabled::enabled() ? route('requests.client.index', $parameters, absolute: false) : null,
         );
     }
 
@@ -268,6 +272,7 @@ final class WorkspaceNavigationFactory
             billing: route('portal.billing', $company, absolute: false),
             // A route of a feature that is switched off is not a destination (X-1).
             services: EnsureServicePackagesEnabled::enabled() ? route('portal.services', $company, absolute: false) : null,
+            requests: EnsureClientRequestsEnabled::enabled() ? route('portal.requests.index', $company, absolute: false) : null,
         );
     }
 

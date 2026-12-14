@@ -1,0 +1,246 @@
+<?php
+
+namespace App\Services\Requests\Files;
+
+use App\Models\ClientRequest;
+use App\Models\ClientRequestFile;
+use App\Models\ClientRequestUploadBatch;
+use App\Models\User;
+use App\Models\Workspace;
+use App\Support\Concurrency\Locks;
+use App\Support\WorkspaceClock;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Throwable;
+
+/**
+ * The upload protocol (docs/client-requests.md, "Upload protocol"): declare,
+ * sign parts, complete, abort. SVC signs and records; bytes go straight from
+ * the uploader to storage.
+ *
+ * Network calls to storage are never made while a row lock is held: a
+ * completion talks to storage first and then records the outcome with one
+ * conditional update that applies only while the file is still open.
+ *
+ * Nothing is dispatched to a queue (the deployment runs no worker); abandoned
+ * uploads are the repair command's.
+ */
+final class RequestFileUploads
+{
+    public function __construct(
+        private readonly DirectTransferStore $store,
+        private readonly RequestFileAccess $access,
+        private readonly WorkspaceClock $clock = new WorkspaceClock,
+        private readonly ?RequestFileLimits $limits = null,
+    ) {}
+
+    /**
+     * Record a batch of pending files and hand back what to do with each.
+     *
+     * @return array{batch: ClientRequestUploadBatch, uploads: list<DeclaredUpload>}
+     */
+    public function declare(User $actor, ClientRequest $request, RequestFileAudience $audience, DeclaredBatch $batch): array
+    {
+        $this->access->assertCanUpload($actor, $request, $audience);
+        $limits = $this->limits();
+
+        try {
+            $paths = RelativePathNormalizer::normalizeBatch(array_map(static fn (DeclaredFile $file): string => $file->relativePath, $batch->files));
+        } catch (InvalidRelativePath $invalid) {
+            throw ValidationException::withMessages(['files.'.($invalid->index ?? 0).'.relative_path' => [$invalid->getMessage()]]);
+        }
+        foreach ($batch->files as $index => $file) {
+            if ($file->bytes < 0 || $file->bytes > $limits->maxFileBytes) {
+                throw ValidationException::withMessages(['files.'.$index.'.bytes' => ['This file is larger than a request file may be.']]);
+            }
+        }
+
+        $workspace = Workspace::query()->whereKey($request->workspace_id)->firstOrFail();
+        $declaredBytes = $batch->totalBytes();
+
+        [$record, $files] = DB::transaction(function () use ($actor, $request, $batch, $paths, $declaredBytes, $limits, $workspace): array {
+            // Serialises declarations on one request, so its quota check and rows are one decision.
+            $locked = ClientRequest::query()->where('workspace_id', $request->workspace_id)->whereKey($request->id)
+                ->tap(Locks::forUpdate())->firstOrFail();
+            $stored = (int) ClientRequestFile::query()->where('workspace_id', $locked->workspace_id)
+                ->whereIn('state', ClientRequestFile::QUOTA_STATES)->sum('bytes');
+            if (! $limits->withinQuota($stored, $declaredBytes)) {
+                throw ValidationException::withMessages(['files' => ['These files would take the workspace past its storage allowance.']]);
+            }
+
+            $record = ClientRequestUploadBatch::query()->create([
+                'workspace_id' => $locked->workspace_id,
+                'client_request_id' => $locked->id,
+                'root_name' => $batch->rootName,
+                'file_count' => count($batch->files),
+                'total_bytes' => $declaredBytes,
+                'created_by_user_id' => $actor->id,
+            ]);
+            $files = [];
+            foreach ($batch->files as $index => $declared) {
+                $files[] = ClientRequestFile::query()->create([
+                    'workspace_id' => $locked->workspace_id,
+                    'client_request_id' => $locked->id,
+                    'upload_batch_id' => $record->id,
+                    'relative_path' => $paths[$index],
+                    'display_name' => RelativePathNormalizer::basename($paths[$index]),
+                    'media_type' => $declared->mediaType,
+                    'bytes' => $declared->bytes,
+                    'object_key' => RequestFileKeys::mint($workspace->public_id, $locked->public_id),
+                    'sha256' => $declared->sha256,
+                    'state' => ClientRequestFile::STATE_PENDING,
+                    'uploaded_by_user_id' => $actor->id,
+                ]);
+            }
+
+            return [$record, $files];
+        });
+
+        $expires = $this->expires($workspace);
+        $uploads = [];
+        foreach ($files as $file) {
+            if (! $limits->isMultipart($file->bytes)) {
+                $uploads[] = new DeclaredUpload($file, $this->store->presignPut($file->object_key, $file->media_type, $file->bytes, $expires), null, null);
+
+                continue;
+            }
+            // Opened after the rows commit: a failure here leaves a pending row for repair, never an untracked upload.
+            $partSize = $limits->partSizeFor($file->bytes);
+            $uploadId = $this->store->startMultipart($file->object_key, $file->media_type);
+            $file->forceFill(['multipart_upload_id' => $uploadId, 'part_size' => $partSize, 'state' => ClientRequestFile::STATE_UPLOADING])->save();
+            $uploads[] = new DeclaredUpload($file, null, $partSize, $limits->partCountFor($file->bytes, $partSize));
+        }
+
+        return ['batch' => $record, 'uploads' => $uploads];
+    }
+
+    /**
+     * Signed PUTs for up to 100 parts of the uploader's own multipart upload.
+     *
+     * @param  list<int>  $partNumbers
+     * @return list<SignedTransfer>
+     */
+    public function signParts(User $actor, ClientRequest $request, RequestFileAudience $audience, string $filePublicId, array $partNumbers): array
+    {
+        $file = $this->openUpload($actor, $request, $audience, $filePublicId);
+        if (! $file->isMultipart() || $file->state !== ClientRequestFile::STATE_UPLOADING) {
+            throw ValidationException::withMessages(['parts' => ['This file is uploaded in one request, not in parts.']]);
+        }
+        $count = $this->limits()->partCountFor($file->bytes, (int) $file->part_size);
+        $partNumbers = array_values(array_unique($partNumbers));
+        if ($partNumbers === [] || count($partNumbers) > RequestFileLimits::MAX_PARTS_PER_SIGNING) {
+            throw ValidationException::withMessages(['parts' => ['Ask for between 1 and 100 parts at a time.']]);
+        }
+        foreach ($partNumbers as $part) {
+            if ($part < 1 || $part > $count) {
+                throw ValidationException::withMessages(['parts' => ["This file has parts 1 to {$count}."]]);
+            }
+        }
+
+        return $this->store->presignParts($file->object_key, (string) $file->multipart_upload_id, $partNumbers, $this->expires());
+    }
+
+    /**
+     * Finish the uploader's upload: join the parts, check the object against
+     * the declaration and make it available. A missing or wrong-sized object is
+     * deleted, the file marked failed, and the call refused.
+     *
+     * @param  list<array{part: int, etag: string}>  $parts  the parts, for a multipart upload; empty for a single PUT
+     */
+    public function complete(User $actor, ClientRequest $request, RequestFileAudience $audience, string $filePublicId, array $parts): ClientRequestFile
+    {
+        $file = $this->openUpload($actor, $request, $audience, $filePublicId, allowAvailable: true);
+        if ($file->state === ClientRequestFile::STATE_AVAILABLE) {
+            return $file;
+        }
+
+        if ($file->isMultipart()) {
+            if ($parts === []) {
+                throw ValidationException::withMessages(['parts' => ['List the parts you uploaded, with the ETag storage returned for each.']]);
+            }
+            try {
+                $this->store->completeMultipart($file->object_key, (string) $file->multipart_upload_id, $parts);
+            } catch (TransferRefused $refused) {
+                throw ValidationException::withMessages(['parts' => [$refused->getMessage()]]);
+            }
+        }
+
+        $facts = $this->store->head($file->object_key);
+        if ($facts === null || $facts->bytes !== $file->bytes) {
+            $this->deleteQuietly($file->object_key);
+            $this->settle($file, ClientRequestFile::STATE_FAILED, null);
+
+            throw ValidationException::withMessages(['file' => [$facts === null
+                ? 'Nothing arrived in storage for this file. Declare it again to retry.'
+                : sprintf('Storage received %s bytes, but %s were declared. Declare the file again to retry.', number_format($facts->bytes), number_format($file->bytes)),
+            ]]);
+        }
+
+        return $this->settle($file, ClientRequestFile::STATE_AVAILABLE, $facts->etag);
+    }
+
+    /** Cancel the uploader's open upload and remove whatever already reached storage. */
+    public function abort(User $actor, ClientRequest $request, RequestFileAudience $audience, string $filePublicId): void
+    {
+        $file = $this->openUpload($actor, $request, $audience, $filePublicId);
+        if ($file->isMultipart()) {
+            $this->store->abortMultipart($file->object_key, (string) $file->multipart_upload_id);
+        }
+        $this->deleteQuietly($file->object_key);
+        $this->settle($file, ClientRequestFile::STATE_DELETED, null);
+    }
+
+    private function openUpload(User $actor, ClientRequest $request, RequestFileAudience $audience, string $filePublicId, bool $allowAvailable = false): ClientRequestFile
+    {
+        $this->access->assertCanUpload($actor, $request, $audience);
+        $states = $allowAvailable ? [...ClientRequestFile::OPEN_STATES, ClientRequestFile::STATE_AVAILABLE] : ClientRequestFile::OPEN_STATES;
+        $file = $this->access->filesOf($request)->where('public_id', $filePublicId)->whereIn('state', $states)->first();
+        abort_if($file === null, 404);
+        $this->access->assertUploader($actor, $file);
+
+        return $file;
+    }
+
+    /**
+     * Record the outcome only if the file is still open: one conditional update,
+     * so a concurrent completion or abort settles it once and the loser reads
+     * what the winner wrote. No row lock is needed, and none is held while
+     * storage is called.
+     */
+    private function settle(ClientRequestFile $file, string $state, ?string $etag): ClientRequestFile
+    {
+        $scoped = static fn () => ClientRequestFile::query()->where('workspace_id', $file->workspace_id)
+            ->where('client_request_id', $file->client_request_id)->whereKey($file->id);
+
+        $scoped()->whereIn('state', ClientRequestFile::OPEN_STATES)->update([
+            'state' => $state,
+            'etag' => $etag,
+            'multipart_upload_id' => null,
+            'completed_at' => $state === ClientRequestFile::STATE_AVAILABLE ? $this->clock->instant() : null,
+            'lock_version' => DB::raw('lock_version + 1'),
+            'updated_at' => $this->clock->instant(),
+        ]);
+
+        return $scoped()->firstOrFail();
+    }
+
+    private function deleteQuietly(string $key): void
+    {
+        try {
+            $this->store->delete($key);
+        } catch (Throwable) {
+            // The repair command finds an object whose row is failed or deleted.
+        }
+    }
+
+    private function expires(?Workspace $workspace = null): CarbonImmutable
+    {
+        return $this->clock->now($workspace)->addMinutes($this->limits()->urlMinutes);
+    }
+
+    private function limits(): RequestFileLimits
+    {
+        return $this->limits ?? RequestFileLimits::fromConfig();
+    }
+}

@@ -1,3 +1,4 @@
+import type { RequestFilesPanelProps } from '@/types/request-files';
 /**
  * Client requests (slice 1): the props the server sends the request pages.
  *
@@ -125,6 +126,7 @@ export interface PortalRequestShowProps {
     timeline: RequestTimelineItem[];
     comment_url: string | null;
     actions: RequestAction[];
+    files: RequestFilesPanelProps | null; // null while request files are off
     workspace_name: string;
 }
 // page `requests/index`
@@ -149,6 +151,7 @@ export interface RequestShowProps {
     timeline: RequestTimelineItem[];
     comment_url: string | null;
     can_comment_internally: boolean;
+    files: RequestFilesPanelProps | null; // null while request files are off
     actions: RequestAction[];
     update_url: string | null;
     options: RequestFormOptions & { assignees: RequestOption[] };

@@ -138,7 +138,17 @@ Workspace, ClientProject, WorkspaceMembership,
 Workspace, WorkspaceMembership, ClientPortalInvitation         invitation resend, revocation
 Workspace, ClientProject, WorkspaceMembership,
     ClientPortalInvitation, ClientCompanyMembership            invitation applied at sign-in
+ClientRequestCounter                                           request submission (numbering)
+ClientRequest                                                  request edit, transition, comment
 ```
+
+Client requests (docs/client-requests.md) take one lock per transaction today.
+Submitting one upserts and locks its workspace's `client_request_counters`
+row - a key of its own, not the workspace row the agent receipt insert's
+foreign key check share-locks - and every later act locks only the request.
+Both sit after the numbering rows and before `client_tasks`, where a later
+slice reaches them: accepting a request's proposal locks the proposal and then
+the request, and approval may create tasks under the request's lock.
 
 ## The known inversions
 

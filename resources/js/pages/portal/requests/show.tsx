@@ -1,4 +1,5 @@
 import { Head } from '@inertiajs/react';
+import { RequestFilesPanel } from '@/components/requests/files/request-files-panel';
 import { RequestActions } from '@/components/requests/request-actions';
 import { RequestComposer } from '@/components/requests/request-composer';
 import {
@@ -29,6 +30,7 @@ export default function PortalRequestShow({
     timeline,
     comment_url: commentUrl,
     actions,
+    files,
     workspace_name: workspaceName,
 }: PortalRequestShowProps) {
     return (
@@ -74,6 +76,7 @@ export default function PortalRequestShow({
 
                     <aside className="grid min-w-0 flex-[1_1_18rem] grid-cols-1 gap-4 lg:max-w-sm">
                         <RequestFacts request={request} showAssignee={false} />
+                        <RequestFilesPanel panel={files} />
                         {actions.length > 0 && (
                             <Card>
                                 <CardHeader>

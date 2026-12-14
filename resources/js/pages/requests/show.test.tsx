@@ -78,6 +78,7 @@ function props(overrides: Partial<RequestShowProps> = {}): RequestShowProps {
         ],
         comment_url: `${BASE}/comments`,
         can_comment_internally: true,
+        files: null,
         actions: ACTIONS,
         update_url: BASE,
         options: {

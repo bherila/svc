@@ -38,6 +38,15 @@ final class RateLimits
         // participation, reviewer grants, cross-workspace approvals, signing an agreement, the
         // edition switch). Per person.
         'web-writes' => 60,
+        // Client request files (docs/client-requests.md): declaring uploads, signing their parts,
+        // completing them and asking for download URLs. One upload of a folder is a declare, a
+        // parts call per hundred parts and a complete per file, so the ceiling is per person and
+        // well above web-writes.
+        'request-files' => 300,
+        // The local store's signed transfer URLs - what a bucket would answer. No session, so
+        // per address; the signature (15 minutes, bound to one key, size and type) is the
+        // credential. A folder upload sends one PUT per file or part.
+        'request-transfers' => 600,
     ];
 
     /**

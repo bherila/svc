@@ -128,15 +128,11 @@ export function RequestTable({
                             <TableCell className="align-top">
                                 {request.client === null ? (
                                     '—'
-                                ) : request.client.url === null ? (
-                                    request.client.name
                                 ) : (
-                                    <Link
-                                        href={request.client.url}
-                                        className="underline-offset-4 hover:underline"
-                                    >
-                                        {request.client.name}
-                                    </Link>
+                                    <IdentityLink
+                                        name={request.client.name}
+                                        url={request.client.url}
+                                    />
                                 )}
                             </TableCell>
                         )}
@@ -158,21 +154,24 @@ export function RequestTable({
                         </TableCell>
                         {showAssignee && (
                             <TableCell className="align-top text-muted-foreground">
-                                {request.assignee_name ?? '—'}
+                                {request.assignee_name === null ? (
+                                    '—'
+                                ) : (
+                                    <IdentityLink
+                                        name={request.assignee_name}
+                                        url={null}
+                                    />
+                                )}
                             </TableCell>
                         )}
                         <TableCell className="align-top">
                             {request.project === null ? (
                                 <span className="text-muted-foreground">—</span>
-                            ) : request.project.url === null ? (
-                                request.project.name
                             ) : (
-                                <Link
-                                    href={request.project.url}
-                                    className="underline-offset-4 hover:underline"
-                                >
-                                    {request.project.name}
-                                </Link>
+                                <IdentityLink
+                                    name={request.project.name}
+                                    url={request.project.url}
+                                />
                             )}
                         </TableCell>
                         <TableCell className="align-top text-muted-foreground tabular-nums">
@@ -197,5 +196,31 @@ export function NextPage({ url }: { url: string | null }) {
                 More requests
             </Link>
         </nav>
+    );
+}
+
+/**
+ * A client, project or person named in a row: an identity string, so it is
+ * cut short in the table and the full value is its title and one click away.
+ */
+function IdentityLink({ name, url }: { name: string; url: string | null }) {
+    const className = 'block max-w-48 truncate';
+
+    if (url === null) {
+        return (
+            <span className={className} title={name}>
+                {name}
+            </span>
+        );
+    }
+
+    return (
+        <Link
+            href={url}
+            title={name}
+            className={cn(className, 'underline-offset-4 hover:underline')}
+        >
+            {name}
+        </Link>
     );
 }

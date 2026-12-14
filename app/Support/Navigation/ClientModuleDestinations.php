@@ -21,7 +21,8 @@ namespace App\Support\Navigation;
  * The client tier's tabs are Overview, Agreements, Invoices, Time, Tasks and
  * Files. `settings`, `expenses`, `notes` and `discussions` are not tabs: they
  * live in the menu on the client's name, as does the portal's `billing`. The
- * portal's `services` exists only while service packages are switched on.
+ * portal's `services` exists only while service packages are switched on, and
+ * `requests` (a tab after Services) only while client requests are.
  */
 final class ClientModuleDestinations
 {
@@ -40,10 +41,12 @@ final class ClientModuleDestinations
         public readonly ?string $billing = null,
         /** The client's service packages in the portal (docs/service-packages.md); null for the operator family and while packages are off. */
         public readonly ?string $services = null,
+        /** The client's requests (docs/client-requests.md): the operator list or the portal's own; null while requests are off. */
+        public readonly ?string $requests = null,
     ) {}
 
     /**
-     * @return array{home: string, agreements: string|null, invoices: string|null, time: string|null, tasks: string|null, files: string|null, settings: string|null, expenses: string|null, notes: string|null, discussions: string|null, billing: string|null, services: string|null}
+     * @return array{home: string, agreements: string|null, invoices: string|null, time: string|null, tasks: string|null, files: string|null, settings: string|null, expenses: string|null, notes: string|null, discussions: string|null, billing: string|null, services: string|null, requests: string|null}
      */
     public function toArray(): array
     {
@@ -60,6 +63,7 @@ final class ClientModuleDestinations
             'discussions' => $this->discussions,
             'billing' => $this->billing,
             'services' => $this->services,
+            'requests' => $this->requests,
         ];
     }
 }

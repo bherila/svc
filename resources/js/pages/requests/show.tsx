@@ -2,6 +2,7 @@ import { Head, useForm } from '@inertiajs/react';
 import { PencilIcon } from 'lucide-react';
 import { useState } from 'react';
 import { FormField } from '@/components/form-field';
+import { RequestFilesPanel } from '@/components/requests/files/request-files-panel';
 import { RequestActions } from '@/components/requests/request-actions';
 import { RequestComposer } from '@/components/requests/request-composer';
 import {
@@ -171,6 +172,7 @@ export default function RequestShow({
     comment_url: commentUrl,
     can_comment_internally: canCommentInternally,
     actions,
+    files,
     update_url: updateUrl,
     options,
     assignee,
@@ -260,6 +262,7 @@ export default function RequestShow({
                                 )
                             }
                         />
+                        <RequestFilesPanel panel={files} />
                     </aside>
                 </div>
             </main>
