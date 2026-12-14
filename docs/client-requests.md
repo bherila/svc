@@ -306,7 +306,9 @@ See the canvas. Four screens:
   composer with attach, details, files tree, and "Open in an agent" with a
   copyable reference.
 - **Workspace › Requests** for operators and subcontractors: counts, filters,
-  table, and a triage panel (assign, project, send a proposal, ask the client,
+  table. Approval happens in a dialog that asks "Where does this work go?"
+  (open from the request page, later from an inbox row); the other actions
+  (assign, project, send a proposal, ask the client,
   start on retainer, decline).
 
 All pages render in `WorkspaceShell`/`SHELL_CONTAINER`; the title column is
