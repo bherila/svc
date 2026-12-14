@@ -306,10 +306,10 @@ See the canvas. Four screens:
   composer with attach, details, files tree, and "Open in an agent" with a
   copyable reference.
 - **Workspace › Requests** for operators and subcontractors: counts, filters,
-  table. Approval happens in a dialog that asks "Where does this work go?"
-  (open from the request page, later from an inbox row); the other actions
-  (assign, project, send a proposal, ask the client,
-  start on retainer, decline).
+  and a full-width table. Approval happens in a dialog that asks "Where does
+  this work go?", opened from the request page (and later from an inbox row).
+  The request page's other actions (assign, ask the client, decline) are
+  buttons; those that need words open a dialog with a message box.
 
 All pages render in `WorkspaceShell`/`SHELL_CONTAINER`; the title column is
 the one wrapping column; statuses print through `statusLabel`; every select
