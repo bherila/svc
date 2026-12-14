@@ -253,6 +253,7 @@ final class DateColumnBoundaryTest extends TestCase
         ],
         'service_package_migrations' => ['effective_on' => '2026_11_17_090000_create_service_package_migrations'],
         'service_package_migration_targets' => ['effective_on' => '2026_11_17_090000_create_service_package_migrations'],
+        'client_requests' => ['needed_by' => '2026_12_15_000000_create_client_requests'],
     ];
 
     /**
