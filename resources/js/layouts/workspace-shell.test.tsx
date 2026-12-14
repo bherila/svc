@@ -284,6 +284,7 @@ describe('workspace shell', () => {
                         discussions: null,
                         billing: null,
                         services: null,
+                        requests: null,
                     },
                 },
             ],
@@ -637,6 +638,7 @@ describe('workspace shell', () => {
                     invoices: null,
                     time: null,
                     finance: null,
+                    requests: null,
                 },
             });
 

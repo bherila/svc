@@ -1,0 +1,217 @@
+import { Head, useForm } from '@inertiajs/react';
+import { PlusIcon } from 'lucide-react';
+import { useState } from 'react';
+import {
+    emptyRequestForm,
+    RequestFormFields,
+    requestPayload,
+} from '@/components/requests/request-form-fields';
+import type {
+    RequestFormData,
+    RequestFormErrors,
+} from '@/components/requests/request-form-fields';
+import {
+    NextPage,
+    RequestTable,
+    RequestTabs,
+} from '@/components/requests/request-list';
+import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogClose,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import { StatTile } from '@/components/ui/stat-tile';
+import WorkspaceShell from '@/layouts/workspace-shell';
+import { SHELL_CONTAINER } from '@/lib/layout';
+import { cn } from '@/lib/utils';
+import type { RequestFormOptions, RequestsIndexProps } from '@/types/requests';
+
+function LogRequestForm({
+    url,
+    options,
+}: {
+    url: string;
+    options: RequestFormOptions;
+}) {
+    const form = useForm<RequestFormData>(emptyRequestForm(options));
+    const errors = form.errors as RequestFormErrors;
+
+    return (
+        <form
+            className="grid grid-cols-1 gap-5"
+            onSubmit={(event) => {
+                event.preventDefault();
+                form.transform((data) => requestPayload(data));
+                form.post(url);
+            }}
+        >
+            <RequestFormFields
+                layout="compact"
+                data={form.data}
+                errors={errors}
+                options={options}
+                disabled={form.processing}
+                setField={(field, value) => form.setData(field, value)}
+            />
+            <DialogFooter>
+                <DialogClose
+                    render={
+                        <Button
+                            type="button"
+                            variant="outline"
+                            disabled={form.processing}
+                        >
+                            Cancel
+                        </Button>
+                    }
+                />
+                <Button type="submit" disabled={form.processing}>
+                    Log request
+                </Button>
+            </DialogFooter>
+        </form>
+    );
+}
+
+/**
+ * A request taken by phone or email, written down for the client. It is
+ * recorded as the operator's, and opens like any other request.
+ */
+function LogRequest({
+    url,
+    options,
+    clientName,
+}: {
+    url: string;
+    options: RequestFormOptions;
+    clientName: string | null;
+}) {
+    const [open, setOpen] = useState(false);
+
+    return (
+        <>
+            <Button
+                type="button"
+                variant="outline"
+                onClick={() => setOpen(true)}
+            >
+                <PlusIcon aria-hidden="true" />
+                Log a request
+            </Button>
+            <Dialog open={open} onOpenChange={setOpen}>
+                <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
+                    <DialogHeader>
+                        <DialogTitle>Log a request</DialogTitle>
+                        <DialogDescription className="wrap-anywhere">
+                            {clientName === null
+                                ? 'Something a client asked for by phone or email. It is recorded as yours.'
+                                : `Something ${clientName} asked for by phone or email. It is recorded as yours.`}
+                        </DialogDescription>
+                    </DialogHeader>
+                    {open && <LogRequestForm url={url} options={options} />}
+                </DialogContent>
+            </Dialog>
+        </>
+    );
+}
+
+/**
+ * Workspace › Requests: every request the viewer may triage, across clients or
+ * for one client. The counts say where the queue stands; the tabs filter it.
+ */
+export default function RequestsIndex({
+    scope,
+    client,
+    requests,
+    next_url: nextUrl,
+    tabs,
+    counts,
+    empty,
+    create,
+}: RequestsIndexProps) {
+    const clientName = client?.name ?? null;
+
+    return (
+        <WorkspaceShell activeModule="requests" activeSection="requests">
+            <Head
+                title={
+                    clientName === null ? 'Requests' : `${clientName} requests`
+                }
+            />
+
+            <main
+                className={cn(SHELL_CONTAINER, 'grid grid-cols-1 gap-6 py-7')}
+            >
+                <div className="flex flex-wrap items-end justify-between gap-4">
+                    <div className="grid min-w-0 flex-1 basis-80 grid-cols-1 gap-1.5">
+                        <h1 className="text-2xl font-semibold tracking-tight">
+                            Requests
+                        </h1>
+                        <p className="wrap-anywhere text-muted-foreground">
+                            {scope === 'workspace' || clientName === null
+                                ? 'Across all clients.'
+                                : `From ${clientName}.`}
+                        </p>
+                    </div>
+                    {create !== null && (
+                        <LogRequest
+                            url={create.url}
+                            options={create.options}
+                            clientName={clientName}
+                        />
+                    )}
+                </div>
+
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-3">
+                    <StatTile
+                        label="New, not triaged"
+                        value={counts.submitted}
+                    />
+                    <StatTile
+                        label="Waiting on us"
+                        value={counts.waiting_on_us}
+                    />
+                    <StatTile
+                        label="Waiting on the client"
+                        value={counts.waiting_on_client}
+                    />
+                    <StatTile label="In progress" value={counts.in_progress} />
+                </div>
+
+                <section
+                    aria-label="Request list"
+                    className="grid grid-cols-1 gap-3.5"
+                >
+                    <RequestTabs tabs={tabs} />
+
+                    {empty === 'none_yet' ? (
+                        <p className="text-sm wrap-anywhere text-muted-foreground">
+                            {clientName === null
+                                ? 'No requests yet. What clients ask for in the portal, and what you log for them, appears here.'
+                                : `No requests from ${clientName} yet.`}
+                        </p>
+                    ) : empty === 'none_in_tab' ? (
+                        <p className="text-sm text-muted-foreground">
+                            Nothing in this tab right now. The other tabs have
+                            the rest.
+                        </p>
+                    ) : (
+                        <RequestTable
+                            requests={requests}
+                            showClient={scope === 'workspace'}
+                            showAssignee
+                            showPriority
+                        />
+                    )}
+
+                    <NextPage url={nextUrl} />
+                </section>
+            </main>
+        </WorkspaceShell>
+    );
+}

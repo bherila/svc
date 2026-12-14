@@ -20,9 +20,9 @@ import type {
 /**
  * The tab strip, for both tiers of the navbar.
  *
- *     Workspace tier   Dashboard  Clients  Invoices  Time  Finance
+ *     Workspace tier   Dashboard  Clients  Requests  Invoices  Time  Finance
  *                      (My work first, for members who do not run the workspace)
- *     Client tier      Overview  Agreements  Invoices  Time  Tasks  Files  Services (portal)
+ *     Client tier      Overview  Agreements  Invoices  Time  Tasks  Files  Services (portal)  Requests
  *
  * One list per tier, defined here, rather than a set each page declares: pages
  * that each name their own tabs drift. A tab with no destination is not
@@ -50,6 +50,7 @@ const CLIENT_TABS: readonly {
     { key: 'tasks', label: 'Tasks' },
     { key: 'files', label: 'Files' },
     { key: 'services', label: 'Services' },
+    { key: 'requests', label: 'Requests' },
 ];
 
 /** Not tabs: the client's own menu holds them, and the phone menu follows the tabs with them. */
@@ -72,6 +73,7 @@ const WORKSPACE_TABS: readonly {
     { key: 'timesheet', label: 'Timesheet' },
     { key: 'dashboard', label: 'Dashboard' },
     { key: 'clients', label: 'Clients' },
+    { key: 'requests', label: 'Requests' },
     { key: 'invoices', label: 'Invoices' },
     { key: 'time', label: 'Time' },
     { key: 'finance', label: 'Finance' },
@@ -258,13 +260,13 @@ export function ClientModuleTabs({
     const items = CLIENT_TABS.flatMap((tab) => {
         const href = destinations[tab.key];
 
-        return href === null ? [] : [{ ...tab, href }];
+        return href == null ? [] : [{ ...tab, href }];
     });
 
     const more = CLIENT_MORE.flatMap((tab) => {
         const href = destinations[tab.key];
 
-        return href === null ? [] : [{ ...tab, href }];
+        return href == null ? [] : [{ ...tab, href }];
     });
 
     return (
@@ -292,7 +294,7 @@ export function WorkspaceSectionTabs({
     const items = WORKSPACE_TABS.flatMap((tab) => {
         const href = destinations[tab.key];
 
-        return href === null ? [] : [{ ...tab, href }];
+        return href == null ? [] : [{ ...tab, href }];
     });
 
     return (
