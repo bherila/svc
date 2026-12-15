@@ -179,6 +179,62 @@ final class LocalDirectTransferStore implements DirectTransferStore
         $this->disk()->deleteDirectory($this->multipartDirectory($uploadId));
     }
 
+    public function listParts(string $key, string $uploadId): array
+    {
+        $this->assertKey($key);
+        try {
+            $this->assertManifest($key, $uploadId);
+        } catch (TransferRefused $gone) {
+            if ($gone->status === 404) {
+                return [];
+            }
+
+            throw $gone;
+        }
+
+        $disk = $this->disk();
+        $parts = [];
+        foreach ($disk->files($this->multipartDirectory($uploadId).'/parts') as $path) {
+            // A part counts once its tag is written: until then it may still be arriving.
+            if (preg_match('#/(\d{5})\z#', $path, $match) !== 1 || ! $disk->exists($path.'.etag')) {
+                continue;
+            }
+            $parts[] = new UploadedPart((int) $match[1], trim($this->contents($path.'.etag')), $disk->size($path));
+        }
+        usort($parts, static fn (UploadedPart $a, UploadedPart $b): int => $a->part <=> $b->part);
+
+        return $parts;
+    }
+
+    /**
+     * Staged whole PUTs last written before `$before`, and multipart uploads
+     * with nothing written since: no completion will move either into place.
+     */
+    public function abandonStaleTransfers(CarbonImmutable $before): int
+    {
+        $disk = $this->disk();
+        $cutoff = $before->getTimestamp();
+        $removed = 0;
+        foreach ($disk->files(rtrim(self::INCOMING_PREFIX, '/')) as $path) {
+            if ($disk->lastModified($path) < $cutoff) {
+                $disk->delete($path);
+                $removed++;
+            }
+        }
+        foreach ($disk->directories(rtrim(self::MULTIPART_PREFIX, '/')) as $directory) {
+            $latest = 0;
+            foreach ($disk->allFiles($directory) as $path) {
+                $latest = max($latest, $disk->lastModified($path));
+            }
+            if ($latest < $cutoff) {
+                $disk->deleteDirectory($directory);
+                $removed++;
+            }
+        }
+
+        return $removed;
+    }
+
     public function presignGet(string $key, string $downloadName, CarbonImmutable $expires, ?RequestFileDelivery $delivery = null): SignedTransfer
     {
         $this->assertKey($key);

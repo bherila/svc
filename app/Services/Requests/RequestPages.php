@@ -5,23 +5,28 @@ namespace App\Services\Requests;
 use App\Models\ClientCompany;
 use App\Models\ClientProject;
 use App\Models\ClientProjectMembership;
+use App\Models\ClientProposal;
 use App\Models\ClientRequest;
 use App\Models\ClientRequestComment;
 use App\Models\ClientRequestEvent;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMembership;
+use App\Services\Authorization\AgentAccess;
 use App\Services\Authorization\ProjectAccess;
 use App\Services\Requests\Files\RequestFileAudience;
 use App\Services\Requests\Files\RequestFilesPanel;
 use App\Support\Requests\OperatorRequestTab;
 use App\Support\Requests\PortalRequestTab;
+use App\Support\Requests\RequestAgentHandoff;
 use App\Support\Requests\RequestBudgetBand;
 use App\Support\Requests\RequestCounts;
+use App\Support\Requests\RequestInboxFilters;
 use App\Support\Requests\RequestKind;
 use App\Support\Requests\RequestPriority;
 use App\Support\Requests\RequestSide;
 use App\Support\Requests\RequestStatus;
+use App\Support\Requests\RequestTransition;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -52,6 +57,10 @@ final class RequestPages
         private readonly RequestPresenter $presenter,
         private readonly ProjectAccess $projects,
         private readonly RequestFilesPanel $files,
+        private readonly RequestInboxFilterOptions $inboxFilters,
+        private readonly RequestProposals $proposals,
+        private readonly RequestWorkDestinations $destinations,
+        private readonly AgentAccess $access,
     ) {}
 
     public function operatorViewer(User $user, Workspace $workspace): RequestViewer
@@ -72,11 +81,14 @@ final class RequestPages
      *
      * @return array<string, mixed>
      */
-    public function operatorIndex(User $user, Workspace $workspace, ?ClientCompany $company, OperatorRequestTab $tab, ?int $cursor): array
+    public function operatorIndex(User $user, Workspace $workspace, ?ClientCompany $company, OperatorRequestTab $tab, ?int $cursor, RequestInboxFilters $filters = new RequestInboxFilters): array
     {
         $viewer = $this->operatorViewer($user, $workspace);
         $scope = $this->visibility->forOperator($user, $workspace)
             ->when($company !== null, fn (Builder $query) => $query->where('client_requests.client_company_id', $company?->id));
+        // The filters narrow the counts and the tabs with the rows; their choices come from the unfiltered scope.
+        ['filters' => $filters, 'scope' => $scope, 'clients' => $clientChoices, 'assignees' => $assigneeChoices]
+            = $this->inboxFilters->apply($user, $workspace, $company === null, $scope, $filters);
         $counts = $this->counts($scope);
         [$rows, $next] = $this->page($scope, $tab->statuses(), $cursor, $workspace, false);
 
@@ -86,7 +98,7 @@ final class RequestPages
                 'key' => $case->value,
                 'label' => $case->label(),
                 'count' => $counts->sum($case->statuses()),
-                'url' => $viewer->indexUrl($company, $case === OperatorRequestTab::DEFAULT ? [] : ['tab' => $case->value]),
+                'url' => $viewer->indexUrl($company, $filters->tabQuery($case)),
                 'active' => $case === $tab,
             ];
         }
@@ -95,12 +107,14 @@ final class RequestPages
             'scope' => $company === null ? 'workspace' : 'client',
             'client' => $company === null ? null : ['name' => (string) $company->name],
             'requests' => $this->summaries($rows, $viewer, $company === null),
-            'next_url' => $next === null ? null : $viewer->indexUrl($company, ['tab' => $tab->value, 'cursor' => $next]),
+            'next_url' => $next === null ? null : $viewer->indexUrl($company, $filters->pageQuery($tab, $next)),
             'tabs' => $tabs,
+            'filters' => $filters->present($tab, fn (array $query): string => $viewer->indexUrl($company, $query), $clientChoices, $assigneeChoices),
             'counts' => $counts->operatorHeadline(),
-            'empty' => $counts->emptyKind($rows->isEmpty()),
+            'empty' => $filters->emptyKind($counts->emptyKind($rows->isEmpty())),
             'create' => $company === null ? null : [
                 'url' => $viewer->storeUrl($company),
+                'upload_limits' => RequestFilesPanel::uploadLimits(),
                 'options' => $this->presenter->formOptions($this->projectOptions($this->visibility->operatorProjects($user, $workspace, $company)), RequestFormLimits::for($workspace)),
             ],
         ];
@@ -121,18 +135,23 @@ final class RequestPages
             fn (WorkspaceMembership $membership): bool => (int) $membership->user_id === (int) $request->assignee_user_id,
         );
         $project = $request->project;
+        $files = $this->files->present($user, $request, RequestFileAudience::Operator);
+        $projectOptions = $this->projectOptions($this->visibility->operatorProjects($user, $workspace, $company));
 
         return [
             'request' => $this->presenter->detail($request, $company, $viewer),
+            'proposal' => $this->proposals->card($request, $company, $viewer),
+            'where_work_goes' => $this->whereWorkGoes($request, $company, $viewer, $projectOptions),
             'timeline' => $this->timeline($request, $viewer),
             'comment_url' => $viewer->commentUrl($request),
-            'files' => $this->files->present($user, $request, RequestFileAudience::Operator),
+            'files' => $files,
+            'agent' => $this->agentHandoff($request, $files, route('mcp.setup', $workspace, absolute: false)),
             'can_comment_internally' => true,
             'actions' => $this->presenter->actions($request, $company, $viewer),
             'update_url' => $open ? $viewer->updateUrl($request) : null,
             'options' => [
                 ...$this->presenter->formOptions(
-                    $this->projectOptions($this->visibility->operatorProjects($user, $workspace, $company)),
+                    $projectOptions,
                     RequestFormLimits::for($workspace, $request->needed_by),
                 ),
                 'assignees' => $assignees->map(fn (WorkspaceMembership $membership): array => [
@@ -192,6 +211,7 @@ final class RequestPages
 
         return [
             'store_url' => $viewer->storeUrl($company),
+            'upload_limits' => RequestFilesPanel::uploadLimits(),
             'options' => $this->presenter->formOptions($this->projectOptions($this->visibility->portalProjects($user, $company)), RequestFormLimits::for($viewer->workspace)),
             'workspace_name' => (string) $viewer->workspace->name,
         ];
@@ -206,13 +226,16 @@ final class RequestPages
     {
         $viewer = $this->portalViewer($user, $company);
         $request = $this->load($request, $viewer->workspace, $viewer);
+        $files = $this->files->present($user, $request, RequestFileAudience::Portal);
 
         return [
             'request' => $this->presenter->detail($request, $company, $viewer),
+            'proposal' => $this->proposals->card($request, $company, $viewer),
             'timeline' => $this->timeline($request, $viewer),
             'comment_url' => $request->status->isFinished() ? null : $viewer->commentUrl($request),
             'actions' => $this->presenter->actions($request, $company, $viewer),
-            'files' => $this->files->present($user, $request, RequestFileAudience::Portal),
+            'files' => $files,
+            'agent' => $this->agentHandoff($request, $files, route('portal.mcp.setup', $company, absolute: false)),
             'workspace_name' => (string) $viewer->workspace->name,
         ];
     }
@@ -283,6 +306,51 @@ final class RequestPages
         }
 
         return RequestAssignment::to($membership->user);
+    }
+
+    /**
+     * "Open in an agent", pointing at where this viewer connects one.
+     *
+     * @param  array{file_count: int}|null  $files  the files panel, null while files are off
+     * @return array{reference: string, suggestion: string, setup_url: string}|null
+     */
+    private function agentHandoff(ClientRequest $request, ?array $files, string $setupUrl): ?array
+    {
+        return RequestAgentHandoff::offer(
+            (bool) config('agent_api.mcp_enabled'),
+            (bool) config('bherila-auth.oauth_server.enabled'),
+            $request->reference(),
+            $files !== null && $files['file_count'] > 0,
+            $setupUrl,
+        )?->toArray();
+    }
+
+    /**
+     * The approval dialog's answer to "where does this work go?": for each
+     * project the work could join, the agreement that would bill it, and
+     * where to draft a proposal instead. Only while the request can be
+     * approved, and only for a workspace manager, who alone reads agreement
+     * terms here and drafts proposals.
+     *
+     * @param  Collection<int, ClientProject>  $projects
+     * @return array{destinations: list<array<string, mixed>>, proposal_url: string|null, currency: string}|null
+     */
+    private function whereWorkGoes(ClientRequest $request, ClientCompany $company, RequestViewer $viewer, Collection $projects): ?array
+    {
+        if (! RequestTransition::Approve->allowsFrom($request->status) || ! $this->access->isWorkspaceManager($viewer->user, $viewer->workspace)) {
+            return null;
+        }
+        $outstanding = $request->client_proposal_id !== null && in_array(ClientProposal::query()
+            ->where('workspace_id', $request->workspace_id)
+            ->where('client_company_id', $request->client_company_id)
+            ->whereKey($request->client_proposal_id)
+            ->value('status'), ['draft', 'sent'], true);
+
+        return [
+            'destinations' => $this->destinations->forProjects($company, $projects),
+            'proposal_url' => $outstanding ? null : $viewer->proposalDraftUrl($request),
+            'currency' => strtoupper((string) ($company->currency ?? $viewer->workspace->default_currency ?? RequestProposals::DEFAULT_CURRENCY)),
+        ];
     }
 
     /** @param Builder<ClientRequest> $scope */
@@ -398,7 +466,13 @@ final class RequestPages
             ->limit(self::TIMELINE_LIMIT)
             ->get();
 
-        return $this->presenter->timeline($comments, $events, $viewer, self::TIMELINE_LIMIT);
+        $items = $this->presenter->timeline($comments, $events, $viewer, self::TIMELINE_LIMIT);
+
+        // Each comment's attached files, read once for the whole timeline.
+        $commentIds = array_values(array_map(static fn (array $item): string => (string) $item['id'], array_filter($items, static fn (array $item): bool => $item['type'] === 'comment')));
+        $attachments = $this->files->commentAttachments($viewer->user, $request, RequestFileAudience::fromSide($viewer->side), $commentIds);
+
+        return array_map(static fn (array $item): array => [...$item, 'attachments' => $item['type'] === 'comment' ? ($attachments[$item['id']] ?? []) : []], $items);
     }
 
     /**

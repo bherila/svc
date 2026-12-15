@@ -1,11 +1,16 @@
 import { Head } from '@inertiajs/react';
+import { CommentAttachments } from '@/components/requests/files/comment-attachments';
 import { RequestFilesPanel } from '@/components/requests/files/request-files-panel';
+import { UploadTray } from '@/components/requests/files/upload-tray';
+import { useUploadTargetOf } from '@/components/requests/files/use-uploads';
+import { OpenInAgent } from '@/components/requests/open-in-agent';
 import { RequestActions } from '@/components/requests/request-actions';
 import { RequestComposer } from '@/components/requests/request-composer';
 import {
     RequestFacts,
     RequestHeading,
 } from '@/components/requests/request-detail';
+import { RequestProposalCard } from '@/components/requests/request-proposal-card';
 import { RequestTimeline } from '@/components/requests/request-timeline';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import WorkspaceShell from '@/layouts/workspace-shell';
@@ -31,8 +36,16 @@ export default function PortalRequestShow({
     comment_url: commentUrl,
     actions,
     files,
+    agent,
+    proposal,
     workspace_name: workspaceName,
 }: PortalRequestShowProps) {
+    const uploadTarget = useUploadTargetOf(
+        request.id,
+        request.reference,
+        files?.upload,
+    );
+
     return (
         <WorkspaceShell activeModule="requests">
             <Head title={`${request.reference} ${request.title}`} />
@@ -60,6 +73,17 @@ export default function PortalRequestShow({
                                 created_at: request.submitted_at,
                             }}
                             items={timeline}
+                            renderAttachments={(item) =>
+                                files !== null &&
+                                (item.attachments ?? []).length > 0 ? (
+                                    <CommentAttachments
+                                        files={item.attachments ?? []}
+                                        downloadUrlsUrl={
+                                            files.download_urls_url
+                                        }
+                                    />
+                                ) : null
+                            }
                             sideLabels={{
                                 client: 'Your team',
                                 workspace: workspaceName,
@@ -68,6 +92,7 @@ export default function PortalRequestShow({
                         {commentUrl !== null && (
                             <RequestComposer
                                 url={commentUrl}
+                                upload={uploadTarget}
                                 maxLength={BODY_MAX}
                                 placeholder={`Reply to ${workspaceName}…`}
                             />
@@ -76,7 +101,16 @@ export default function PortalRequestShow({
 
                     <aside className="grid min-w-0 flex-[1_1_18rem] grid-cols-1 gap-4 lg:max-w-sm">
                         <RequestFacts request={request} showAssignee={false} />
-                        <RequestFilesPanel panel={files} />
+                        <RequestProposalCard
+                            proposal={proposal}
+                            side="client"
+                        />
+                        <RequestFilesPanel
+                            panel={files}
+                            requestId={request.id}
+                            requestLabel={request.reference}
+                        />
+                        <OpenInAgent agent={agent} />
                         {actions.length > 0 && (
                             <Card>
                                 <CardHeader>
@@ -103,6 +137,7 @@ export default function PortalRequestShow({
                     </aside>
                 </div>
             </main>
+            <UploadTray />
         </WorkspaceShell>
     );
 }

@@ -554,6 +554,9 @@ final class AgentMcpServerFactory
         if ($this->hasTools($available, ['invoices.issue', 'payments.record'])) {
             $mode .= ' When the user confirms issuing a draft for money already collected elsewhere, pass payment to invoices.issue so it is issued and paid in one step and the automatic client delivery is never sent; never infer a payment from an invoice balance.';
         }
+        if (isset($available['requests.files.download_urls'])) {
+            $mode .= ' To fetch a request\'s files, call requests.files.download_urls and download each URL directly; recreate folders from relative_path.';
+        }
 
         $promptGuidance = [];
         if ($this->hasTools($available, ['context.get', 'projects.list', 'time_entries.log'])) {
@@ -569,18 +572,40 @@ final class AgentMcpServerFactory
         ])) {
             $promptGuidance[] = 'prepare-invoice-safely';
         }
+        if ($this->hasTools($available, ['context.get', 'requests.get', 'requests.files.download_urls'])) {
+            $promptGuidance[] = 'work-on-request';
+        }
         $prompts = $promptGuidance === []
             ? ''
-            : ' Use the '.implode(' and ', $promptGuidance).' prompts for complete guided workflows when the client exposes MCP prompts.';
+            : ' Use the '.self::listed($promptGuidance).' prompts for complete guided workflows when the client exposes MCP prompts.';
 
+        // A connection that can attach files to a request uploads them through
+        // signed URLs, so only one without that tool is told uploads are absent.
+        $uploads = isset($available['requests.files.upload.declare']);
+        $notExposed = $uploads ? 'card data' : 'card data or file uploads';
         $payments = isset($available['payments.record'])
-            ? 'Invoice responses provide a browser URL for any payment flow; payments.record records money already received but never initiates a charge, and SVC does not expose card data or file uploads through MCP.'
-            : 'Invoice responses provide a browser URL for any payment flow; SVC does not expose payments, card data or file uploads through MCP.';
+            ? 'Invoice responses provide a browser URL for any payment flow; payments.record records money already received but never initiates a charge, and SVC does not expose '.$notExposed.' through MCP.'
+            : 'Invoice responses provide a browser URL for any payment flow; SVC does not expose payments'.($uploads ? ' or card data' : ', card data or file uploads').' through MCP.';
+        if ($uploads) {
+            $payments .= ' To attach files to a request, declare them with requests.files.upload.declare, PUT each file\'s bytes to the signed URLs it returns (never base64 through a tool), then complete them with requests.files.upload.complete_batch.';
+        }
 
         $discovery = $progressive && isset($available['toolsets.list'])
             ? ' tools/list shows only a core set of tools until you enable more: call toolsets.list to see the toolsets you may use and toolsets.enable to list the tools of one (the server then sends notifications/tools/list_changed). Enabling a toolset grants no access.'
             : '';
 
         return $base.' '.$mode.' Authenticate using OAuth Authorization Code with S256 PKCE. '.$payments.$prompts.$discovery;
+    }
+
+    /**
+     * "a", "a and b", "a, b and c".
+     *
+     * @param  non-empty-list<string>  $names
+     */
+    private static function listed(array $names): string
+    {
+        $last = array_pop($names);
+
+        return $names === [] ? $last : implode(', ', $names).' and '.$last;
     }
 }

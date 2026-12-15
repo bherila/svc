@@ -327,7 +327,7 @@ parity with the generated document. Regenerate it with
 
 The MCP initialize response front-loads the operational rules a harness needs for safe
 time and invoice work. Clients that implement MCP prompts can also expose the guided
-`log-time-across-projects` and `prepare-invoice-safely` workflows. Tool descriptions,
+`log-time-across-projects`, `prepare-invoice-safely` and `work-on-request` workflows. Tool descriptions,
 schemas, and annotations remain the authority for each individual call.
 
 Received-payment bookkeeping uses separate `payments:read` and `payments:record`

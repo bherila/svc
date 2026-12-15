@@ -123,11 +123,14 @@ Route::prefix('v1')
         $workspaceOperation('requests.update', [AgentClientRequestController::class, 'update'])->where('request', $requestRef);
         $workspaceOperation('requests.comment', [AgentClientRequestController::class, 'comment'])->where('request', $requestRef);
         $workspaceOperation('requests.transition', [AgentClientRequestController::class, 'transition'])->where('request', $requestRef);
+        $workspaceOperation('requests.proposal.draft', [AgentClientRequestController::class, 'draftProposal'])->where('request', $requestRef);
         $workspaceOperation('requests.files.download_urls', [AgentClientRequestController::class, 'downloadUrls'])->where('request', $requestRef);
         $workspaceOperation('requests.files.upload.declare', [AgentClientRequestController::class, 'declareUpload'])->where('request', $requestRef);
         $workspaceOperation('requests.files.upload.sign_parts', [AgentClientRequestController::class, 'signParts'])->where('request', $requestRef)->whereUuid('file');
         $workspaceOperation('requests.files.upload.complete', [AgentClientRequestController::class, 'completeUpload'])->where('request', $requestRef)->whereUuid('file');
         $workspaceOperation('requests.files.upload.abort', [AgentClientRequestController::class, 'abortUpload'])->where('request', $requestRef)->whereUuid('file');
+        $workspaceOperation('requests.files.upload.complete_batch', [AgentClientRequestController::class, 'completeUploads'])->where('request', $requestRef);
+        $workspaceOperation('requests.files.upload.status', [AgentClientRequestController::class, 'uploadStatus'])->where('request', $requestRef)->whereUuid('file');
         $workspaceOperation('finance.invoice_lines.list', [AccountingReadController::class, 'lines']);
         $workspaceOperation('finance.cash_income.list', [AccountingReadController::class, 'income']);
         $workspaceOperation('finance.income.yearly', [AccountingReadController::class, 'yearly']);

@@ -20,6 +20,7 @@ describe('portal new request', () => {
         render(
             <PortalRequestCreate
                 store_url={STORE}
+                upload_limits={null}
                 options={formOptions()}
                 workspace_name="Synthetic Studio"
             />,
@@ -58,6 +59,7 @@ describe('portal new request', () => {
         render(
             <PortalRequestCreate
                 store_url={STORE}
+                upload_limits={null}
                 options={formOptions()}
                 workspace_name="Synthetic Studio"
             />,
@@ -102,6 +104,7 @@ describe('portal new request', () => {
         render(
             <PortalRequestCreate
                 store_url={STORE}
+                upload_limits={null}
                 options={formOptions()}
                 workspace_name="Synthetic Studio"
             />,
@@ -148,6 +151,7 @@ describe('portal new request', () => {
         render(
             <PortalRequestCreate
                 store_url={STORE}
+                upload_limits={null}
                 options={formOptions()}
                 workspace_name="Synthetic Studio"
             />,
@@ -182,6 +186,7 @@ describe('portal new request', () => {
         const { container } = render(
             <PortalRequestCreate
                 store_url={STORE}
+                upload_limits={null}
                 options={{
                     ...formOptions(),
                     projects: [

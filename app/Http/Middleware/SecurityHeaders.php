@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\Requests\Files\RequestFileBrowserOrigins;
 use App\Support\Http\CspMode;
 use Closure;
 use Illuminate\Foundation\Vite as ViteAssets;
@@ -76,6 +77,8 @@ final class SecurityHeaders
      *  - Fonts are self-hosted (@fontsource, bundled by Vite), so no font provider is allowed.
      *  - The identity provider, for the form-post sign-out redirect.
      *  - The Vite dev server (script, style, font, image and websocket) only while `public/hot` exists.
+     *  - Request files on an S3-compatible bucket ({@see RequestFileBrowserOrigins}): its origin for
+     *    connections, images and media, only while request files are on that store.
      *  - Square is reached by redirect to its hosted page and by server-side calls only: no Square
      *    script, frame or connection is needed in the browser.
      *
@@ -93,16 +96,19 @@ final class SecurityHeaders
     {
         $dev = $this->devServerOrigins();
         $provider = $this->origin((string) config('bherila-auth.oauth_client.base_url'));
+        // Request files on an S3-compatible bucket: the browser uploads to, downloads from and previews the bucket directly.
+        $files = RequestFileBrowserOrigins::fromConfig();
 
         $directives = [
             'default-src' => ["'self'"],
             'script-src' => ["'self'", "'nonce-{$nonce}'", 'https://js.stripe.com', 'https://*.js.stripe.com', ...$dev['http']],
             'style-src' => ["'self'", "'unsafe-inline'", ...$dev['http']],
-            'img-src' => ["'self'", 'data:', 'blob:', 'https://*.stripe.com', ...$dev['http']],
+            'img-src' => ["'self'", 'data:', 'blob:', 'https://*.stripe.com', ...$files, ...$dev['http']],
             'font-src' => ["'self'", 'data:', ...$dev['http']],
-            'connect-src' => ["'self'", 'https://api.stripe.com', ...$dev['http'], ...$dev['ws']],
+            'connect-src' => ["'self'", 'https://api.stripe.com', ...$files, ...$dev['http'], ...$dev['ws']],
             'frame-src' => ['https://js.stripe.com', 'https://*.js.stripe.com', 'https://hooks.stripe.com'],
             'object-src' => ["'none'"],
+            ...($files === [] ? [] : ['media-src' => ["'self'", ...$files]]),
             'base-uri' => ["'self'"],
             'form-action' => $provider === null ? ["'self'"] : ["'self'", $provider],
         ];

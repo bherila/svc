@@ -3,6 +3,7 @@
 namespace App\Services\Requests\Files;
 
 use App\Models\ClientRequest;
+use App\Models\ClientRequestComment;
 use App\Models\ClientRequestFile;
 use App\Models\ClientRequestUploadBatch;
 use App\Models\User;
@@ -74,8 +75,9 @@ final class RequestFileUploads
 
         $workspace = Workspace::query()->whereKey($request->workspace_id)->firstOrFail();
         $declaredBytes = $batch->totalBytes();
+        $commentId = $batch->commentId === null ? null : $this->ownComment($actor, $request, $audience, $batch->commentId);
 
-        [$record, $files] = DB::transaction(function () use ($actor, $request, $batch, $paths, $declaredBytes, $limits, $workspace): array {
+        [$record, $files] = DB::transaction(function () use ($actor, $request, $batch, $paths, $declaredBytes, $limits, $workspace, $commentId): array {
             // Serialises declarations on one request, so its quota check and rows are one decision.
             $locked = ClientRequest::query()->where('workspace_id', $request->workspace_id)->whereKey($request->id)
                 ->tap(Locks::forUpdate())->firstOrFail();
@@ -98,6 +100,7 @@ final class RequestFileUploads
                 $files[] = ClientRequestFile::query()->create([
                     'workspace_id' => $locked->workspace_id,
                     'client_request_id' => $locked->id,
+                    'client_request_comment_id' => $commentId,
                     'upload_batch_id' => $record->id,
                     'relative_path' => $paths[$index],
                     'display_name' => RelativePathNormalizer::basename($paths[$index]),
@@ -114,6 +117,27 @@ final class RequestFileUploads
         });
 
         return ['batch' => $record, 'files' => $files];
+    }
+
+    /**
+     * The comment a declaration attaches its files to: one the uploader posted
+     * on this request, from the side they upload on. So a contact can never
+     * attach to an internal note, and nobody to another person's words.
+     */
+    private function ownComment(User $actor, ClientRequest $request, RequestFileAudience $audience, string $commentPublicId): int
+    {
+        $id = ClientRequestComment::query()
+            ->where('workspace_id', $request->workspace_id)
+            ->where('client_request_id', $request->id)
+            ->where('public_id', $commentPublicId)
+            ->where('author_user_id', $actor->id)
+            ->where('author_side', $audience->side()->value)
+            ->value('id');
+        if ($id === null) {
+            throw ValidationException::withMessages(['comment' => ['Attach files to a comment you posted on this request.']]);
+        }
+
+        return (int) $id;
     }
 
     /**
@@ -218,7 +242,85 @@ final class RequestFileUploads
      */
     public function complete(User $actor, ClientRequest $request, RequestFileAudience $audience, string $filePublicId, array $parts): ClientRequestFile
     {
-        $file = $this->openUpload($actor, $request, $audience, $filePublicId, allowAvailable: true);
+        return $this->finish($this->openUpload($actor, $request, $audience, $filePublicId, allowAvailable: true), $parts);
+    }
+
+    /**
+     * Finish up to {@see RequestFileLimits::MAX_FILES_PER_COMPLETION} of the
+     * uploader's single-PUT uploads in one call, so a folder of small files
+     * costs a call per hundred files rather than one per file. Each file is
+     * settled on its own, exactly as {@see self::complete()} settles it: one
+     * whose object is wrong fails without failing the rest, and says why. A
+     * multipart upload is refused here (its parts are listed one file at a
+     * time); an id that is not the uploader's open or available file is
+     * `missing`. Read in one bounded query.
+     *
+     * @param  list<string>  $filePublicIds
+     * @return array{files: list<array{file: ClientRequestFile, error: string|null}>, missing: list<string>}
+     */
+    public function completeMany(User $actor, ClientRequest $request, RequestFileAudience $audience, array $filePublicIds): array
+    {
+        $this->access->assertCanUpload($actor, $request, $audience);
+        $ids = array_values(array_unique(array_map('strtolower', $filePublicIds)));
+        if ($ids === [] || count($ids) > RequestFileLimits::MAX_FILES_PER_COMPLETION) {
+            throw ValidationException::withMessages(['files' => ['Complete between 1 and 100 files at a time.']]);
+        }
+        $files = $this->access->filesOf($request)->whereIn('public_id', $ids)
+            ->where('uploaded_by_user_id', $actor->id)
+            ->whereIn('state', [...ClientRequestFile::OPEN_STATES, ClientRequestFile::STATE_AVAILABLE])
+            ->get()->keyBy('public_id');
+
+        $settled = [];
+        $missing = [];
+        foreach ($ids as $id) {
+            $file = $files->get($id);
+            if (! $file instanceof ClientRequestFile) {
+                $missing[] = $id;
+
+                continue;
+            }
+            if ($file->isMultipart()) {
+                $settled[] = ['file' => $file, 'error' => 'This file was sent in parts: complete it on its own, listing its parts.'];
+
+                continue;
+            }
+            try {
+                $settled[] = ['file' => $this->finish($file, []), 'error' => null];
+            } catch (ValidationException $refused) {
+                $settled[] = ['file' => $this->reread($file), 'error' => self::firstMessage($refused)];
+            }
+        }
+
+        return ['files' => $settled, 'missing' => $missing];
+    }
+
+    /**
+     * Where the uploader's own upload stands: its state and, for an open
+     * multipart upload, the parts storage already holds, so a resumed upload
+     * sends only the rest and completes with the tags listed here.
+     *
+     * @return array{file: ClientRequestFile, parts: list<UploadedPart>|null}
+     */
+    public function status(User $actor, ClientRequest $request, RequestFileAudience $audience, string $filePublicId): array
+    {
+        $this->access->assertCanUpload($actor, $request, $audience);
+        $file = $this->access->filesOf($request)->where('public_id', strtolower($filePublicId))->first();
+        abort_if($file === null, 404);
+        $this->access->assertUploader($actor, $file);
+        if (! $file->isMultipart() || $file->state !== ClientRequestFile::STATE_UPLOADING) {
+            return ['file' => $file, 'parts' => null];
+        }
+
+        return ['file' => $file, 'parts' => $this->store->listParts($file->object_key, (string) $file->multipart_upload_id)];
+    }
+
+    /**
+     * Join, check and settle one file the uploader may finish.
+     *
+     * @param  list<array{part: int, etag: string}>  $parts
+     */
+    private function finish(ClientRequestFile $file, array $parts): ClientRequestFile
+    {
         if ($file->state === ClientRequestFile::STATE_AVAILABLE) {
             return $file;
         }
@@ -246,6 +348,24 @@ final class RequestFileUploads
         }
 
         return $this->settle($file, ClientRequestFile::STATE_AVAILABLE, $facts->etag);
+    }
+
+    private function reread(ClientRequestFile $file): ClientRequestFile
+    {
+        return ClientRequestFile::query()->where('workspace_id', $file->workspace_id)
+            ->where('client_request_id', $file->client_request_id)->whereKey($file->id)->firstOrFail();
+    }
+
+    private static function firstMessage(ValidationException $refused): string
+    {
+        foreach ($refused->errors() as $messages) {
+            foreach ($messages as $message) {
+                return $message;
+            }
+        }
+
+        // @infection-ignore-all Unreachable: every refusal finish() raises names one message.
+        return 'This file could not be completed.';
     }
 
     /**

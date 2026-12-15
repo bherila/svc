@@ -581,4 +581,67 @@ final class LocalDirectTransferStoreTest extends TestCase
         self::assertTrue($readable, 'Expected the manifest to be refused.');
         self::assertSame('"'.md5('a').'"', $etag);
     }
+
+    public function test_it_lists_the_whole_tagged_parts_an_open_upload_holds(): void
+    {
+        $key = $this->requestFileKey();
+        $upload = $this->store->startMultipart($key, 'video/mp4');
+        self::assertSame([], $this->store->listParts($key, $upload));
+
+        $third = $this->store->receivePart($key, $upload, 3, $this->stream('ccc'));
+        $first = $this->store->receivePart($key, $upload, 1, $this->stream('a'));
+        // A part still arriving has no tag yet and is not counted.
+        Storage::disk('svc_request_files')->put('_staged/multipart/'.$upload.'/parts/00002', 'bb');
+
+        self::assertSame([
+            ['part' => 1, 'etag' => $first, 'bytes' => 1],
+            ['part' => 3, 'etag' => $third, 'bytes' => 3],
+        ], array_map(static fn ($part): array => $part->toArray(), $this->store->listParts($key, $upload)));
+
+        // Once completed (or aborted) the upload is gone: nothing to list.
+        $this->store->abortMultipart($key, $upload);
+        self::assertSame([], $this->store->listParts($key, $upload));
+    }
+
+    public function test_another_keys_upload_lists_nothing(): void
+    {
+        $key = $this->requestFileKey();
+        $upload = $this->store->startMultipart($key, 'video/mp4');
+        $this->store->receivePart($key, $upload, 1, $this->stream('a'));
+
+        // As S3 answers NoSuchUpload: the parts are not this key's to see.
+        self::assertSame([], $this->store->listParts($this->requestFileKey(), $upload));
+        self::assertCount(1, $this->store->listParts($key, $upload));
+    }
+
+    public function test_stale_staging_is_swept_and_recent_staging_kept(): void
+    {
+        $disk = Storage::disk('svc_request_files');
+        $old = CarbonImmutable::now()->subDays(3)->getTimestamp();
+        $cutoff = CarbonImmutable::now()->subDays(2);
+
+        $disk->put('_staged/incoming/stale', 'x');
+        $disk->put('_staged/incoming/fresh', 'x');
+        touch($disk->path('_staged/incoming/stale'), $old);
+
+        $key = $this->requestFileKey();
+        $staleUpload = $this->store->startMultipart($key, 'video/mp4');
+        $this->store->receivePart($key, $staleUpload, 1, $this->stream('a'));
+        foreach ($disk->allFiles('_staged/multipart/'.$staleUpload) as $path) {
+            touch($disk->path($path), $old);
+        }
+        // An upload with one recent part is still alive, however old its manifest.
+        $liveUpload = $this->store->startMultipart($key, 'video/mp4');
+        foreach ($disk->allFiles('_staged/multipart/'.$liveUpload) as $path) {
+            touch($disk->path($path), $old);
+        }
+        $this->store->receivePart($key, $liveUpload, 1, $this->stream('b'));
+
+        self::assertSame(2, $this->store->abandonStaleTransfers($cutoff));
+        self::assertFalse($disk->exists('_staged/incoming/stale'));
+        self::assertTrue($disk->exists('_staged/incoming/fresh'));
+        self::assertSame([], $disk->allFiles('_staged/multipart/'.$staleUpload));
+        self::assertNotSame([], $disk->allFiles('_staged/multipart/'.$liveUpload));
+        self::assertSame(0, $this->store->abandonStaleTransfers($cutoff));
+    }
 }

@@ -10,6 +10,7 @@ use App\Models\Workspace;
 use App\Services\Requests\ClientRequestVisibility;
 use App\Services\Requests\RequestPages;
 use App\Support\Requests\OperatorRequestTab;
+use App\Support\Requests\RequestInboxFilters;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -38,7 +39,7 @@ class RequestController extends Controller
         abort_unless($this->visibility->isMember($user, $workspace), 404);
 
         return Inertia::render('requests/index', $this->pages->operatorIndex($user, $workspace, null,
-            OperatorRequestTab::fromQuery($request->query('tab')), self::cursor($request)));
+            OperatorRequestTab::fromQuery($request->query('tab')), self::cursor($request), RequestInboxFilters::fromQuery($request->query())));
     }
 
     public function clientIndex(Request $request, Workspace $workspace, ClientCompany $clientCompany): Response
@@ -47,7 +48,7 @@ class RequestController extends Controller
         $this->assertOperates($user, $workspace, $clientCompany);
 
         return Inertia::render('requests/index', $this->pages->operatorIndex($user, $workspace, $clientCompany,
-            OperatorRequestTab::fromQuery($request->query('tab')), self::cursor($request)));
+            OperatorRequestTab::fromQuery($request->query('tab')), self::cursor($request), RequestInboxFilters::fromQuery($request->query())));
     }
 
     public function show(Request $request, Workspace $workspace, ClientCompany $clientCompany, ClientRequest $clientRequest): Response

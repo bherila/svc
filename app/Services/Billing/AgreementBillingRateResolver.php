@@ -30,33 +30,8 @@ final class AgreementBillingRateResolver
             ->where(function ($query) use ($workedOn): void {
                 $query->whereNull('ends_on')->orWhereDate('ends_on', '>=', $workedOn);
             })
-            ->get()
-            ->sort(function (ClientAgreement $left, ClientAgreement $right) use ($entry): int {
-                $leftSpecific = $left->client_project_id === $entry->client_project_id;
-                $rightSpecific = $right->client_project_id === $entry->client_project_id;
-                if ($leftSpecific !== $rightSpecific) {
-                    return $leftSpecific ? -1 : 1;
-                }
-                // Prefer an agreement still running over one already ended, then
-                // the latest start, so a renewal wins over the term it replaced.
-                //
-                // "Still running" is `active`, not "not terminated": the status
-                // filter above widened to admit paused and expired agreements
-                // because they were in force on the work date, and an expired
-                // one counting as open let it beat a live agreement on a later
-                // start and stamp its rate on the entry.
-                $leftOpen = $left->status === 'active';
-                $rightOpen = $right->status === 'active';
-                if ($leftOpen !== $rightOpen) {
-                    return $leftOpen ? -1 : 1;
-                }
-
-                $leftStart = $left->starts_on->format('Y-m-d');
-                $rightStart = $right->starts_on->format('Y-m-d');
-
-                return $rightStart <=> $leftStart ?: $right->id <=> $left->id;
-            });
-        $agreement = $agreements->first();
+            ->get();
+        $agreement = self::preferred($agreements, $entry->client_project_id);
         if (! $agreement instanceof ClientAgreement || $agreement->hourly_rate_amount === null) {
             throw new DomainException("No active billing rate applies to time entry {$entry->public_id}.");
         }
@@ -65,5 +40,51 @@ final class AgreementBillingRateResolver
             'amount' => $agreement->hourly_rate_amount,
             'currency' => MoneyService::currency($agreement->currency),
         ];
+    }
+
+    /**
+     * The agreement that prices work on a project, of those in force on the
+     * work's date: one scoped to the project beats a company-wide one, then
+     * one still running beats one that has ended, then the latest start, then
+     * the latest created. Database-free, so a screen that has loaded a
+     * company's agreements once names the same agreement this resolver prices
+     * with, project by project.
+     *
+     * @param  iterable<ClientAgreement>  $agreements  already narrowed to those in force on the date
+     */
+    public static function preferred(iterable $agreements, ?int $projectId): ?ClientAgreement
+    {
+        $candidates = array_values(array_filter(
+            is_array($agreements) ? $agreements : iterator_to_array($agreements, false),
+            static fn (ClientAgreement $agreement): bool => $agreement->client_project_id === null
+                || ($projectId !== null && (int) $agreement->client_project_id === $projectId),
+        ));
+        usort($candidates, static function (ClientAgreement $left, ClientAgreement $right) use ($projectId): int {
+            $leftSpecific = $left->client_project_id === $projectId;
+            $rightSpecific = $right->client_project_id === $projectId;
+            if ($leftSpecific !== $rightSpecific) {
+                return $leftSpecific ? -1 : 1;
+            }
+            // Prefer an agreement still running over one already ended, then
+            // the latest start, so a renewal wins over the term it replaced.
+            //
+            // "Still running" is `active`, not "not terminated": the status
+            // filter above widened to admit paused and expired agreements
+            // because they were in force on the work date, and an expired
+            // one counting as open let it beat a live agreement on a later
+            // start and stamp its rate on the entry.
+            $leftOpen = $left->status === 'active';
+            $rightOpen = $right->status === 'active';
+            if ($leftOpen !== $rightOpen) {
+                return $leftOpen ? -1 : 1;
+            }
+
+            $leftStart = $left->starts_on->format('Y-m-d');
+            $rightStart = $right->starts_on->format('Y-m-d');
+
+            return $rightStart <=> $leftStart ?: $right->id <=> $left->id;
+        });
+
+        return $candidates[0] ?? null;
     }
 }

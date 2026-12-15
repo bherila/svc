@@ -47,10 +47,13 @@ submitted ─▶ reviewing ─▶ proposal_sent ─▶ approved ─▶ in_progre
 - **Words.** SVC already has Proposals, so requests use that word throughout:
   the request kind is "Proposal" ("get a scoped, priced proposal before
   deciding") and the status is "Proposal sent". No "quote" anywhere.
-- **Proposal** = an ordinary `ClientProposal` with a nullable `client_request_id`.
-  Accepting it through the existing proposal acceptance moves the request to
-  `approved` in the same transaction. Declining the proposal returns the
-  request to `reviewing`. No second pricing model.
+- **Proposal** = an ordinary `ClientProposal`, linked from the request by
+  `client_requests.client_proposal_id` (the current proposal; composite FK
+  `creq_ws_proposal_fk`, unique per workspace). Accepting it through the
+  existing proposal acceptance (portal signing or `proposals.accept`) moves the
+  request to `approved` in the same transaction. Declining the proposal returns
+  the request to `reviewing` - once a proposal can be declined; today nothing
+  writes `declined` or `expired`. No second pricing model.
 - **Start on retainer** approves without a proposal when the company has an
   active agreement with capacity; the event records which agreement.
 - **Approval → work.** Approval may create tasks in the linked project
@@ -85,9 +88,49 @@ So triage asks one question, *Where does this work go?*, with two answers:
    proposal, as today. Accepting it creates the project and its agreement and
    moves the request to Approved.
 
-Slice 1 ships only the first half of (1): attaching a request to an existing
-project and approving it. The agreement summary and both proposal paths are
-slice 3.
+### As built (slice 3)
+
+- **The agreement in words.** `RequestWorkDestinations` answers, for each
+  project the approve dialog lists, which agreement would bill work added to
+  it and whether it would pay. Read-only and bounded: the company's
+  agreements in force today are loaded once (at most 100), each project's is
+  chosen by `AgreementBillingRateResolver::preferred()` - the rule that prices
+  its time - and a retainer's room is the last month of `InvoiceLedgerBuilder`'s
+  ledger (unused hours plus rollover, less any negative balance, of the
+  month's total available), built once per retainer. `WorkDestination`
+  classifies database-free: a recurring agreement with retainer minutes is a
+  retainer, then an hourly rate is hourly, anything else is a fixed fee, which
+  new work falls outside. "Hourly at $150" is composed in the browser from the
+  structured rate, where money is formatted. The page sends this
+  (`where_work_goes`) only to a workspace manager, only while the request can
+  be approved.
+- **Drafting.** `requests.proposal.draft` (`POST /requests/{id}/proposal`)
+  starts a draft `ClientProposal` for the request's client: the title is the
+  request's, the summary its body plus needed-by, budget band and reference;
+  the caller sends the billing (`items`, each with a cadence), and optionally
+  the project (for extra work on it), currency and valid-until. The workspace
+  side's and a manager's alone. The request is locked, then the proposal
+  written and linked, and an internal `proposal_drafted` event recorded; the
+  status does not move. One proposal is out at a time: a draft or sent one
+  refuses another (422 on `proposal`).
+- **Sending** is `proposals.send`, from the request's proposal card or the
+  Agreements tab. Sending a linked proposal locks the request after the
+  proposal and moves `submitted`/`needs_info`/`reviewing` to `proposal_sent`
+  (anything later only records `proposal_sent`).
+- **Accepting** locks the request after the proposal and before the company
+  acceptance reaches, and moves anything before approval to `approved`, on the
+  proposal's project when it names one. The event's actor is the signer.
+- **The proposal card** shows status (`statusLabel`), each billing cadence's
+  amount and the total. The team gets its proposal page and, for a manager
+  holding a draft, Send; a client contact sees the card only once the proposal
+  is sent, visible to the client and within the projects they reach, with the
+  portal page they accept it on. URLs arrive finished, or `null`.
+
+Not yet: declining or withdrawing a proposal (no proposal operation does
+either, so nothing returns the request to `reviewing`), creating the project
+on accepting a new engagement (acceptance creates the agreement only, on the
+proposal's project if any), an editor for a draft's terms beyond what the
+draft operation takes, and "Start on retainer".
 
 ## Data model
 
@@ -269,10 +312,49 @@ Browser and agent use the same three calls.
    marks the row `failed`.
 
 `abort` (`POST uploads/{file}/abort`, idempotent: a retry answers the same
-deleted file) cancels one file. A scheduled
-`svc:requests:repair-uploads` aborts uploads `pending`/`uploading` for over
-48 h, and flags `available` rows whose object is missing or the wrong size.
-Nothing is dispatched to a queue — the deployment runs no worker.
+deleted file) cancels one file. `svc:requests:repair-uploads`, scheduled
+hourly with `--apply`, abandons uploads `pending`/`uploading` for over 48 h
+(`--hours`): it aborts the multipart upload, deletes whatever reached storage
+and fails the row with one conditional update, then sweeps storage's own
+staging left from before the cutoff (`DirectTransferStore::abandonStaleTransfers`).
+48 h rather than the URL lifetime because a replayed declaration hands out
+fresh PUT URLs and a 50 GiB upload re-signs parts for hours. Without `--apply`
+it previews. Nothing is dispatched to a queue — the deployment runs no worker.
+(Flagging `available` rows whose object went missing is a later slice.)
+
+Batch-friendly additions (slice 2, what the browser uploader uses):
+
+- **Batch completion.** `POST requests/{request}/uploads/complete` with
+  `files: [id]` (1–100) finishes single-PUT uploads in one call, each with its
+  own outcome (`data.files: [{id, relative_path, bytes, media_type, state,
+  error}]`, `data.missing` for ids that are not the caller's open or finished
+  uploads). A multipart file is refused per file: it completes on its own with
+  its parts. Completing a finished file again answers it as it stands.
+- **Status.** `GET requests/{request}/uploads/{file}` (uploader only, `no-store`)
+  answers the file's state and, for an open multipart upload, the whole parts
+  storage holds (`{part, etag, bytes}`; the local store reads its part tags, an
+  S3 store would call `ListParts`). The uploader sends only the parts missing
+  or short, then completes with the listed tags.
+- **Attach to a reply.** `requests.comment` answers `meta.comment.id`; a
+  declaration may carry `comment` (that id), accepted only for a comment the
+  uploader posted on this request from the same side. Files on an internal
+  note stay internal, as files on comments always have.
+- **URL refresh.** Replaying a declaration with its idempotency key and the
+  same body answers the same files with fresh PUT URLs for those still pending.
+- Each declared file now carries `status_url`, and the declaration
+  `complete_batch_url`.
+
+**Pacing a 1,000-file folder.** Browser API calls share the per-person agent
+API throttle (`RateLimits::AGENT_API_THROTTLE`, 60/min); the local store's
+signed PUTs share `request-transfers` (600/min per address). The uploader
+keeps to half and three quarters of them (`RequestUploadPacing`: 30 API
+calls/min, 450 transfers/min, sent with the upload capability). A folder of
+1,000 small files costs 1 declaration + 10 batch completions = 11 API calls,
+and its 1,000 PUTs take a little over two minutes at the paced rate. A 50 GiB
+file is 800 parts of 64 MiB, signed 24 at a time: about 34 signing calls and
+one completion over the whole upload. A 429 holds the uploader back for its
+`Retry-After` (capped at 5 minutes); failures back off exponentially with
+jitter.
 
 ### Folders
 
@@ -362,6 +444,44 @@ All pages render in `WorkspaceShell`/`SHELL_CONTAINER`; the title column is
 the one wrapping column; statuses print through `statusLabel`; every select
 has `items`. Layout verified at 390/820/1440/1920 before shipping.
 
+As built:
+
+- **Inbox filters.** Beside the tabs, the workspace inbox filters by client,
+  type, assignee (anyone, unassigned, or a member) and priority; one client's
+  list has the same without the client. They are query parameters
+  (`client`, `kind`, `assignee`, `priority`) validated by
+  `RequestInboxFilters::rules()`, a value that fails its rule is dropped as an
+  unknown `tab` is, and each option arrives as the finished URL of the list
+  with it chosen (tab kept, cursor dropped); the tabs and the next page keep
+  the filters. The counts and tabs narrow with the rows, and a filter that
+  matches nothing says so (`none_matching`) rather than "none yet". The
+  clients offered are the ones the member reaches and the people offered hold
+  a request the member can already see (`RequestInboxFilterOptions`); a value
+  outside those is dropped, never matched against.
+- **Assign.** An open request's page has an "Assign" button beside "Edit
+  details": a dialog with the assignee alone, saved through `requests.update`
+  with the version it opened on.
+- **Uploads.** The Files card offers "Choose files" / "Choose a folder"
+  (and drop) when the server sends `files.upload` (the viewer may upload; null
+  otherwise, so nothing is drawn). New-request forms (portal and the
+  operator's "Log a request" dialog) take files before submitting, from
+  `upload_limits`; once the request is created the files wait for its page to
+  announce where they go, then upload while the person reads it. The
+  composer's "Attach files" posts the reply, then declares the files against
+  the comment it made; finished attachments show under their comment in the
+  timeline (`timeline[].attachments`). The uploader lives at module level
+  (`resources/js/components/requests/files/upload-store.ts`), so Inertia
+  visits do not stop it; a tray on the request pages shows each file
+  (queued, uploading %, paused, finishing, uploaded, failed with its reason)
+  with pause, resume, retry and cancel, and asks before the tab closes while
+  anything is going. A full page reload loses files not yet sent: a `File`
+  does not survive it.
+- **Open in an agent.** Both request pages show the reference with a copy
+  button, what to ask an agent ("Get request REQ-0147 from SVC and download its
+  files", the files half only when there are files), and a link to the viewer's
+  own MCP setup page; `agent` is null, and the card not drawn, while SVC serves
+  no MCP with OAuth.
+
 ## REST and MCP
 
 Operations are declared once in `AgentOperationCatalog` and exposed as REST
@@ -378,10 +498,12 @@ toolset (not in the core list; `toolsets.enable` lists it). Scopes:
 | `requests.comment` | `POST /requests/{id}/comments` | `internal` only for workspace members |
 | `requests.transition` | `POST /requests/{id}/transition` | `transition` plus `expected_version`; each checked against the table and the caller's relationship |
 | `requests.assign` | *later slice* | operator only; may grant a subcontractor |
-| `requests.proposal.draft` | *later slice* | creates a linked draft proposal; sending it reuses proposal tools |
+| `requests.proposal.draft` | `POST /requests/{id}/proposal` | workspace managers; scopes `requests:write`, `requests:read`, `proposals:write`; idempotency key and `expected_version` required; creates a linked draft proposal prefilled from the request; sending it is `proposals.send` |
 | `requests.files.download_urls` | `POST /requests/{id}/files/download-urls` | signed GET URLs, see *Downloads* |
 | `requests.files.upload.declare` | `POST /requests/{id}/uploads` | idempotency key required; see *Upload protocol* |
 | `requests.files.upload.sign_parts` / `.complete` / `.abort` | `POST /requests/{id}/uploads/{file}/parts` / `/complete` / `/abort` | only the uploader; an agent can attach build output or a log bundle |
+| `requests.files.upload.complete_batch` | `POST /requests/{id}/uploads/complete` | up to 100 single-PUT files at once, each with its own outcome; only the uploader's |
+| `requests.files.upload.status` | `GET /requests/{id}/uploads/{file}` | state and stored parts of an open upload, to resume; only the uploader |
 
 Slice 1 as built: the operations live in `ClientRequestOperations`, served by
 `AgentClientRequestController` over `ClientRequestApi` and the request file
@@ -410,7 +532,9 @@ a request's files, call `requests.files.download_urls` and download each URL
 directly; recreate folders from `relative_path`."
 
 An MCP prompt, `work-on-request`, walks an agent through get → download
-files → read the conversation → reply or log time.
+files → read the conversation → reply or log time. As built it needs
+`identity:read`, `requests:read` and `files:read` and the request files switch,
+and fetching it lists the `requests` toolset (docs/mcp.md, "Client requests").
 
 ## Security checklist
 

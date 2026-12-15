@@ -24,8 +24,14 @@ final class RequestFileRoutes
         return route('agent-api.v1.requests.uploads.store', self::parameters($request, $audience), absolute: false);
     }
 
+    /** Batch completion of single-PUT uploads (requests.files.upload.complete_batch). */
+    public static function completeBatch(ClientRequest $request, RequestFileAudience $audience): string
+    {
+        return route('agent-api.v1.requests.uploads.complete-batch', self::parameters($request, $audience), absolute: false);
+    }
+
     /**
-     * One file's protocol URL: `parts`, `complete` or `abort`.
+     * One file's protocol URL: `parts`, `complete`, `abort`, or `show` (its status).
      */
     public static function upload(ClientRequest $request, RequestFileAudience $audience, string $action, string $file): string
     {

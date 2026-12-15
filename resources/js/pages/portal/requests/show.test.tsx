@@ -39,7 +39,9 @@ function props(
         comment_url: COMMENTS,
         actions: [action()],
         files: null,
+        agent: null,
         workspace_name: 'Synthetic Studio',
+        proposal: null,
         ...overrides,
     };
 }
@@ -246,6 +248,61 @@ describe('portal request detail', () => {
         ).not.toBeInTheDocument();
     });
 
+    it("offers the request to the client's own agent, connected through the portal", () => {
+        render(
+            <PortalRequestShow
+                {...props({
+                    agent: {
+                        reference: 'REQ-0147',
+                        suggestion: 'Get request REQ-0147 from SVC',
+                        setup_url: '/portal/company-1/mcp',
+                    },
+                })}
+            />,
+        );
+
+        expect(
+            screen.getByText(
+                'Ask your agent: “Get request REQ-0147 from SVC.”',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('link', { name: 'Connect an agent to SVC' }),
+        ).toHaveAttribute('href', '/portal/company-1/mcp');
+        expect(
+            screen.queryByRole('button', { name: 'Assign' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('shows a sent proposal with the page the client accepts it on', () => {
+        render(
+            <PortalRequestShow
+                {...props({
+                    proposal: {
+                        id: 'proposal-1',
+                        title: UNBROKEN_TITLE,
+                        status: 'sent',
+                        total_amount: 1200000,
+                        currency: 'USD',
+                        valid_until: null,
+                        sent_at: '2026-12-12T10:00:00Z',
+                        accepted_at: null,
+                        billing: [{ label: 'Fixed fee', amount: 1200000 }],
+                        url: '/portal/company-1/proposals/proposal-1',
+                        send: null,
+                    },
+                })}
+            />,
+        );
+
+        expect(
+            screen.getByRole('link', { name: 'Review and accept' }),
+        ).toHaveAttribute('href', '/portal/company-1/proposals/proposal-1');
+        expect(horizontalOverflowRisks(document.body as HTMLElement)).toEqual(
+            [],
+        );
+    });
+
     it('keeps an unbroken title, body and comment inside the window', () => {
         const { container } = render(
             <PortalRequestShow
@@ -264,6 +321,11 @@ describe('portal request detail', () => {
                         event({ summary: `Moved ${'y'.repeat(200)}` }),
                     ],
                     workspace_name: `Studio${'Unbroken'.repeat(10)}`,
+                    agent: {
+                        reference: `REQ-${'9'.repeat(40)}`,
+                        suggestion: `Get request REQ-${'9'.repeat(40)} from SVC`,
+                        setup_url: '/portal/company-1/mcp',
+                    },
                 })}
             />,
         );

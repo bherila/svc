@@ -1,5 +1,9 @@
 import { Head } from '@inertiajs/react';
 import { useState } from 'react';
+import { AttachmentPicker } from '@/components/requests/files/attachment-picker';
+import { queueForNewRequest } from '@/components/requests/files/new-request-uploads';
+import type { PickedFile } from '@/components/requests/files/upload-plan';
+import { UploadTray } from '@/components/requests/files/upload-tray';
 import {
     emptyRequestForm,
     RequestFormFields,
@@ -21,16 +25,19 @@ import type { PortalRequestCreateProps } from '@/types/requests';
  * Portal › New request: what the client needs, in their own words.
  *
  * Everything but the kind, title and description is optional. Submitting goes
- * to the new request's own page, where the conversation continues.
+ * to the new request's own page, where the conversation continues. Files
+ * chosen here go up once the request exists, while that page is open.
  */
 export default function PortalRequestCreate({
     store_url: storeUrl,
+    upload_limits: uploadLimits,
     options,
     workspace_name: workspaceName,
 }: PortalRequestCreateProps) {
     const [data, setData] = useState<RequestFormData>(() =>
         emptyRequestForm(options),
     );
+    const [files, setFiles] = useState<PickedFile[]>([]);
     const mutation = useRequestMutation();
     const errors: RequestFormErrors = mutation.errors;
     const processing = mutation.locked;
@@ -54,7 +61,12 @@ export default function PortalRequestCreate({
                             'POST',
                             storeUrl,
                             requestPayload(data),
-                            { navigate: true },
+                            {
+                                navigate: true,
+                                done: (saved) => {
+                                    queueForNewRequest(saved, files);
+                                },
+                            },
                         );
                     }}
                 >
@@ -80,6 +92,26 @@ export default function PortalRequestCreate({
                             }))
                         }
                     />
+
+                    {uploadLimits !== null && (
+                        <section
+                            aria-labelledby="request-files"
+                            className="grid min-w-0 grid-cols-1 gap-2"
+                        >
+                            <h2
+                                id="request-files"
+                                className="text-sm font-medium"
+                            >
+                                Files (optional)
+                            </h2>
+                            <AttachmentPicker
+                                maxFileBytes={uploadLimits.max_file_bytes}
+                                value={files}
+                                onChange={setFiles}
+                                disabled={processing}
+                            />
+                        </section>
+                    )}
 
                     {failure !== null && (
                         <p
@@ -139,6 +171,7 @@ export default function PortalRequestCreate({
                     </Card>
                 </aside>
             </main>
+            <UploadTray />
         </WorkspaceShell>
     );
 }

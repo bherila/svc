@@ -1,4 +1,5 @@
 import { CircleDotIcon, LockIcon } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { formatTimestamp } from '@/lib/datetime';
 import { cn } from '@/lib/utils';
@@ -45,6 +46,7 @@ function Message({
     body,
     createdAt,
     internal,
+    attachments = null,
 }: {
     authorName: string;
     side: 'client' | 'workspace';
@@ -52,6 +54,7 @@ function Message({
     body: string;
     createdAt: string;
     internal: boolean;
+    attachments?: ReactNode;
 }) {
     return (
         <article
@@ -81,6 +84,7 @@ function Message({
                 <p className="min-w-0 text-[15px] leading-relaxed wrap-anywhere whitespace-pre-wrap">
                     {body}
                 </p>
+                {attachments}
                 {internal && (
                     <p className="text-xs text-muted-foreground">
                         Only your team sees this; the client does not.
@@ -102,6 +106,7 @@ export function RequestTimeline({
     opening,
     items,
     sideLabels,
+    renderAttachments,
 }: {
     /**
      * The request's own description, shown as its first message. Who logged it
@@ -116,6 +121,8 @@ export function RequestTimeline({
     items: RequestTimelineItem[];
     /** What to call each side to this viewer, e.g. the client's company and the workspace. */
     sideLabels: { client: string; workspace: string };
+    /** What to show under a comment for its attached files, if anything. */
+    renderAttachments?: (item: RequestTimelineItem) => ReactNode;
 }) {
     return (
         <div className="grid min-w-0 grid-cols-1">
@@ -137,6 +144,7 @@ export function RequestTimeline({
                         body={item.body ?? ''}
                         createdAt={item.created_at}
                         internal={item.internal}
+                        attachments={renderAttachments?.(item)}
                     />
                 ) : (
                     <p

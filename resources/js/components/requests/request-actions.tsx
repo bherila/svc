@@ -6,6 +6,7 @@ import type {
     RequestAction,
     RequestDetail,
     RequestOption,
+    RequestWhereWorkGoes,
 } from '@/types/requests';
 import { useRequestMutation } from './use-request-mutation';
 
@@ -16,6 +17,7 @@ export type ApproveContext = {
     assignee: string | null;
     projectValue: string | null;
     projects: RequestOption[];
+    whereWorkGoes: RequestWhereWorkGoes | null;
 };
 
 function variantFor(action: RequestAction) {

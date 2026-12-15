@@ -88,6 +88,16 @@ final class AgentMcpRequestTools
     }
 
     /** @return array<string, mixed> */
+    public function draftProposal(#[Schema(format: 'uuid')] string $workspace_id,
+        #[Schema(pattern: self::REQUEST)] string $request_id,
+        #[Schema(minLength: 1, maxLength: 255)] string $idempotency_key,
+        RequestContext $request,
+        #[Schema(enum: ['client', 'workspace'])] ?string $side = null): array
+    {
+        return $this->write('requests.proposal.draft', $workspace_id, $request_id, $idempotency_key, $request, $side);
+    }
+
+    /** @return array<string, mixed> */
     public function downloadUrls(#[Schema(format: 'uuid')] string $workspace_id,
         #[Schema(pattern: self::REQUEST)] string $request_id,
         RequestContext $request,
@@ -138,6 +148,25 @@ final class AgentMcpRequestTools
         #[Schema(enum: ['client', 'workspace'])] ?string $side = null): array
     {
         return $this->fileWrite('requests.files.upload.abort', $workspace_id, $request_id, $file_id, $idempotency_key, $request, $side);
+    }
+
+    /** @return array<string, mixed> */
+    public function completeUploads(#[Schema(format: 'uuid')] string $workspace_id,
+        #[Schema(pattern: self::REQUEST)] string $request_id,
+        #[Schema(minLength: 1, maxLength: 255)] string $idempotency_key,
+        RequestContext $request,
+        #[Schema(enum: ['client', 'workspace'])] ?string $side = null): array
+    {
+        return $this->write('requests.files.upload.complete_batch', $workspace_id, $request_id, $idempotency_key, $request, $side);
+    }
+
+    /** @return array<string, mixed> */
+    public function uploadStatus(#[Schema(format: 'uuid')] string $workspace_id,
+        #[Schema(pattern: self::REQUEST)] string $request_id,
+        #[Schema(format: 'uuid')] string $file_id,
+        #[Schema(enum: ['client', 'workspace'])] ?string $side = null): array
+    {
+        return $this->rest->call('requests.files.upload.status', ['workspace' => $workspace_id, 'request' => $request_id, 'file' => $file_id], query: self::side($side));
     }
 
     /** @return array<string, mixed> */

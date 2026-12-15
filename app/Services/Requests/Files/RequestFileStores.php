@@ -19,7 +19,8 @@ final class RequestFileStores
 {
     public static function fromConfig(): DirectTransferStore
     {
-        $store = (string) config('svc.request_files.store', 'local');
+        // A setting that is not a string is a misconfiguration, refused as one rather than matched against nothing.
+        $store = config()->string('svc.request_files.store', 'local');
 
         return match ($store) {
             'local' => LocalDirectTransferStore::fromConfig(),

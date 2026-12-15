@@ -16,6 +16,9 @@ final readonly class RequestFileLimits
 
     public const int MAX_PARTS_PER_SIGNING = 100;
 
+    /** Single-PUT uploads one batch completion settles: each is a HEAD to storage, so a call stays short. */
+    public const int MAX_FILES_PER_COMPLETION = 100;
+
     public const int MAX_DOWNLOAD_URLS = 500;
 
     private const int MEBIBYTE = 1048576;

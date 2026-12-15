@@ -34,11 +34,14 @@ final class ClientRequestOperationContractTest extends TestCase
         'requests.update' => ['PATCH', '/workspaces/{workspace}/requests/{request}', 200, true, ['requests:write', 'requests:read'], false],
         'requests.comment' => ['POST', '/workspaces/{workspace}/requests/{request}/comments', 201, true, ['requests:write', 'requests:read'], false],
         'requests.transition' => ['POST', '/workspaces/{workspace}/requests/{request}/transition', 200, true, ['requests:write', 'requests:read'], false],
+        'requests.proposal.draft' => ['POST', '/workspaces/{workspace}/requests/{request}/proposal', 201, true, ['requests:write', 'requests:read', 'proposals:write'], false],
         'requests.files.download_urls' => ['POST', '/workspaces/{workspace}/requests/{request}/files/download-urls', 200, false, ['requests:read', 'files:read'], true],
         'requests.files.upload.declare' => ['POST', '/workspaces/{workspace}/requests/{request}/uploads', 201, true, ['requests:write', 'files:write'], true],
         'requests.files.upload.sign_parts' => ['POST', '/workspaces/{workspace}/requests/{request}/uploads/{file}/parts', 200, true, ['requests:write', 'files:write'], true],
         'requests.files.upload.complete' => ['POST', '/workspaces/{workspace}/requests/{request}/uploads/{file}/complete', 200, true, ['requests:write', 'files:write'], true],
         'requests.files.upload.abort' => ['POST', '/workspaces/{workspace}/requests/{request}/uploads/{file}/abort', 200, true, ['requests:write', 'files:write'], true],
+        'requests.files.upload.complete_batch' => ['POST', '/workspaces/{workspace}/requests/{request}/uploads/complete', 200, true, ['requests:write', 'files:write'], true],
+        'requests.files.upload.status' => ['GET', '/workspaces/{workspace}/requests/{request}/uploads/{file}', 200, false, ['requests:write', 'files:write'], true],
     ];
 
     /** @return array<string, mixed> */
@@ -173,7 +176,10 @@ final class ClientRequestOperationContractTest extends TestCase
                 $this->assertNotNull($operation, $id);
                 $this->assertSame($write ? Effect::LocalWrite : Effect::Read, $operation->effect, $id);
                 $this->assertTrue($operation->isIdempotent(), $id);
-                $this->assertFalse($catalog->isManagerOnly($id), $id);
+                // Drafting a proposal sets terms on the client's behalf: a manager's act, as proposals.create is.
+                $proposes = in_array($id, ClientRequestOperations::PROPOSAL_OPERATIONS, true);
+                $this->assertSame($proposes, $catalog->isManagerOnly($id), $id);
+                $this->assertSame($proposes, in_array(AgentDeploymentFlags::PROPOSALS, $operation->requirement->flags, true), $id);
                 $this->assertSame($scopes, $operation->requirement->scopes, $id);
                 $flags = $operation->requirement->flags;
                 $this->assertContains(AgentDeploymentFlags::CLIENT_REQUESTS, $flags, $id);

@@ -66,6 +66,12 @@ final readonly class RequestViewer
         return $this->apiUrl('requests.update', $request);
     }
 
+    /** Where the team drafts a proposal from the request (`requests.proposal.draft`). */
+    public function proposalDraftUrl(ClientRequest $request): string
+    {
+        return $this->apiUrl('requests.proposal.store', $request);
+    }
+
     /** Where a new request for the company is submitted, on this viewer's side. */
     public function storeUrl(ClientCompany $company): string
     {

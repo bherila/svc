@@ -64,6 +64,7 @@ function props(
             waiting_on_client: 5,
             in_progress: 7,
         },
+        filters: { fields: [], clear_url: null },
         empty: null,
         create: null,
         ...overrides,
@@ -187,7 +188,11 @@ describe('operator requests list', () => {
                 {...props({
                     scope: 'client',
                     client: { name: 'Synthetic Robotics' },
-                    create: { url: STORE, options: formOptions() },
+                    create: {
+                        url: STORE,
+                        upload_limits: null,
+                        options: formOptions(),
+                    },
                 })}
             />,
         );
@@ -236,6 +241,72 @@ describe('operator requests list', () => {
                     budget_band: null,
                 },
             }),
+        ]);
+    });
+
+    it('filters beside the tabs, and says when a filter matches nothing', async () => {
+        const user = userEvent.setup();
+        const filters: RequestsIndexProps['filters'] = {
+            fields: [
+                {
+                    key: 'client',
+                    label: 'Client',
+                    value: '',
+                    options: [
+                        {
+                            value: '',
+                            label: 'All clients',
+                            url: `${BASE}/requests`,
+                        },
+                        {
+                            value: 'company-1',
+                            label: UNBROKEN_CLIENT,
+                            url: `${BASE}/requests?client=company-1`,
+                        },
+                    ],
+                },
+                {
+                    key: 'priority',
+                    label: 'Priority',
+                    value: 'urgent',
+                    options: [
+                        {
+                            value: '',
+                            label: 'Any priority',
+                            url: `${BASE}/requests`,
+                        },
+                        {
+                            value: 'urgent',
+                            label: 'Urgent',
+                            url: `${BASE}/requests?priority=urgent`,
+                        },
+                    ],
+                },
+            ],
+            clear_url: `${BASE}/requests`,
+        };
+        const { container } = render(
+            <RequestsIndex
+                {...props({ filters, requests: [], empty: 'none_matching' })}
+            />,
+        );
+
+        expect(
+            screen.getByRole('combobox', { name: 'Priority' }),
+        ).toHaveTextContent('Urgent');
+        expect(
+            screen.getByText(/No requests match these filters/),
+        ).toBeInTheDocument();
+        expect(screen.queryByRole('table')).not.toBeInTheDocument();
+        expect(screen.queryByText(/No requests yet/)).not.toBeInTheDocument();
+        expect(
+            screen.getByRole('link', { name: 'Clear filters' }),
+        ).toHaveAttribute('href', `${BASE}/requests`);
+        expect(horizontalOverflowRisks(container)).toEqual([]);
+
+        await chooseOption(user, 'Client', UNBROKEN_CLIENT);
+        expect(inertia.navigations).toEqual([
+            `${BASE}/requests?client=company-1`,
         ]);
     });
 

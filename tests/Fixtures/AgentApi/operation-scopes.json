@@ -2072,6 +2072,24 @@
             "invoices.update_draft"
         ]
     },
+    "prompts.work_on_request": {
+        "scopes": [
+            "identity:read",
+            "requests:read",
+            "files:read"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "mcp",
+            "mcp.switch:mcp.prompt.work_on_request",
+            "mcp.switch:work-on-request"
+        ],
+        "requires": [
+            "context.get",
+            "requests.get",
+            "requests.files.download_urls"
+        ]
+    },
     "proposals.accept": {
         "scopes": [
             "proposals:accept",
@@ -2205,6 +2223,22 @@
             "mcp.switch:requests.files.upload.complete"
         ]
     },
+    "requests.files.upload.complete_batch": {
+        "scopes": [
+            "requests:write",
+            "files:write"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.requests",
+            "agent.writes.files",
+            "svc.client_requests",
+            "svc.request_files",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:requests.files.upload.complete_batch"
+        ]
+    },
     "requests.files.upload.declare": {
         "scopes": [
             "requests:write",
@@ -2237,6 +2271,20 @@
             "mcp.switch:requests.files.upload.sign_parts"
         ]
     },
+    "requests.files.upload.status": {
+        "scopes": [
+            "requests:write",
+            "files:write"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "svc.client_requests",
+            "svc.request_files",
+            "mcp",
+            "mcp.switch:mcp.read",
+            "mcp.switch:requests.files.upload.status"
+        ]
+    },
     "requests.get": {
         "scopes": [
             "requests:read"
@@ -2257,6 +2305,22 @@
             "mcp",
             "mcp.switch:mcp.read",
             "mcp.switch:requests.list"
+        ]
+    },
+    "requests.proposal.draft": {
+        "scopes": [
+            "requests:write",
+            "requests:read",
+            "proposals:write"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.requests",
+            "agent.writes.proposals",
+            "svc.client_requests",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:requests.proposal.draft"
         ]
     },
     "requests.transition": {

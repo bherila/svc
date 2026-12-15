@@ -7,7 +7,9 @@ use App\Services\Requests\Files\RequestFileLimits;
 use App\Services\Requests\Files\RequestFilePreview;
 use App\Services\Requests\Files\RequestFilesPanel;
 use App\Services\Requests\RequestFormLimits;
+use App\Services\Requests\RequestProposals;
 use App\Support\AgentApi\AgentApiScopes;
+use App\Support\Billing\ChargeCadence;
 use App\Support\Requests\RequestBudgetBand;
 use App\Support\Requests\RequestKind;
 use App\Support\Requests\RequestPriority;
@@ -48,11 +50,14 @@ final class ClientRequestOperations
         'requests.update' => ['requests.update', '/workspaces/{workspace}/requests/{request}', [200]],
         'requests.comment' => ['requests.comments.store', '/workspaces/{workspace}/requests/{request}/comments', [201]],
         'requests.transition' => ['requests.transition', '/workspaces/{workspace}/requests/{request}/transition', [200]],
+        'requests.proposal.draft' => ['requests.proposal.store', '/workspaces/{workspace}/requests/{request}/proposal', [201]],
         'requests.files.download_urls' => ['requests.files.download-urls', '/workspaces/{workspace}/requests/{request}/files/download-urls', [200]],
         'requests.files.upload.declare' => ['requests.uploads.store', '/workspaces/{workspace}/requests/{request}/uploads', [201]],
         'requests.files.upload.sign_parts' => ['requests.uploads.parts', '/workspaces/{workspace}/requests/{request}/uploads/{file}/parts', [200]],
         'requests.files.upload.complete' => ['requests.uploads.complete', '/workspaces/{workspace}/requests/{request}/uploads/{file}/complete', [200]],
         'requests.files.upload.abort' => ['requests.uploads.abort', '/workspaces/{workspace}/requests/{request}/uploads/{file}/abort', [200]],
+        'requests.files.upload.complete_batch' => ['requests.uploads.complete-batch', '/workspaces/{workspace}/requests/{request}/uploads/complete', [200]],
+        'requests.files.upload.status' => ['requests.uploads.show', '/workspaces/{workspace}/requests/{request}/uploads/{file}', [200]],
     ];
 
     /** Operation id => [MCP handler, title, method, response component, request component|null]. */
@@ -61,19 +66,26 @@ final class ClientRequestOperations
         'requests.get' => ['get', 'Get client request', 'GET', 'ClientRequestResponse', null],
         'requests.create' => ['create', 'Submit client request', 'POST', 'ClientRequestResponse', 'ClientRequestCreateRequest'],
         'requests.update' => ['update', 'Edit client request', 'PATCH', 'ClientRequestResponse', 'ClientRequestUpdateRequest'],
-        'requests.comment' => ['comment', 'Comment on client request', 'POST', 'ClientRequestResponse', 'ClientRequestCommentRequest'],
+        'requests.comment' => ['comment', 'Comment on client request', 'POST', 'ClientRequestCommentResponse', 'ClientRequestCommentRequest'],
         'requests.transition' => ['transition', 'Move client request', 'POST', 'ClientRequestResponse', 'ClientRequestTransitionRequest'],
+        'requests.proposal.draft' => ['draftProposal', 'Draft a proposal from a client request', 'POST', 'ClientRequestResponse', 'ClientRequestProposalDraftRequest'],
         'requests.files.download_urls' => ['downloadUrls', 'Get signed download URLs for request files', 'POST', 'RequestFileDownloadUrlsResponse', 'RequestFileDownloadUrlsRequest'],
         'requests.files.upload.declare' => ['declareUpload', 'Declare request file uploads', 'POST', 'RequestFileDeclarationResponse', 'RequestFileDeclarationRequest'],
         'requests.files.upload.sign_parts' => ['signParts', 'Sign request file upload parts', 'POST', 'RequestFilePartsResponse', 'RequestFilePartsRequest'],
         'requests.files.upload.complete' => ['completeUpload', 'Complete request file upload', 'POST', 'RequestFileResponse', 'RequestFileCompleteRequest'],
         'requests.files.upload.abort' => ['abortUpload', 'Abort request file upload', 'POST', 'RequestFileResponse', 'RequestFileAbortRequest'],
+        'requests.files.upload.complete_batch' => ['completeUploads', 'Complete request file uploads', 'POST', 'RequestFileBatchCompletionResponse', 'RequestFileBatchCompletionRequest'],
+        'requests.files.upload.status' => ['uploadStatus', 'Get request file upload status', 'GET', 'RequestFileUploadStatusResponse', null],
     ];
+
+    /** The operations that write a proposal: workspace managers only, behind the proposal write cutover as well. */
+    public const array PROPOSAL_OPERATIONS = ['requests.proposal.draft'];
 
     /** The file operations: request files must be on as well, and they read or write files. */
     public const array FILE_OPERATIONS = [
         'requests.files.download_urls', 'requests.files.upload.declare', 'requests.files.upload.sign_parts',
-        'requests.files.upload.complete', 'requests.files.upload.abort',
+        'requests.files.upload.complete', 'requests.files.upload.abort', 'requests.files.upload.complete_batch',
+        'requests.files.upload.status',
     ];
 
     /** A request's public id, or its reference (`REQ-0147`). */
@@ -87,17 +99,22 @@ final class ClientRequestOperations
         'requests.update' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::REQUESTS_READ],
         'requests.comment' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::REQUESTS_READ],
         'requests.transition' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::REQUESTS_READ],
+        // It writes a proposal, so it needs the proposals grant as well.
+        'requests.proposal.draft' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::REQUESTS_READ, AgentApiScopes::PROPOSALS_WRITE],
         'requests.files.download_urls' => [AgentApiScopes::REQUESTS_READ, AgentApiScopes::FILES_READ],
         'requests.files.upload.declare' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::FILES_WRITE],
         'requests.files.upload.sign_parts' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::FILES_WRITE],
         'requests.files.upload.complete' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::FILES_WRITE],
         'requests.files.upload.abort' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::FILES_WRITE],
+        'requests.files.upload.complete_batch' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::FILES_WRITE],
+        // A read, but of the caller's own upload in progress: only an uploader holds one.
+        'requests.files.upload.status' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::FILES_WRITE],
     ];
 
-    /** Whether the operation changes something (everything but the reads and the download URLs). */
+    /** Whether the operation changes something (everything but the reads, the download URLs and an upload's status). */
     public static function writes(string $id): bool
     {
-        return ! in_array($id, ['requests.list', 'requests.get', 'requests.files.download_urls'], true);
+        return ! in_array($id, ['requests.list', 'requests.get', 'requests.files.download_urls', 'requests.files.upload.status'], true);
     }
 
     /** @return list<string> every component this family adds to the contract */
@@ -105,13 +122,15 @@ final class ClientRequestOperations
     {
         return [
             'ClientRequestSummary', 'ClientRequestComment', 'ClientRequestFiles', 'ClientRequest',
-            'ClientRequestResponse', 'ClientRequestListResponse',
+            'ClientRequestResponse', 'ClientRequestCommentResponse', 'ClientRequestListResponse',
             'ClientRequestCreateRequest', 'ClientRequestUpdateRequest', 'ClientRequestCommentRequest', 'ClientRequestTransitionRequest',
+            'ClientRequestProposal', 'ClientRequestProposalDraftRequest',
             'RequestFileTransfer', 'RequestFile',
             'RequestFileDownloadUrlsRequest', 'RequestFileDownloadUrlsResponse',
             'RequestFileDeclarationRequest', 'RequestFileDeclarationResponse',
             'RequestFilePartsRequest', 'RequestFilePartsResponse',
             'RequestFileCompleteRequest', 'RequestFileAbortRequest', 'RequestFileResponse',
+            'RequestFileBatchCompletionRequest', 'RequestFileBatchCompletionResponse', 'RequestFileUploadStatusResponse',
         ];
     }
 
@@ -130,13 +149,16 @@ final class ClientRequestOperations
             'requests.get' => 'Read one request, by its id or its reference (REQ-0147): its body, status, who it waits on, details, the transitions the caller\'s side may take now, its conversation (comments oldest first, up to 200; internal notes only for the workspace) and, when request files are on and the token has files:read, its files manifest (paths and sizes, no URLs; call requests.files.download_urls for those). '.$untrusted.' '.$who.' '.$flag,
             'requests.create' => 'Submit a request for the client in the path: kind, title, body and priority, with an optional project (one of that client\'s projects the caller may file against), needed_by and budget_band. As the client\'s contact it is the company\'s request; as a workspace member it is logged on their behalf. Answers with the new request. An Idempotency-Key is required; repeating the call with the same key and body answers with the same request. '.$who.' '.$writeFlag,
             'requests.update' => 'The workspace side only: change an open request\'s kind, title, body, priority, project, needed_by, budget_band or assignee (a workspace membership id of someone who works with the client; null for nobody), using its current version. Only what is sent changes. A finished request is reopened first. A stale version is refused with 409. '.$who.' '.$writeFlag,
-            'requests.comment' => 'Add a comment to a request\'s conversation. internal: true keeps it among the workspace (the workspace side only; a client contact sending it is refused). A client contact\'s reply to a request waiting on them (needs_info) returns it to review. A client contact cannot comment on a finished request. Answers with the request. '.$untrusted.' '.$who.' '.$writeFlag,
+            'requests.comment' => 'Add a comment to a request\'s conversation. internal: true keeps it among the workspace (the workspace side only; a client contact sending it is refused). A client contact\'s reply to a request waiting on them (needs_info) returns it to review. A client contact cannot comment on a finished request. Answers with the request, and the new comment\'s id in meta.comment.id: pass it as comment to requests.files.upload.declare to attach files to it. '.$untrusted.' '.$who.' '.$writeFlag,
             'requests.transition' => 'Move a request along one transition the caller\'s side may take from its status, using its current version: the workspace reviews, asks (message: the question, which the client answers), approves, starts, delivers, closes, declines (message: the reason the client reads) and reopens; a client contact withdraws, any time before approval. Any other message is posted as an ordinary comment. A move the table does not allow is refused with 422; a stale version with 409. Answers with the request. '.$who.' '.$writeFlag,
+            'requests.proposal.draft' => 'The workspace side only, and workspace managers only: start a draft proposal for the request\'s client, prefilled from the request (its title; a summary of its body, needed_by and budget_band), with the billing terms in items (each a description, quantity, unit_amount in minor units and cadence: one_time for a fixed fee, or monthly, quarterly, semi_annual or annual), an optional currency (the client\'s, else the workspace\'s) and valid_until. project, one of the client\'s projects the caller holds, proposes extra work on that project; left out, it is a new engagement. The request links the draft as its proposal, using its current version, and does not move yet: sending the proposal with proposals.send moves a request in triage to proposal_sent, and accepting it (proposals.accept, or the client signing it in the portal) approves the request, on the proposal\'s project when it names one. One proposal is out at a time: a request whose proposal is still a draft or sent is refused with 422. Answers with the request, whose proposal.web_url is the proposal\'s page. The proposal itself is read and sent with the proposal tools. '.$who.' '.$writeFlag.' Agent writes also need AGENT_API_PROPOSAL_WRITES_ENABLED.',
             'requests.files.download_urls' => 'Signed GET URLs for up to 500 of a request\'s available files, named by id (from requests.get), each with its relative_path, bytes, sha256 when declared, media type and expires_at; ids the caller may not see, or not yet available, are listed in missing. Download each URL directly (curl -o "$relative_path" "$url") and recreate folders from relative_path. disposition inline asks for a browser view where the file type allows it; everything else is an attachment. '.$secrets.' '.$who.' '.$fileFlag,
-            'requests.files.upload.declare' => 'Declare up to 1,000 files (a folder is files with relative paths) before sending any bytes: each relative_path (normalised; no .., no control characters; duplicates refused), its exact byte count and optional media type and sha256. Checked against the size limit and the workspace\'s storage allowance. Each file answers with either upload, one signed PUT to send the whole file to (with exactly its headers), or multipart, its part size and count, whose part URLs requests.files.upload.sign_parts signs. Then call requests.files.upload.complete for each file. Repeating the call with the same Idempotency-Key answers with the same files and fresh URLs. '.$secrets.' '.$who.' '.$fileWriteFlag,
+            'requests.files.upload.declare' => 'Declare up to 1,000 files (a folder is files with relative paths; a larger one declares in pages) before sending any bytes: each relative_path (normalised; no .., no control characters; duplicates refused), its exact byte count and optional media type and sha256. comment attaches them to a comment the caller posted on this request (meta.comment.id of requests.comment). Checked against the size limit and the workspace\'s storage allowance. Each file answers with either upload, one signed PUT to send the whole file to (with exactly its headers), or multipart, its part size and count, whose part URLs requests.files.upload.sign_parts signs. Then finish the single-PUT files up to 100 at a time with requests.files.upload.complete_batch (complete_batch_url), and each multipart file with requests.files.upload.complete. Repeating the call with the same Idempotency-Key and body answers with the same files and fresh URLs for those still pending, which is how to refresh an expired PUT URL. '.$secrets.' '.$who.' '.$fileWriteFlag,
             'requests.files.upload.sign_parts' => 'Signed PUT URLs for up to 100 parts (numbered from 1) of a multipart upload the caller declared; ask for more as parts finish. Keep the ETag storage answers each PUT with, for completion. Only the uploader may sign. Safe to repeat. '.$secrets.' '.$who.' '.$fileWriteFlag,
             'requests.files.upload.complete' => 'Finish an upload the caller declared: for a multipart upload send every part with its ETag; for a single PUT send nothing. Storage is checked against the declaration: the file becomes available, or, when the byte count is wrong or nothing arrived, the object is removed, the file fails and the call is refused with 422 (declare it again to retry). Completing an available file answers with it. Only the uploader may complete. '.$who.' '.$fileWriteFlag,
             'requests.files.upload.abort' => 'Cancel an upload the caller declared and remove whatever already reached storage. Repeating it answers with the deleted file. Only the uploader may abort. '.$who.' '.$fileWriteFlag,
+            'requests.files.upload.complete_batch' => 'Finish up to 100 single-PUT uploads the caller declared, in one call: each file is checked against its declaration as requests.files.upload.complete checks it, and settled on its own. Each answers with its state and error: null when it is available, otherwise why (a wrong byte count or nothing arrived: the file failed, declare it again to retry; a multipart file: complete it on its own). Ids that are not the caller\'s open or available uploads are listed in missing. Completing an available file answers with it. Safe to repeat. '.$who.' '.$fileWriteFlag,
+            'requests.files.upload.status' => 'Where an upload the caller declared stands: its state and, for an open multipart upload, the parts storage already holds (part, ETag, bytes), so a resumed upload signs and sends only the missing parts and completes with the tags listed. Only the uploader may read it. '.$who.' '.$fileFlag,
         ];
         $errors = [
             401 => 'Not signed in, or the token is missing, expired or revoked.',
@@ -171,6 +193,9 @@ final class ClientRequestOperations
             'RequestFileDeclarationResponse' => 'The declared files and how to send each',
             'RequestFilePartsResponse' => 'Signed part URLs',
             'RequestFileResponse' => 'The file as it now stands',
+            'ClientRequestCommentResponse' => 'The request as the caller\'s side sees it, and the new comment',
+            'RequestFileBatchCompletionResponse' => 'Each file as it now stands, and the ids that are missing',
+            'RequestFileUploadStatusResponse' => 'The upload as it now stands, with the parts storage holds',
         ];
 
         $operations = [];
@@ -182,7 +207,7 @@ final class ClientRequestOperations
             } elseif ($id !== 'requests.list') {
                 $parameters[] = $requestPath;
             }
-            if (str_starts_with($id, 'requests.files.upload.') && $id !== 'requests.files.upload.declare') {
+            if (str_starts_with($id, 'requests.files.upload.') && ! in_array($id, ['requests.files.upload.declare', 'requests.files.upload.complete_batch'], true)) {
                 $parameters[] = $filePath;
             }
             $parameters[] = $side;
@@ -311,8 +336,36 @@ final class ClientRequestOperations
                 'comments' => ['type' => 'array', 'maxItems' => ClientRequestApi::COMMENT_LIMIT, 'items' => $ref('ClientRequestComment')],
                 'comments_truncated' => ['type' => 'boolean'],
                 'files' => ['oneOf' => [$ref('ClientRequestFiles'), ['type' => 'null']]],
+                'proposal' => ['oneOf' => [$ref('ClientRequestProposal'), ['type' => 'null']]],
             ]),
+            'ClientRequestProposal' => self::object([
+                'id' => $uuid,
+                'title' => $text,
+                'status' => ['type' => 'string', 'enum' => ['draft', 'sent', 'accepted', 'declined', 'expired']],
+                'total_amount' => $int,
+                'currency' => ['type' => 'string', 'pattern' => '^[A-Z]{3}$'],
+                'valid_until' => $nullableDate,
+                'sent_at' => $nullableInstant,
+                'accepted_at' => $nullableInstant,
+                'web_url' => $nullableText,
+            ]),
+            'ClientRequestProposalDraftRequest' => self::request([
+                'expected_version' => $version,
+                'project' => ['type' => ['string', 'null'], 'format' => 'uuid'],
+                'currency' => ['type' => 'string', 'pattern' => '^[A-Z]{3}$'],
+                'valid_until' => ['type' => ['string', 'null'], 'format' => 'date'],
+                'items' => ['type' => 'array', 'minItems' => 1, 'maxItems' => RequestProposals::ITEMS_MAX, 'items' => self::request([
+                    'description' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 1000],
+                    'quantity' => ['type' => 'number', 'exclusiveMinimum' => 0, 'maximum' => 10000],
+                    'unit_amount' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 900000000000],
+                    'cadence' => ['type' => 'string', 'enum' => array_map(static fn (ChargeCadence $cadence): string => $cadence->value, ChargeCadence::cases())],
+                ], ['description', 'quantity', 'unit_amount', 'cadence'])],
+            ], ['expected_version', 'items']),
             'ClientRequestResponse' => self::object(['data' => $ref('ClientRequest')]),
+            'ClientRequestCommentResponse' => self::object([
+                'data' => $ref('ClientRequest'),
+                'meta' => self::object(['comment' => self::object(['id' => $uuid])]),
+            ]),
             'ClientRequestListResponse' => self::object([
                 'data' => ['type' => 'array', 'maxItems' => ClientRequestApi::PAGE_SIZE, 'items' => $ref('ClientRequestSummary')],
                 'next_cursor' => ['type' => ['integer', 'null'], 'minimum' => 1],
@@ -361,6 +414,7 @@ final class ClientRequestOperations
             ]),
             'RequestFileDeclarationRequest' => self::request([
                 'root_name' => ['type' => ['string', 'null'], 'maxLength' => 255],
+                'comment' => ['type' => ['string', 'null'], 'format' => 'uuid'],
                 'files' => ['type' => 'array', 'minItems' => 1, 'maxItems' => RequestFileLimits::MAX_FILES_PER_DECLARATION, 'items' => self::request([
                     'relative_path' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 4096],
                     'bytes' => ['type' => 'integer', 'minimum' => 0],
@@ -370,6 +424,7 @@ final class ClientRequestOperations
             ], ['files']),
             'RequestFileDeclarationResponse' => self::object(['data' => self::object([
                 'batch' => self::object(['id' => $uuid]),
+                'complete_batch_url' => $text,
                 'files' => ['type' => 'array', 'maxItems' => RequestFileLimits::MAX_FILES_PER_DECLARATION, 'items' => self::object([
                     'id' => $uuid, 'relative_path' => $text, 'bytes' => $int, 'media_type' => $text, 'state' => $fileStates,
                     'upload' => ['oneOf' => [$ref('RequestFileTransfer'), ['type' => 'null']]],
@@ -380,6 +435,7 @@ final class ClientRequestOperations
                     ]), ['type' => 'null']]],
                     'complete_url' => $text,
                     'abort_url' => $text,
+                    'status_url' => $text,
                 ])],
             ])]),
             'RequestFilePartsRequest' => self::request([
@@ -396,6 +452,26 @@ final class ClientRequestOperations
             ], []),
             'RequestFileAbortRequest' => ['type' => 'object', 'additionalProperties' => false, 'description' => 'No fields: aborting needs only the file in the path.', 'properties' => new \stdClass],
             'RequestFileResponse' => self::object(['data' => $ref('RequestFile')]),
+            'RequestFileBatchCompletionRequest' => self::request([
+                'files' => ['type' => 'array', 'minItems' => 1, 'maxItems' => RequestFileLimits::MAX_FILES_PER_COMPLETION, 'items' => $uuid],
+            ], ['files']),
+            'RequestFileBatchCompletionResponse' => self::object(['data' => self::object([
+                'files' => ['type' => 'array', 'maxItems' => RequestFileLimits::MAX_FILES_PER_COMPLETION, 'items' => self::object([
+                    'id' => $uuid, 'relative_path' => $text, 'bytes' => $int, 'media_type' => $text, 'state' => $fileStates,
+                    'error' => $nullableText,
+                ])],
+                'missing' => ['type' => 'array', 'maxItems' => RequestFileLimits::MAX_FILES_PER_COMPLETION, 'items' => $uuid],
+            ])]),
+            'RequestFileUploadStatusResponse' => self::object(['data' => self::object([
+                'id' => $uuid, 'relative_path' => $text, 'bytes' => $int, 'media_type' => $text, 'state' => $fileStates,
+                'multipart' => ['oneOf' => [self::object([
+                    'part_size' => $int,
+                    'part_count' => ['type' => 'integer', 'minimum' => 1, 'maximum' => RequestFileLimits::MAX_PARTS],
+                    'parts' => ['type' => 'array', 'maxItems' => RequestFileLimits::MAX_PARTS, 'items' => self::object([
+                        'part' => $partNumber, 'etag' => $text, 'bytes' => $int,
+                    ])],
+                ]), ['type' => 'null']]],
+            ])]),
             default => throw new InvalidArgumentException("Unknown client request component {$component}."),
         };
     }

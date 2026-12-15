@@ -1,5 +1,6 @@
 import { ChevronRightIcon, FileIcon, FolderIcon } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
+import { FileChooser } from '@/components/requests/files/file-chooser';
 import {
     buildFileTree,
     fileCountLabel,
@@ -7,6 +8,15 @@ import {
 } from '@/components/requests/files/file-tree';
 import type { FileTreeFolder } from '@/components/requests/files/file-tree';
 import { RequestFileViewer } from '@/components/requests/files/request-file-viewer';
+import {
+    checkSelection,
+    rootNameOf,
+} from '@/components/requests/files/upload-plan';
+import { requestUploads } from '@/components/requests/files/upload-store';
+import {
+    useUploadTarget,
+    useUploadTargetOf,
+} from '@/components/requests/files/use-uploads';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type {
     RequestFileItem,
@@ -19,12 +29,23 @@ import type {
  * URL just in time (see RequestFileViewer); nothing on the page is a link that
  * could expire while it sits there. Renders nothing while request files are
  * off (`panel` is null).
+ *
+ * When the server says this viewer may add files (`panel.upload`), the card
+ * offers them a chooser; the files go up in the background (upload-store.ts)
+ * and the tray shows them. The panel also tells the uploader where this
+ * request's files go, so files chosen before the request existed start here.
  */
 export function RequestFilesPanel({
     panel,
+    requestId,
+    requestLabel,
     navigate,
 }: {
     panel: RequestFilesPanelProps | null;
+    /** The request's public id, as the uploader knows it. */
+    requestId: string;
+    /** What the upload tray calls the request, e.g. its reference. */
+    requestLabel: string;
     /** Where a download goes; defaults to the browser's location. */
     navigate?: (url: string) => void;
 }) {
@@ -32,6 +53,11 @@ export function RequestFilesPanel({
     const files = panel?.files;
     const tree = useMemo(() => buildFileTree(files ?? []), [files]);
     const [opened, setOpened] = useState<RequestFileItem | null>(null);
+    const [refused, setRefused] = useState<
+        { relativePath: string; reason: string }[]
+    >([]);
+    const target = useUploadTargetOf(requestId, requestLabel, panel?.upload);
+    useUploadTarget(requestId, target);
 
     if (panel === null) {
         return null;
@@ -51,6 +77,44 @@ export function RequestFilesPanel({
                 </div>
             </CardHeader>
             <CardContent className="grid grid-cols-1 gap-2">
+                {target !== null && (
+                    <FileChooser
+                        hint="Add files: drop them or a folder here, or"
+                        onPick={(picked) => {
+                            const check = checkSelection(
+                                picked,
+                                target.limits.max_file_bytes,
+                            );
+                            setRefused(check.refused);
+
+                            if (check.accepted.length > 0) {
+                                requestUploads().add(target, check.accepted, {
+                                    rootName: rootNameOf(
+                                        check.accepted.map(
+                                            (entry) => entry.relativePath,
+                                        ),
+                                    ),
+                                });
+                            }
+                        }}
+                    />
+                )}
+                {refused.length > 0 && (
+                    <p
+                        role="status"
+                        className="min-w-0 text-sm wrap-anywhere text-destructive"
+                    >
+                        {fileCountLabel(refused.length)} left out:{' '}
+                        {refused
+                            .slice(0, 3)
+                            .map(
+                                (entry) =>
+                                    `${entry.relativePath} (${entry.reason})`,
+                            )
+                            .join(', ')}
+                        {refused.length > 3 ? ', …' : ''}
+                    </p>
+                )}
                 {panel.file_count === 0 ? (
                     <p className="text-sm text-muted-foreground">
                         No files yet.

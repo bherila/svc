@@ -1,4 +1,3 @@
-import { CheckIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { FormField } from '@/components/form-field';
 import {
@@ -16,15 +15,20 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { OptionSelect } from '@/components/ui/option-select';
 import { useUnknownWriteGuard } from '@/hooks/use-unknown-write-guard';
 import { apiRequest, newIdempotencyKey } from '@/lib/api';
 import type { ApiResult } from '@/lib/api';
+import { formatMoney, toMinorUnits } from '@/lib/money';
 import { refreshPageProps } from '@/lib/refresh-page-props';
+import { cn } from '@/lib/utils';
 import type {
     RequestAction,
     RequestDetail,
     RequestOption,
+    RequestWhereWorkGoes,
+    RequestWorkDestination,
 } from '@/types/requests';
 
 type Saved = { version: string };
@@ -45,6 +49,39 @@ type Attempt = {
     approved: boolean;
 };
 
+/** How a new engagement bills, with the words a reader sees (the server's ChargeCadence). */
+export const PROPOSAL_CADENCES = [
+    { value: 'one_time', label: 'Fixed fee, once' },
+    { value: 'monthly', label: 'Monthly' },
+    { value: 'quarterly', label: 'Quarterly' },
+    { value: 'semi_annual', label: 'Every six months' },
+    { value: 'annual', label: 'Yearly' },
+] as const;
+
+type Destination = 'existing' | 'proposal';
+
+/** One project's agreement, in words: its terms, or its hourly rate. */
+export function destinationTerms(destination: RequestWorkDestination): string {
+    if (destination.hourly_rate !== null) {
+        return `Hourly at ${formatMoney(destination.hourly_rate.amount, destination.hourly_rate.currency)}`;
+    }
+
+    return destination.terms ?? '';
+}
+
+/** Why a proposal cannot be drafted from here, or null when it can. */
+export function proposalUnavailable(
+    whereWorkGoes: RequestWhereWorkGoes | null,
+): string | null {
+    if (whereWorkGoes === null) {
+        return 'Only a workspace owner or admin can send a proposal.';
+    }
+
+    return whereWorkGoes.proposal_url === null
+        ? 'This request already has a proposal out. Settle that one first.'
+        : null;
+}
+
 function versionOf(result: Extract<ApiResult<Saved>, { ok: true }>) {
     return typeof result.data?.version === 'string' &&
         result.data.version.trim() !== ''
@@ -59,6 +96,7 @@ function ApproveForm({
     assignee,
     projectValue,
     projects,
+    whereWorkGoes,
     onDone,
 }: {
     action: RequestAction;
@@ -67,16 +105,26 @@ function ApproveForm({
     assignee: string | null;
     projectValue: string | null;
     projects: RequestOption[];
+    whereWorkGoes: RequestWhereWorkGoes | null;
     onDone: () => void;
 }) {
+    const [destination, setDestination] = useState<Destination>('existing');
     const [project, setProject] = useState(projectValue ?? '');
+    /** The project a proposal for extra work is for; null for a new engagement. */
+    const [proposalProject, setProposalProject] = useState<string | null>(null);
+    const [price, setPrice] = useState('');
+    const [cadence, setCadence] = useState<string>('one_time');
+    const [validUntil, setValidUntil] = useState('');
+    const proposalAttempt = useRef<{ key: string; body: object } | null>(null);
     const [errors, setErrors] = useState<Errors>({});
     const [processing, setProcessing] = useState(false);
     const [unresolved, setUnresolved] = useState(false);
     const attempt = useRef<Attempt | null>(null);
 
     useUnknownWriteGuard(
-        () => attempt.current !== null && !attempt.current.approved,
+        () =>
+            (attempt.current !== null && !attempt.current.approved) ||
+            proposalAttempt.current !== null,
         () =>
             setErrors({
                 expected_version:
@@ -85,8 +133,9 @@ function ApproveForm({
     );
 
     const refused = (
-        original: Attempt,
+        original: { uncertain: boolean },
         result: Extract<ApiResult<Saved>, { ok: false }>,
+        forget: () => void,
     ) => {
         setErrors({
             expected_version: result.message,
@@ -104,7 +153,80 @@ function ApproveForm({
         setUnresolved(original.uncertain);
 
         if (!original.uncertain) {
-            attempt.current = null;
+            forget();
+        }
+    };
+
+    const forgetApproval = () => {
+        attempt.current = null;
+    };
+
+    const draftProposal = async () => {
+        const url = whereWorkGoes?.proposal_url ?? null;
+
+        if (url === null || whereWorkGoes === null) {
+            return;
+        }
+
+        const amount = toMinorUnits(price);
+
+        if (amount === null || amount < 0) {
+            setErrors({ price: 'Enter what this work costs.' });
+
+            return;
+        }
+
+        proposalAttempt.current ??= {
+            key: newIdempotencyKey(),
+            body: {
+                expected_version: request.version,
+                currency: whereWorkGoes.currency,
+                ...(proposalProject === null
+                    ? {}
+                    : { project: proposalProject }),
+                ...(validUntil === '' ? {} : { valid_until: validUntil }),
+                items: [
+                    {
+                        description: request.title,
+                        quantity: 1,
+                        unit_amount: amount,
+                        cadence,
+                    },
+                ],
+            },
+        };
+        const original = { uncertain: unresolved };
+        setErrors({});
+        setProcessing(true);
+
+        try {
+            const drafted = await apiRequest<Saved>(
+                'POST',
+                url,
+                proposalAttempt.current.body,
+                proposalAttempt.current.key,
+            );
+
+            if (!drafted.ok) {
+                refused(original, drafted, () => {
+                    proposalAttempt.current = null;
+                });
+
+                return;
+            }
+
+            await refreshPageProps({ requireSuccess: true });
+            proposalAttempt.current = null;
+            setUnresolved(false);
+            onDone();
+        } catch {
+            setUnresolved(true);
+            setErrors({
+                expected_version:
+                    'The proposal could not be confirmed on this page. Check the request before drafting again.',
+            });
+        } finally {
+            setProcessing(false);
         }
     };
 
@@ -151,7 +273,7 @@ function ApproveForm({
                 );
 
                 if (!saved.ok) {
-                    refused(original, saved);
+                    refused(original, saved, forgetApproval);
 
                     return;
                 }
@@ -182,7 +304,7 @@ function ApproveForm({
                 );
 
                 if (!approved.ok) {
-                    refused(original, approved);
+                    refused(original, approved, forgetApproval);
 
                     return;
                 }
@@ -207,16 +329,44 @@ function ApproveForm({
     };
 
     const locked = processing || unresolved;
-    const otherErrors = ['expected_version', 'transition', 'message']
+    const otherErrors = [
+        'expected_version',
+        'transition',
+        'message',
+        'proposal',
+        'items',
+        'currency',
+        // The project field is not drawn while drafting a proposal.
+        ...(destination === 'proposal' ? ['project'] : []),
+    ]
         .map((key) => errors[key])
         .filter((message): message is string => message !== undefined);
+    const unavailable = proposalUnavailable(whereWorkGoes);
+    const chosen =
+        whereWorkGoes?.destinations.find((row) => row.project === project) ??
+        null;
+    const forProject =
+        proposalProject === null
+            ? null
+            : (projects.find((option) => option.value === proposalProject)
+                  ?.label ?? null);
+    const choose = (next: Destination) => {
+        if (!locked && (next === 'existing' || unavailable === null)) {
+            setDestination(next);
+            setErrors({});
+
+            if (next === 'proposal' && destination === 'existing') {
+                setProposalProject(null);
+            }
+        }
+    };
 
     return (
         <form
             className="grid grid-cols-1 gap-4"
             onSubmit={(event) => {
                 event.preventDefault();
-                void submit();
+                void (destination === 'existing' ? submit() : draftProposal());
             }}
         >
             <fieldset className="grid min-w-0 grid-cols-1 gap-3">
@@ -224,35 +374,177 @@ function ApproveForm({
                     Where does this work go?
                 </legend>
                 <div
-                    data-selected="true"
-                    className="grid grid-cols-1 gap-3 rounded-lg p-3 ring-2 ring-foreground"
+                    data-selected={destination === 'existing'}
+                    className={cn(
+                        'grid grid-cols-1 gap-3 rounded-lg p-3',
+                        destination === 'existing'
+                            ? 'ring-2 ring-foreground'
+                            : 'ring-1 ring-border',
+                    )}
                 >
-                    <p className="flex items-center gap-2 text-sm font-medium">
-                        <CheckIcon aria-hidden="true" className="size-4" />
+                    <label className="flex items-center gap-2 text-sm font-medium">
+                        <input
+                            type="radio"
+                            name="destination"
+                            value="existing"
+                            className="size-4 accent-foreground"
+                            checked={destination === 'existing'}
+                            disabled={locked}
+                            onChange={() => choose('existing')}
+                        />
                         Add to existing work
-                    </p>
-                    <FormField label="Project" error={errors.project}>
-                        {(id, aria) => (
-                            <OptionSelect
-                                id={id}
-                                {...aria}
-                                disabled={locked || updateUrl === null}
-                                placeholder="Choose a project"
-                                value={project}
-                                options={selectOptions(projects)}
-                                onValueChange={setProject}
-                            />
-                        )}
-                    </FormField>
+                    </label>
+                    {destination === 'existing' && (
+                        <>
+                            <FormField label="Project" error={errors.project}>
+                                {(id, aria) => (
+                                    <OptionSelect
+                                        id={id}
+                                        {...aria}
+                                        disabled={locked || updateUrl === null}
+                                        placeholder="Choose a project"
+                                        value={project}
+                                        options={selectOptions(projects)}
+                                        onValueChange={setProject}
+                                    />
+                                )}
+                            </FormField>
+                            {chosen !== null && (
+                                <div
+                                    data-testid="destination-terms"
+                                    className="grid grid-cols-1 gap-1 text-sm"
+                                >
+                                    <p className="wrap-anywhere">
+                                        {chosen.agreement !== null && (
+                                            <span className="font-medium">
+                                                {chosen.agreement}
+                                                {destinationTerms(chosen) !==
+                                                    '' && ' · '}
+                                            </span>
+                                        )}
+                                        <span className="text-muted-foreground">
+                                            {destinationTerms(chosen)}
+                                        </span>
+                                    </p>
+                                    {chosen.not_covered !== null && (
+                                        <div className="grid grid-cols-1 gap-2 rounded-md bg-muted p-2">
+                                            <p className="wrap-anywhere">
+                                                {chosen.not_covered}
+                                            </p>
+                                            {unavailable === null && (
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    className="w-fit"
+                                                    disabled={locked}
+                                                    onClick={() => {
+                                                        choose('proposal');
+                                                        setProposalProject(
+                                                            chosen.project,
+                                                        );
+                                                    }}
+                                                >
+                                                    Send a proposal for the
+                                                    extra work
+                                                </Button>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+                        </>
+                    )}
                 </div>
                 <div
-                    aria-disabled="true"
-                    className="grid grid-cols-1 gap-1 rounded-lg p-3 text-muted-foreground ring-1 ring-border"
+                    data-selected={destination === 'proposal'}
+                    aria-disabled={unavailable !== null}
+                    className={cn(
+                        'grid grid-cols-1 gap-3 rounded-lg p-3',
+                        destination === 'proposal'
+                            ? 'ring-2 ring-foreground'
+                            : 'ring-1 ring-border',
+                        unavailable !== null && 'text-muted-foreground',
+                    )}
                 >
-                    <p className="text-sm font-medium">
+                    <label className="flex items-center gap-2 text-sm font-medium">
+                        <input
+                            type="radio"
+                            name="destination"
+                            value="proposal"
+                            className="size-4 accent-foreground"
+                            checked={destination === 'proposal'}
+                            disabled={locked || unavailable !== null}
+                            onChange={() => choose('proposal')}
+                        />
                         New engagement — send a proposal
-                    </p>
-                    <p className="text-xs">Coming soon</p>
+                    </label>
+                    {unavailable !== null && (
+                        <p className="text-xs wrap-anywhere">{unavailable}</p>
+                    )}
+                    {destination === 'proposal' && unavailable === null && (
+                        <>
+                            <p className="text-xs wrap-anywhere text-muted-foreground">
+                                {forProject === null
+                                    ? 'Drafts a proposal from this request. Send it from the request once it reads right; approving follows when the client accepts.'
+                                    : `For extra work on ${forProject}. Send it from the request once it reads right; approving follows when the client accepts.`}
+                            </p>
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                <FormField
+                                    label={`Price (${whereWorkGoes?.currency ?? ''})`}
+                                    error={
+                                        errors.price ??
+                                        errors['items.0.unit_amount']
+                                    }
+                                >
+                                    {(id, aria) => (
+                                        <Input
+                                            id={id}
+                                            {...aria}
+                                            inputMode="decimal"
+                                            disabled={locked}
+                                            value={price}
+                                            onChange={(event) =>
+                                                setPrice(event.target.value)
+                                            }
+                                        />
+                                    )}
+                                </FormField>
+                                <FormField
+                                    label="Billing"
+                                    error={errors['items.0.cadence']}
+                                >
+                                    {(id, aria) => (
+                                        <OptionSelect
+                                            id={id}
+                                            {...aria}
+                                            disabled={locked}
+                                            value={cadence}
+                                            options={PROPOSAL_CADENCES}
+                                            onValueChange={setCadence}
+                                        />
+                                    )}
+                                </FormField>
+                            </div>
+                            <FormField
+                                label="Valid until (optional)"
+                                error={errors.valid_until}
+                            >
+                                {(id, aria) => (
+                                    <Input
+                                        id={id}
+                                        {...aria}
+                                        type="date"
+                                        disabled={locked}
+                                        value={validUntil}
+                                        onChange={(event) =>
+                                            setValidUntil(event.target.value)
+                                        }
+                                    />
+                                )}
+                            </FormField>
+                        </>
+                    )}
                 </div>
             </fieldset>
             {otherErrors.map((message) => (
@@ -277,7 +569,9 @@ function ApproveForm({
                     }
                 />
                 <Button type="submit" disabled={processing}>
-                    {action.label}
+                    {destination === 'existing'
+                        ? action.label
+                        : 'Draft proposal'}
                 </Button>
             </DialogFooter>
         </form>
@@ -287,10 +581,14 @@ function ApproveForm({
 /**
  * Approving a request, which is also deciding where its work lives.
  *
- * Slice 1 offers one destination: a project the client already has. Changing
- * the project saves the request first and approves it against the version that
- * save produced. Kept apart from the detail page so the inbox can open it from
- * a row later.
+ * Two destinations. A project the client already has: the dialog says, from
+ * the server, which agreement would bill the work there and whether it would
+ * pay for it; changing the project saves the request first and approves it
+ * against the version that save produced. Or a new engagement: a draft
+ * proposal from the request (`requests.proposal.draft`), sent from the
+ * request's proposal card, which approves the request when the client
+ * accepts. Kept apart from the detail page so the inbox can open it from a
+ * row later.
  */
 export function ApproveRequestDialog({
     open,
@@ -305,6 +603,7 @@ export function ApproveRequestDialog({
     assignee: string | null;
     projectValue: string | null;
     projects: RequestOption[];
+    whereWorkGoes: RequestWhereWorkGoes | null;
 }) {
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>

@@ -1,4 +1,8 @@
-import type { RequestFilesPanelProps } from '@/types/request-files';
+import type {
+    RequestFileItem,
+    RequestFilesPanelProps,
+    RequestFileUploadLimits,
+} from '@/types/request-files';
 /**
  * Client requests (slice 1): the props the server sends the request pages.
  *
@@ -94,6 +98,7 @@ export interface RequestTimelineItem {
     summary: string | null; // event sentence, e.g. "Sam Lee moved this to Reviewing"
     internal: boolean; // never true in portal payloads
     created_at: string;
+    attachments?: RequestFileItem[]; // a comment's available files the viewer may see; [] for events
 }
 export interface RequestAction {
     key: string; // transition key
@@ -103,6 +108,26 @@ export interface RequestAction {
     needs_message: boolean;
     message_label: string | null;
     tone: 'default' | 'primary' | 'destructive';
+}
+/**
+ * "Open in an agent": the reference to paste into an MCP client, what to ask
+ * it, and where this viewer connects one. Null while SVC serves no MCP.
+ */
+export interface RequestAgentHandoff {
+    reference: string; // "REQ-0147"
+    suggestion: string; // "Get request REQ-0147 from SVC and download its files"
+    setup_url: string; // the viewer's own MCP setup page (workspace or portal)
+}
+/** One inbox filter; every option is the finished URL of the list with it chosen. */
+export interface RequestInboxFilterField {
+    key: 'client' | 'kind' | 'assignee' | 'priority';
+    label: string;
+    value: string; // '' for "any"
+    options: { value: string; label: string; url: string }[];
+}
+export interface RequestInboxFilters {
+    fields: RequestInboxFilterField[]; // client only on the workspace inbox
+    clear_url: string | null; // null while no filter is on
 }
 // page `portal/requests/index`
 export interface PortalRequestsIndexProps {
@@ -117,6 +142,7 @@ export interface PortalRequestsIndexProps {
 // page `portal/requests/create`
 export interface PortalRequestCreateProps {
     store_url: string; // /api/v1 requests.create, side=client
+    upload_limits: RequestFileUploadLimits | null; // null while request files are off
     options: RequestFormOptions;
     workspace_name: string;
 }
@@ -126,7 +152,9 @@ export interface PortalRequestShowProps {
     timeline: RequestTimelineItem[];
     comment_url: string | null; // /api/v1 requests.comment, side=client
     actions: RequestAction[];
+    proposal: RequestProposalCard | null; // null until one is sent and visible to this contact
     files: RequestFilesPanelProps | null; // null while request files are off
+    agent: RequestAgentHandoff | null;
     workspace_name: string;
 }
 // page `requests/index`
@@ -136,14 +164,19 @@ export interface RequestsIndexProps {
     requests: RequestSummary[];
     next_url: string | null;
     tabs: RequestTab[];
+    filters: RequestInboxFilters;
     counts: {
         submitted: number;
         waiting_on_us: number;
         waiting_on_client: number;
         in_progress: number;
     };
-    empty: 'none_yet' | 'none_in_tab' | null;
-    create: { url: string; options: RequestFormOptions } | null; // client scope only, when the viewer may log one; url is /api/v1 requests.create, side=workspace
+    empty: 'none_yet' | 'none_in_tab' | 'none_matching' | null; // none_matching: filters on, nothing matches
+    create: {
+        url: string;
+        upload_limits: RequestFileUploadLimits | null; // null while request files are off
+        options: RequestFormOptions;
+    } | null; // client scope only, when the viewer may log one; url is /api/v1 requests.create, side=workspace
 }
 // page `requests/show`
 export interface RequestShowProps {
@@ -152,9 +185,39 @@ export interface RequestShowProps {
     comment_url: string | null;
     can_comment_internally: boolean;
     files: RequestFilesPanelProps | null; // null while request files are off
+    agent: RequestAgentHandoff | null;
     actions: RequestAction[];
     update_url: string | null; // /api/v1 requests.update: PATCH { ...fields, expected_version }
     options: RequestFormOptions & { assignees: RequestOption[] };
     assignee: string | null; // current value in options.assignees
     project_value: string | null; // current value in options.projects
+    proposal: RequestProposalCard | null;
+    where_work_goes: RequestWhereWorkGoes | null; // null unless the viewer manages the workspace and the request can be approved
+}
+// The request's proposal, as either side's request page shows it.
+export interface RequestProposalCard {
+    id: string;
+    title: string;
+    status: string; // stored enum: draft | sent | accepted | declined | expired; print through statusLabel
+    total_amount: number; // minor units
+    currency: string;
+    valid_until: string | null; // Y-m-d
+    sent_at: string | null;
+    accepted_at: string | null;
+    billing: { label: string; amount: number }[]; // what each billing cadence comes to, minor units
+    url: string | null; // team: the proposal page; client: the page they review and accept it on
+    send: { url: string; version: string } | null; // /api/v1 proposals.send, for a manager holding a draft
+}
+// For one project: the agreement that would bill work added to it.
+export interface RequestWorkDestination {
+    project: string; // a value in options.projects
+    agreement: string | null; // its title; null when none bills the project
+    terms: string | null; // "6.5 of 10 h left this month"; null for hourly (see hourly_rate)
+    hourly_rate: { amount: number; currency: string } | null;
+    not_covered: string | null; // why the agreement would not pay for this work, so a proposal is offered
+}
+export interface RequestWhereWorkGoes {
+    destinations: RequestWorkDestination[];
+    proposal_url: string | null; // /api/v1 requests.proposal.draft; null while a proposal is out
+    currency: string; // the client's, for a new proposal
 }

@@ -19,14 +19,18 @@ use App\Services\Requests\Files\RequestFileLimits;
 use App\Services\Requests\Files\RequestFileRoutes;
 use App\Services\Requests\Files\RequestFileUploads;
 use App\Services\Requests\Files\SignedTransfer;
+use App\Services\Requests\Files\UploadedPart;
 use App\Services\Requests\RequestFormLimits;
+use App\Services\Requests\RequestProposals;
 use App\Services\Requests\RequestWorkflow;
+use App\Support\Billing\ChargeCadence;
 use App\Support\Requests\RequestBudgetBand;
 use App\Support\Requests\RequestKind;
 use App\Support\Requests\RequestPriority;
 use App\Support\Requests\RequestSide;
 use App\Support\Requests\RequestStatus;
 use App\Support\Requests\RequestTransition;
+use App\Support\WorkspaceClock;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -155,6 +159,37 @@ final class AgentClientRequestController extends Controller
         return $this->detail($http, $mutation->user, $workspace, $this->api->reread($mutation->user, $workspace, $found->public_id, $side), $side);
     }
 
+    /**
+     * `requests.proposal.draft`: a draft proposal for the request's client,
+     * prefilled from it and linked to it. The workspace side's, and a
+     * manager's; the proposal is then sent with the proposal tools.
+     */
+    public function draftProposal(Request $http, Workspace $workspace, string $request, RequestProposals $proposals): JsonResponse
+    {
+        $mutation = $this->contexts->from($http);
+        $wanted = self::side($http);
+        [$found, $side] = $this->api->find($mutation->user, $workspace, $request, $wanted);
+        $today = (new WorkspaceClock)->today($workspace);
+        $input = $http->validate([
+            'expected_version' => ['required', 'string', 'size:64'],
+            'project' => ['sometimes', 'nullable', 'string', 'uuid'],
+            'currency' => ['sometimes', 'string', 'size:3', 'regex:/^[A-Z]{3}$/'],
+            'valid_until' => ['sometimes', 'nullable', 'date_format:Y-m-d', 'after_or_equal:'.$today->toDateString(), 'before_or_equal:'.$today->addDays(RequestProposals::VALID_FOR_DAYS_MAX)->toDateString()],
+            'items' => ['required', 'array', 'min:1', 'max:'.RequestProposals::ITEMS_MAX],
+            'items.*' => ['required', 'array:description,quantity,unit_amount,cadence'],
+            'items.*.description' => ['required', 'string', 'max:1000'],
+            'items.*.quantity' => ['required', 'numeric', 'gt:0', 'max:10000'],
+            'items.*.unit_amount' => ['required', 'integer', 'min:0', 'max:900000000000'],
+            'items.*.cadence' => ['required', 'string', Rule::enum(ChargeCadence::class)],
+        ]);
+
+        $this->mutations->run($mutation->user, $workspace, $mutation->oauthClientId, 'requests.proposal.draft', $mutation->idempotencyKey,
+            ['request_id' => $found->public_id, 'side' => $wanted?->value, ...$input],
+            fn (): array => [$proposals->draft($mutation->user, $found, $side, $input)->public_id]);
+
+        return $this->detail($http, $mutation->user, $workspace, $this->api->reread($mutation->user, $workspace, $found->public_id, $side), $side, 201);
+    }
+
     public function comment(Request $http, Workspace $workspace, string $request): JsonResponse
     {
         $mutation = $this->contexts->from($http);
@@ -165,11 +200,13 @@ final class AgentClientRequestController extends Controller
             'internal' => ['sometimes', 'boolean'],
         ]);
 
-        $this->mutations->run($mutation->user, $workspace, $mutation->oauthClientId, 'requests.comment', $mutation->idempotencyKey,
+        $ids = $this->mutations->run($mutation->user, $workspace, $mutation->oauthClientId, 'requests.comment', $mutation->idempotencyKey,
             ['request_id' => $found->public_id, 'side' => $wanted?->value, ...$input],
             fn (): array => [$this->api->comment($mutation->user, $found, $side, $input)->public_id]);
 
-        return $this->detail($http, $mutation->user, $workspace, $this->api->reread($mutation->user, $workspace, $found->public_id, $side), $side, 201);
+        // The new comment's id, so files can be attached to it (requests.files.upload.declare `comment`); a replay names the same one.
+        return $this->detail($http, $mutation->user, $workspace, $this->api->reread($mutation->user, $workspace, $found->public_id, $side), $side, 201,
+            ['comment' => ['id' => $ids[0]]]);
     }
 
     public function downloadUrls(Request $http, Workspace $workspace, string $request): JsonResponse
@@ -199,6 +236,7 @@ final class AgentClientRequestController extends Controller
         $audience = RequestFileAudience::fromSide($side);
         $input = $http->validate([
             'root_name' => ['nullable', 'string', 'max:255'],
+            'comment' => ['nullable', 'string', 'uuid'],
             'files' => ['required', 'array', 'min:1', 'max:'.RequestFileLimits::MAX_FILES_PER_DECLARATION],
             'files.*' => ['required', 'array:relative_path,bytes,media_type,sha256'],
             'files.*.relative_path' => ['required', 'string', 'max:4096'],
@@ -209,7 +247,7 @@ final class AgentClientRequestController extends Controller
 
         // The rows commit with the receipt; storage is asked to open each upload only afterwards,
         // so no lock is held across the network and a replay re-opens what is still pending.
-        /** @var array{root_name?: string|null, files: list<array{relative_path: string, bytes: int|string, media_type?: string|null, sha256?: string|null}>} $input */
+        /** @var array{root_name?: string|null, comment?: string|null, files: list<array{relative_path: string, bytes: int|string, media_type?: string|null, sha256?: string|null}>} $input */
         $ids = $this->mutations->run($mutation->user, $workspace, $mutation->oauthClientId, 'requests.files.upload.declare', $mutation->idempotencyKey,
             ['request_id' => $found->public_id, 'side' => $wanted?->value, ...$input],
             function () use ($mutation, $found, $audience, $input): array {
@@ -222,6 +260,7 @@ final class AgentClientRequestController extends Controller
 
         return response()->json(['data' => [
             'batch' => ['id' => $batch],
+            'complete_batch_url' => RequestFileRoutes::completeBatch($found, $audience),
             'files' => array_map(fn (DeclaredUpload $upload): array => $this->presentUpload($found, $audience, $upload), $uploads),
         ]], 201, ['Cache-Control' => self::NO_STORE]);
     }
@@ -258,6 +297,41 @@ final class AgentClientRequestController extends Controller
         )]);
     }
 
+    public function completeUploads(Request $http, Workspace $workspace, string $request): JsonResponse
+    {
+        $mutation = $this->contexts->from($http);
+        [$found, $side] = $this->api->find($mutation->user, $workspace, $request, self::side($http));
+        $input = $http->validate([
+            'files' => ['required', 'array', 'min:1', 'max:'.RequestFileLimits::MAX_FILES_PER_COMPLETION],
+            'files.*' => ['required', 'string', 'uuid'],
+        ]);
+        /** @var list<string> $ids */
+        $ids = array_values($input['files']);
+        $settled = $this->uploads->completeMany($mutation->user, $found, RequestFileAudience::fromSide($side), $ids);
+
+        return response()->json(['data' => [
+            'files' => array_map(static fn (array $entry): array => [...self::presentFile($entry['file']), 'error' => $entry['error']], $settled['files']),
+            'missing' => $settled['missing'],
+        ]]);
+    }
+
+    public function uploadStatus(Request $http, Workspace $workspace, string $request, string $file): JsonResponse
+    {
+        $user = $this->reader($http);
+        [$found, $side] = $this->api->find($user, $workspace, $request, self::side($http));
+        $status = $this->uploads->status($user, $found, RequestFileAudience::fromSide($side), $file);
+        $upload = $status['file'];
+
+        return response()->json(['data' => [
+            ...self::presentFile($upload),
+            'multipart' => $status['parts'] === null ? null : [
+                'part_size' => (int) $upload->part_size,
+                'part_count' => RequestFileLimits::fromConfig()->partCountFor($upload->bytes, (int) $upload->part_size),
+                'parts' => array_map(static fn (UploadedPart $part): array => $part->toArray(), $status['parts']),
+            ],
+        ]], 200, ['Cache-Control' => self::NO_STORE]);
+    }
+
     public function abortUpload(Request $http, Workspace $workspace, string $request, string $file): JsonResponse
     {
         $mutation = $this->contexts->from($http);
@@ -268,12 +342,13 @@ final class AgentClientRequestController extends Controller
         )]);
     }
 
-    private function detail(Request $http, User $user, Workspace $workspace, ClientRequest $request, RequestSide $side, int $status = 200): JsonResponse
+    /** @param  array<string, mixed>|null  $meta */
+    private function detail(Request $http, User $user, Workspace $workspace, ClientRequest $request, RequestSide $side, int $status = 200, ?array $meta = null): JsonResponse
     {
         $principal = $http->user();
         $files = ($principal instanceof AgentPrincipal || $principal instanceof User) && $principal->tokenCan('files:read');
 
-        return response()->json(['data' => $this->api->present($user, $workspace, $request, $side, $files)], $status);
+        return response()->json(['data' => $this->api->present($user, $workspace, $request, $side, $files)] + ($meta === null ? [] : ['meta' => $meta]), $status);
     }
 
     /** The person behind the call, as the domain's policies take them. */
@@ -316,6 +391,7 @@ final class AgentClientRequestController extends Controller
             ],
             'complete_url' => RequestFileRoutes::upload($request, $audience, 'complete', $id),
             'abort_url' => RequestFileRoutes::upload($request, $audience, 'abort', $id),
+            'status_url' => RequestFileRoutes::upload($request, $audience, 'show', $id),
         ];
     }
 

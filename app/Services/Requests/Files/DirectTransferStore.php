@@ -41,6 +41,24 @@ interface DirectTransferStore
     public function abortMultipart(string $key, string $uploadId): void;
 
     /**
+     * The parts storage already holds for an open multipart upload, in
+     * ascending part order: what a resumed upload need not send again (S3's
+     * ListParts). Empty when the upload is gone.
+     *
+     * @return list<UploadedPart>
+     */
+    public function listParts(string $key, string $uploadId): array;
+
+    /**
+     * Abandon what storage still holds of transfers begun before `$before`
+     * that no file will complete: staged bodies, and multipart uploads opened
+     * then (S3: ListMultipartUploads and abort; a bucket lifecycle rule does the
+     * same). Called by the repair command after it has failed the stale files
+     * themselves. Returns how many were removed.
+     */
+    public function abandonStaleTransfers(CarbonImmutable $before): int;
+
+    /**
      * A signed GET. Without a delivery it downloads as an attachment of
      * `application/octet-stream`, so a client's HTML or SVG never renders on the
      * storage origin; a delivery from {@see RequestFileViewPolicy} may allow it to

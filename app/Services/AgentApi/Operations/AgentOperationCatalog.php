@@ -2084,9 +2084,11 @@ final class AgentOperationCatalog
         foreach (ClientRequestOperations::DEFINITIONS as $id => [$handler, $title, , $response, $request]) {
             $write = ClientRequestOperations::writes($id);
             $files = in_array($id, ClientRequestOperations::FILE_OPERATIONS, true);
+            $proposes = in_array($id, ClientRequestOperations::PROPOSAL_OPERATIONS, true);
             $operations[] = $this->tool($id, $title, self::documented($id), [AgentMcpRequestTools::class, $handler],
                 $write ? Effect::LocalWrite : Effect::Read, true, $write ? 'mcp.write' : 'mcp.read',
-                cutovers: $write ? [AgentDeploymentFlags::REQUESTS, ...($files ? [AgentDeploymentFlags::FILES] : [])] : [],
+                cutovers: $write ? [AgentDeploymentFlags::REQUESTS, ...($files ? [AgentDeploymentFlags::FILES] : []), ...($proposes ? [AgentDeploymentFlags::PROPOSALS] : [])] : [],
+                manager: $proposes,
                 input: $request !== null ? SchemaRef::openApi($request) : null,
                 output: SchemaRef::openApi($response),
                 availability: [AgentDeploymentFlags::CLIENT_REQUESTS, ...($files ? [AgentDeploymentFlags::REQUEST_FILES] : [])]);
@@ -2141,6 +2143,10 @@ final class AgentOperationCatalog
                 new McpBinding('prepare-invoice-safely', [AgentMcpPrompts::class, 'prepareInvoiceSafely'], McpKind::Prompt),
                 ['identity:read', 'projects:read', 'time:read', 'billing:read', 'billing:write'], 'mcp.prompt.prepare_invoice_safely', $closed, AgentInlineSchemas::promptOutput(),
                 requires: ['context.get', 'projects.get', 'time_entries.list', 'invoices.get', 'invoices.create_draft', 'invoices.update_draft']),
+            $this->mcpOnly('prompts.work_on_request', 'Work on a client request', 'Guide an authorized client through reading a client request, downloading its files directly from storage, and replying or logging time.',
+                new McpBinding('work-on-request', [AgentMcpPrompts::class, 'workOnRequest'], McpKind::Prompt),
+                ['identity:read', 'requests:read', 'files:read'], 'mcp.prompt.work_on_request', $closed, AgentInlineSchemas::promptOutput(),
+                requires: ['context.get', 'requests.get', 'requests.files.download_urls']),
         ];
     }
 

@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Queries\Engagement\ProposalAcceptanceAgreementQuery;
 use App\Services\Activity\ClientActivityRecorder;
+use App\Services\Requests\RequestWorkflow;
 use App\Services\WorkspaceAuthorization;
 use App\Support\Concurrency\Locks;
 use App\Support\WorkspaceClock;
@@ -22,6 +23,7 @@ class ProposalWorkflow
         private readonly ClientActivityRecorder $activities,
         private readonly ProposalAcceptanceAgreementQuery $acceptanceAgreements,
         private readonly WorkspaceClock $clock = new WorkspaceClock,
+        private readonly RequestWorkflow $requests = new RequestWorkflow,
     ) {}
 
     /**
@@ -66,9 +68,14 @@ class ProposalWorkflow
         });
     }
 
-    public function send(ClientProposal $proposal): ClientProposal
+    /**
+     * A proposal drafted from a client request moves that request along in
+     * the same transaction (docs/client-requests.md, "Lifecycle"): the request
+     * is locked after the proposal, as `LockResource` ranks them.
+     */
+    public function send(ClientProposal $proposal, ?User $sender = null): ClientProposal
     {
-        return DB::transaction(function () use ($proposal): ClientProposal {
+        return DB::transaction(function () use ($proposal, $sender): ClientProposal {
             $locked = ClientProposal::query()->where('workspace_id', $proposal->workspace_id)->where('client_company_id', $proposal->client_company_id)->tap(Locks::forUpdate())->findOrFail($proposal->id);
 
             if ($locked->status === 'sent') {
@@ -79,11 +86,15 @@ class ProposalWorkflow
                 throw new EngagementException('Only draft proposals can be sent.');
             }
 
+            $request = $this->requests->lockForProposal($locked);
             $locked->forceFill([
                 'status' => 'sent',
                 'sent_at' => $this->clock->instant(),
                 'is_visible_to_client' => true,
             ])->save();
+            if ($request !== null) {
+                $this->requests->proposalSent($request, $locked, $sender);
+            }
 
             return $locked->load(['items' => fn ($items) => $items->where('workspace_id', $locked->workspace_id)]);
         });
@@ -105,6 +116,11 @@ class ProposalWorkflow
             if ($locked->status !== 'sent') {
                 throw new EngagementException('Only sent proposals can be accepted.');
             }
+
+            // The client request this proposal answers, if any, which its
+            // acceptance approves: locked after the proposal and before the
+            // company, as `LockResource` ranks them.
+            $request = $this->requests->lockForProposal($locked);
 
             // Take the shared current-read lock before any lazy relationship
             // load can establish a REPEATABLE READ snapshot. Otherwise an
@@ -195,6 +211,10 @@ class ProposalWorkflow
                 $this->activities->record($workspace, $company, 'agreement.signed', $agreement, [
                     'status' => 'active',
                 ], $acceptingUser);
+            }
+
+            if ($request !== null) {
+                $this->requests->proposalAccepted($request, $locked, $acceptingUser, $signerName);
             }
 
             return $locked->load(['items' => fn ($items) => $items->where('workspace_id', $locked->workspace_id), 'agreements' => fn ($agreements) => $agreements->where('workspace_id', $locked->workspace_id)->where('client_company_id', $locked->client_company_id), 'agreements.recurringItems' => fn ($items) => $items->where('workspace_id', $locked->workspace_id)]);

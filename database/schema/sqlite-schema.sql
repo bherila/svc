@@ -3509,11 +3509,13 @@ CREATE TABLE "client_requests"(
   "lock_version" integer not null default '1',
   "created_at" datetime,
   "updated_at" datetime,
+  "client_proposal_id" integer,
   foreign key("workspace_id") references "workspaces"("id") on delete restrict,
   foreign key("requested_by_user_id") references "users"("id") on delete set null,
   foreign key("assignee_user_id") references "users"("id") on delete set null,
   foreign key("workspace_id", "client_company_id") references "client_companies"("workspace_id", "id") on delete restrict,
-  foreign key("workspace_id", "client_project_id") references "client_projects"("workspace_id", "id") on delete restrict
+  foreign key("workspace_id", "client_project_id") references "client_projects"("workspace_id", "id") on delete restrict,
+  foreign key("workspace_id", "client_proposal_id") references "client_proposals"("workspace_id", "id") on delete restrict
 );
 CREATE UNIQUE INDEX "creq_ws_id_unique" on "client_requests"(
   "workspace_id",
@@ -3536,6 +3538,10 @@ CREATE INDEX "creq_company_status_idx" on "client_requests"(
 );
 CREATE UNIQUE INDEX "client_requests_public_id_unique" on "client_requests"(
   "public_id"
+);
+CREATE UNIQUE INDEX "creq_ws_proposal_unique" on "client_requests"(
+  "workspace_id",
+  "client_proposal_id"
 );
 CREATE TABLE "client_request_comments"(
   "id" integer primary key autoincrement not null,
@@ -3818,3 +3824,4 @@ INSERT INTO migrations VALUES(144,'2026_11_22_090000_create_client_agreement_rev
 INSERT INTO migrations VALUES(145,'2026_11_18_000000_create_provider_identity_cutover_table',1);
 INSERT INTO migrations VALUES(146,'2026_12_15_000000_create_client_requests',1);
 INSERT INTO migrations VALUES(147,'2026_12_15_000100_create_client_request_files',1);
+INSERT INTO migrations VALUES(148,'2026_12_16_000000_link_client_requests_to_proposals',1);

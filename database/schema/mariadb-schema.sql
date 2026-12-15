@@ -1444,6 +1444,7 @@ CREATE TABLE `client_requests` (
   `workspace_id` bigint(20) unsigned NOT NULL,
   `client_company_id` bigint(20) unsigned NOT NULL,
   `client_project_id` bigint(20) unsigned DEFAULT NULL,
+  `client_proposal_id` bigint(20) unsigned DEFAULT NULL,
   `number` int(10) unsigned NOT NULL,
   `kind` varchar(20) NOT NULL,
   `status` varchar(20) NOT NULL,
@@ -1469,6 +1470,7 @@ CREATE TABLE `client_requests` (
   UNIQUE KEY `creq_ws_id_unique` (`workspace_id`,`id`),
   UNIQUE KEY `creq_ws_number_unique` (`workspace_id`,`number`),
   UNIQUE KEY `client_requests_public_id_unique` (`public_id`),
+  UNIQUE KEY `creq_ws_proposal_unique` (`workspace_id`,`client_proposal_id`),
   KEY `client_requests_requested_by_user_id_foreign` (`requested_by_user_id`),
   KEY `client_requests_assignee_user_id_foreign` (`assignee_user_id`),
   KEY `creq_ws_status_idx` (`workspace_id`,`status`,`number`),
@@ -1478,7 +1480,8 @@ CREATE TABLE `client_requests` (
   CONSTRAINT `client_requests_requested_by_user_id_foreign` FOREIGN KEY (`requested_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
   CONSTRAINT `client_requests_workspace_id_foreign` FOREIGN KEY (`workspace_id`) REFERENCES `workspaces` (`id`),
   CONSTRAINT `creq_ws_company_fk` FOREIGN KEY (`workspace_id`, `client_company_id`) REFERENCES `client_companies` (`workspace_id`, `id`),
-  CONSTRAINT `creq_ws_project_fk` FOREIGN KEY (`workspace_id`, `client_project_id`) REFERENCES `client_projects` (`workspace_id`, `id`)
+  CONSTRAINT `creq_ws_project_fk` FOREIGN KEY (`workspace_id`, `client_project_id`) REFERENCES `client_projects` (`workspace_id`, `id`),
+  CONSTRAINT `creq_ws_proposal_fk` FOREIGN KEY (`workspace_id`, `client_proposal_id`) REFERENCES `client_proposals` (`workspace_id`, `id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `client_stripe_customers`;
@@ -3383,3 +3386,4 @@ INSERT INTO `migrations` (`id`, `migration`, `batch`) VALUES (138,'2026_11_16_09
 INSERT INTO `migrations` (`id`, `migration`, `batch`) VALUES (139,'2026_11_17_090000_create_service_package_migrations',1);
 INSERT INTO `migrations` (`id`, `migration`, `batch`) VALUES (140,'2026_12_15_000000_create_client_requests',1);
 INSERT INTO `migrations` (`id`, `migration`, `batch`) VALUES (141,'2026_12_15_000100_create_client_request_files',1);
+INSERT INTO `migrations` (`id`, `migration`, `batch`) VALUES (142,'2026_12_16_000000_link_client_requests_to_proposals',1);

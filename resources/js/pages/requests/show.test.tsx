@@ -82,6 +82,7 @@ function props(overrides: Partial<RequestShowProps> = {}): RequestShowProps {
         comment_url: COMMENTS,
         can_comment_internally: true,
         files: null,
+        agent: null,
         actions: ACTIONS,
         update_url: UPDATE,
         options: {
@@ -97,6 +98,8 @@ function props(overrides: Partial<RequestShowProps> = {}): RequestShowProps {
         },
         assignee: 'member-1',
         project_value: 'project-public-id-1',
+        proposal: null,
+        where_work_goes: null,
         ...overrides,
     };
 }
@@ -422,6 +425,110 @@ describe('operator request detail', () => {
         expect(
             screen.queryByRole('button', { name: 'Edit details' }),
         ).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Assign' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('assigns the request from its own dialog through requests.update', async () => {
+        const user = userEvent.setup();
+        render(<RequestShow {...props()} />);
+
+        await user.click(screen.getByRole('button', { name: 'Assign' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Assign' });
+        await chooseOption(user, 'Assignee', 'Priya Synthetic');
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Save assignee' }),
+        );
+
+        await waitFor(() => expect(inertia.reloads).toBe(1));
+        expect(inertia.visits).toEqual([
+            expect.objectContaining({
+                method: 'patch',
+                url: UPDATE,
+                data: {
+                    assignee: 'member-2',
+                    expected_version: props().request.version,
+                },
+            }),
+        ]);
+    });
+
+    it('offers the request to an agent, with where to connect one', () => {
+        render(
+            <RequestShow
+                {...props({
+                    agent: {
+                        reference: 'REQ-0147',
+                        suggestion:
+                            'Get request REQ-0147 from SVC and download its files',
+                        setup_url: '/workspaces/workspace-1/mcp',
+                    },
+                })}
+            />,
+        );
+
+        expect(
+            screen.getByRole('heading', { name: 'Open in an agent' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('link', { name: 'Connect an agent to SVC' }),
+        ).toHaveAttribute('href', '/workspaces/workspace-1/mcp');
+    });
+
+    it('shows the proposal with its page and passes where the work goes to the approval', async () => {
+        const user = userEvent.setup();
+        render(
+            <RequestShow
+                {...props({
+                    proposal: {
+                        id: 'proposal-1',
+                        title: UNBROKEN_TITLE,
+                        status: 'accepted',
+                        total_amount: 1200000,
+                        currency: 'USD',
+                        valid_until: null,
+                        sent_at: '2026-12-12T10:00:00Z',
+                        accepted_at: '2026-12-13T10:00:00Z',
+                        billing: [{ label: 'Fixed fee', amount: 1200000 }],
+                        url: '/workspaces/workspace-1/clients/company-1/proposals/proposal-1',
+                        send: null,
+                    },
+                    where_work_goes: {
+                        destinations: [
+                            {
+                                project: 'project-public-id-1',
+                                agreement: 'Hourly terms',
+                                terms: null,
+                                hourly_rate: { amount: 15000, currency: 'USD' },
+                                not_covered: null,
+                            },
+                        ],
+                        proposal_url: `${API}/proposal?side=workspace`,
+                        currency: 'USD',
+                    },
+                })}
+            />,
+        );
+
+        expect(screen.getByText('Accepted')).toBeInTheDocument();
+        expect(
+            screen.getByRole('link', { name: 'Open proposal' }),
+        ).toHaveAttribute(
+            'href',
+            '/workspaces/workspace-1/clients/company-1/proposals/proposal-1',
+        );
+        expect(horizontalOverflowRisks(document.body as HTMLElement)).toEqual(
+            [],
+        );
+
+        await user.click(screen.getByRole('button', { name: 'Approve' }));
+        const dialog = await screen.findByRole('dialog', {
+            name: 'Approve request',
+        });
+        expect(
+            within(dialog).getByText('Hourly at $150.00'),
+        ).toBeInTheDocument();
     });
 
     it('keeps an unbroken title, client and note inside the window', () => {
@@ -437,6 +544,11 @@ describe('operator request detail', () => {
                     timeline: [
                         comment({ internal: true, body: 'z'.repeat(300) }),
                     ],
+                    agent: {
+                        reference: `REQ-${'9'.repeat(40)}`,
+                        suggestion: `Get request REQ-${'9'.repeat(40)} from SVC and download its files`,
+                        setup_url: '/workspaces/workspace-1/mcp',
+                    },
                 })}
             />,
         );

@@ -51,6 +51,7 @@ final class ClientRequestApi
         private readonly RequestPages $pages,
         private readonly RequestWorkflow $workflow,
         private readonly RequestFilesPanel $files,
+        private readonly RequestProposals $proposals,
     ) {}
 
     /**
@@ -198,6 +199,7 @@ final class ClientRequestApi
             )->all(),
             'comments_truncated' => $truncated,
             'files' => $withFiles ? $this->files->manifest($user, $request, RequestFileAudience::fromSide($side)) : null,
+            'proposal' => $this->proposals->forApi($request, $company, $user, $workspace, $side),
         ];
     }
 

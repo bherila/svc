@@ -30,6 +30,7 @@ use LogicException;
  * @property int $workspace_id
  * @property int $client_company_id
  * @property int|null $client_project_id
+ * @property int|null $client_proposal_id
  * @property int $number
  * @property RequestKind $kind
  * @property RequestStatus $status
@@ -54,11 +55,11 @@ use LogicException;
  * @property int|null $comment_count
  */
 #[Fillable([
-    'workspace_id', 'client_company_id', 'client_project_id', 'number', 'kind', 'status', 'priority', 'title', 'body',
+    'workspace_id', 'client_company_id', 'client_project_id', 'client_proposal_id', 'number', 'kind', 'status', 'priority', 'title', 'body',
     'needed_by', 'budget_band', 'requested_by_user_id', 'requested_by_name', 'assignee_user_id', 'decline_reason',
     'submitted_at', 'reviewed_at', 'approved_at', 'started_at', 'delivered_at', 'closed_at',
 ])]
-#[Hidden(['id', 'workspace_id', 'client_company_id', 'client_project_id', 'requested_by_user_id', 'assignee_user_id'])]
+#[Hidden(['id', 'workspace_id', 'client_company_id', 'client_project_id', 'client_proposal_id', 'requested_by_user_id', 'assignee_user_id'])]
 class ClientRequest extends Model implements WorkspaceOwned
 {
     use BelongsToWorkspace, HasPublicId, IncrementsAgentRevision;
@@ -125,6 +126,17 @@ class ClientRequest extends Model implements WorkspaceOwned
     public function project(): BelongsTo
     {
         return $this->belongsTo(ClientProject::class, 'client_project_id');
+    }
+
+    /**
+     * The request's current proposal: the one drafted from it, whose sending
+     * and acceptance move the request along (docs/client-requests.md).
+     *
+     * @return BelongsTo<ClientProposal, $this>
+     */
+    public function proposal(): BelongsTo
+    {
+        return $this->belongsTo(ClientProposal::class, 'client_proposal_id');
     }
 
     /** @return BelongsTo<User, $this> */

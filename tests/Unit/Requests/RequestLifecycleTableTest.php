@@ -290,7 +290,10 @@ final class RequestLifecycleTableTest extends TestCase
             $internal[$type->value] = $type->isInternal();
         }
         $this->assertSame(
-            ['submitted' => false, 'transitioned' => false, 'returned' => false, 'assigned' => true, 'unassigned' => true, 'updated' => false],
+            [
+                'submitted' => false, 'transitioned' => false, 'returned' => false, 'assigned' => true, 'unassigned' => true, 'updated' => false,
+                'proposal_drafted' => true, 'proposal_sent' => false, 'proposal_accepted' => false,
+            ],
             $internal,
         );
     }

@@ -183,6 +183,7 @@ final class TenantReferenceInventory
             // conversation and its history stay inside the company's workspace.
             TenantReference::enforcedBy('client_requests', 'client_company_id', 'client_companies', 'creq_ws_company_fk'),
             TenantReference::enforcedBy('client_requests', 'client_project_id', 'client_projects', 'creq_ws_project_fk'),
+            TenantReference::enforcedBy('client_requests', 'client_proposal_id', 'client_proposals', 'creq_ws_proposal_fk'),
             TenantReference::enforcedBy('client_request_comments', 'client_request_id', 'client_requests', 'creqc_ws_request_fk'),
             TenantReference::enforcedBy('client_request_events', 'client_request_id', 'client_requests', 'creqe_ws_request_fk'),
             TenantReference::enforcedBy('client_request_upload_batches', 'client_request_id', 'client_requests', 'crub_ws_request_fk'),

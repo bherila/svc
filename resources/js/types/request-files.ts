@@ -40,6 +40,30 @@ export interface RequestFilesPanelProps {
      */
     download_urls_url: string;
     url_minutes: number;
+    /** Where and how fast this viewer may add files; null when they may not. */
+    upload: RequestFileUploadCapability | null;
+}
+
+/**
+ * What an uploader checks and paces itself by (RequestFilesPanel::uploadLimits):
+ * sent to the new-request forms before the request exists, and inside
+ * {@link RequestFileUploadCapability} once it does.
+ */
+export interface RequestFileUploadLimits {
+    max_file_bytes: number;
+    max_files_per_declaration: number;
+    max_files_per_completion: number;
+    /** The share of the per-person API throttle the uploader keeps to. */
+    api_calls_per_minute: number;
+    /** Signed transfers a minute for SVC's own store; null when storage is not SVC's to throttle. */
+    transfers_per_minute: number | null;
+}
+
+export interface RequestFileUploadCapability extends RequestFileUploadLimits {
+    /** `/api/v1` requests.files.upload.declare for this request and side. */
+    declare_url: string;
+    /** `/api/v1` requests.files.upload.complete_batch for this request and side. */
+    complete_batch_url: string;
 }
 
 /** One entry of the download-urls response's `data`. */

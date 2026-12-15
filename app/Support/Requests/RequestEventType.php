@@ -14,13 +14,21 @@ enum RequestEventType: string
     case Assigned = 'assigned';
     case Unassigned = 'unassigned';
     case Updated = 'updated';
+    // A proposal was drafted from the request; `detail` is its title. The
+    // team's alone until it is sent.
+    case ProposalDrafted = 'proposal_drafted';
+    // The request's proposal went to the client; `detail` is its title.
+    case ProposalSent = 'proposal_sent';
+    // The client accepted the request's proposal; the actor is its signer.
+    case ProposalAccepted = 'proposal_accepted';
 
     /** Operator-only events never reach the portal. */
     public function isInternal(): bool
     {
         return match ($this) {
-            self::Assigned, self::Unassigned => true,
-            self::Submitted, self::Transitioned, self::Returned, self::Updated => false,
+            self::Assigned, self::Unassigned, self::ProposalDrafted => true,
+            self::Submitted, self::Transitioned, self::Returned, self::Updated,
+            self::ProposalSent, self::ProposalAccepted => false,
         };
     }
 
@@ -38,6 +46,15 @@ enum RequestEventType: string
             self::Assigned => $actorName.' assigned this to '.($detail ?? 'someone'),
             self::Unassigned => $actorName.' removed the assignee',
             self::Updated => $actorName.' updated the details',
+            self::ProposalDrafted => $actorName.' drafted a proposal'.self::titled($detail),
+            self::ProposalSent => $actorName.' sent a proposal'.self::titled($detail),
+            self::ProposalAccepted => $actorName.' accepted the proposal'
+                .($to === RequestStatus::Approved ? ', so this request is approved' : ''),
         };
+    }
+
+    private static function titled(?string $title): string
+    {
+        return $title === null || $title === '' ? '' : ': '.$title;
     }
 }

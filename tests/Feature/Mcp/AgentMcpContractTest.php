@@ -369,10 +369,13 @@ final class AgentMcpContractTest extends TestCase
             'requests.files.download_urls' => ['requests:read', 'files:read'],
             'requests.files.upload.abort' => ['requests:write', 'files:write'],
             'requests.files.upload.complete' => ['requests:write', 'files:write'],
+            'requests.files.upload.complete_batch' => ['requests:write', 'files:write'],
             'requests.files.upload.declare' => ['requests:write', 'files:write'],
             'requests.files.upload.sign_parts' => ['requests:write', 'files:write'],
+            'requests.files.upload.status' => ['requests:write', 'files:write'],
             'requests.get' => ['requests:read'],
             'requests.list' => ['requests:read'],
+            'requests.proposal.draft' => ['requests:write', 'requests:read', 'proposals:write'],
             'requests.transition' => ['requests:write', 'requests:read'],
             'requests.update' => ['requests:write', 'requests:read'],
             'revenue.clients' => ['revenue:read'],
@@ -709,6 +712,7 @@ final class AgentMcpContractTest extends TestCase
         config(['agent_api.mcp_feature_flags' => [
             'mcp.prompt.log_time_across_projects' => false,
             'mcp.prompt.prepare_invoice_safely' => false,
+            'mcp.prompt.work_on_request' => false,
         ]]);
 
         $user = User::factory()->create();

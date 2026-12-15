@@ -3,9 +3,11 @@
 namespace App\Services\Requests;
 
 use App\Models\ClientCompany;
+use App\Models\ClientProposal;
 use App\Models\ClientRequest;
 use App\Models\ClientRequestComment;
 use App\Models\ClientRequestEvent;
+use App\Models\User;
 use App\Support\Concurrency\Locks;
 use App\Support\Requests\RequestEventType;
 use App\Support\Requests\RequestSide;
@@ -204,6 +206,132 @@ final class RequestWorkflow
     }
 
     /**
+     * Start a proposal from the request (docs/client-requests.md, "Where the
+     * work goes"): `$draft` writes the proposal, under the request's lock, and
+     * the request links it as its current proposal. The request does not move:
+     * it reaches `proposal_sent` when the proposal is sent, and `approved` when
+     * it is accepted. One proposal is out at a time.
+     *
+     * @param  \Closure(ClientRequest): ClientProposal  $draft
+     */
+    public function draftProposal(ClientRequest $request, RequestActor $actor, int $version, \Closure $draft): ClientProposal
+    {
+        if ($actor->side !== RequestSide::Workspace) {
+            throw ValidationException::withMessages(['request' => 'Only the team working on a request can propose for it.']);
+        }
+
+        return DB::transaction(function () use ($request, $actor, $version, $draft): ClientProposal {
+            $locked = $this->lock($request, $version);
+
+            if ($locked->status->isFinished()) {
+                throw ValidationException::withMessages(['request' => 'A finished request cannot be proposed for. Reopen it first.']);
+            }
+            $current = $locked->client_proposal_id === null ? null : ClientProposal::query()
+                ->where('workspace_id', $locked->workspace_id)
+                ->where('client_company_id', $locked->client_company_id)
+                ->whereKey($locked->client_proposal_id)
+                ->value('status');
+            if (in_array($current, ['draft', 'sent'], true)) {
+                throw ValidationException::withMessages(['proposal' => 'This request already has a proposal out. Send or settle that one first.']);
+            }
+
+            $proposal = $draft($locked);
+            if ((int) $proposal->workspace_id !== (int) $locked->workspace_id || (int) $proposal->client_company_id !== (int) $locked->client_company_id) {
+                throw new \LogicException('A request\'s proposal is for the request\'s client.');
+            }
+
+            $locked->client_proposal_id = $proposal->id;
+            $locked->save();
+            $this->record($locked, $actor, RequestEventType::ProposalDrafted, null, null, $proposal->title);
+
+            return $proposal;
+        });
+    }
+
+    /**
+     * The request a proposal answers, locked, or null for a proposal no
+     * request links. Taken by proposal sending and acceptance right after the
+     * proposal's own lock and before anything later in the registry (the
+     * company acceptance reaches), so the request is never locked out of order.
+     */
+    public function lockForProposal(ClientProposal $proposal): ?ClientRequest
+    {
+        return ClientRequest::query()
+            ->where('workspace_id', $proposal->workspace_id)
+            ->where('client_company_id', $proposal->client_company_id)
+            ->where('client_proposal_id', $proposal->getKey())
+            ->tap(Locks::forUpdate())
+            ->first();
+    }
+
+    /**
+     * The request's proposal went to the client, inside the transaction that
+     * sent it, with the request already locked by {@see lockForProposal()}. A
+     * request still in triage now waits on the client; one already approved
+     * (a proposal for extra work) only records it.
+     */
+    public function proposalSent(ClientRequest $locked, ClientProposal $proposal, ?User $sender): void
+    {
+        $from = $locked->status;
+        $to = self::afterProposalSent($from);
+        if ($to !== $from) {
+            $locked->status = $to;
+            $locked->reviewed_at ??= $this->clock->instant();
+            $locked->save();
+        }
+
+        $this->recordAs($locked, $sender, $sender->name ?? $locked->workspace->name, RequestSide::Workspace,
+            RequestEventType::ProposalSent, $to === $from ? null : $from, $to === $from ? null : $to, $proposal->title);
+    }
+
+    /**
+     * The client accepted the request's proposal, inside the acceptance's
+     * transaction, with the request already locked. The request is approved,
+     * on the project the proposal names when it names one; a request already
+     * past approval, or finished meanwhile, only records it.
+     */
+    public function proposalAccepted(ClientRequest $locked, ClientProposal $proposal, ?User $signer, string $signerName): void
+    {
+        $from = $locked->status;
+        $to = self::afterProposalAccepted($from);
+        if ($to !== $from) {
+            $now = $this->clock->instant();
+            $locked->status = $to;
+            $locked->reviewed_at ??= $now;
+            $locked->approved_at ??= $now;
+        }
+        if ($proposal->client_project_id !== null && $to === RequestStatus::Approved) {
+            $locked->client_project_id = (int) $proposal->client_project_id;
+        }
+        if ($locked->isDirty()) {
+            $locked->save();
+        }
+
+        $this->recordAs($locked, $signer, $signerName, RequestSide::Client,
+            RequestEventType::ProposalAccepted, $to === $from ? null : $from, $to === $from ? null : $to, $proposal->title);
+    }
+
+    /** Where sending the request's proposal leaves it: triage waits on the client, anything else stays. */
+    public static function afterProposalSent(RequestStatus $status): RequestStatus
+    {
+        return match ($status) {
+            RequestStatus::Submitted, RequestStatus::NeedsInfo, RequestStatus::Reviewing => RequestStatus::ProposalSent,
+            RequestStatus::ProposalSent, RequestStatus::Approved, RequestStatus::InProgress, RequestStatus::Delivered,
+            RequestStatus::Closed, RequestStatus::Declined, RequestStatus::Withdrawn => $status,
+        };
+    }
+
+    /** Where accepting the request's proposal leaves it: anything before approval is approved. */
+    public static function afterProposalAccepted(RequestStatus $status): RequestStatus
+    {
+        return match ($status) {
+            RequestStatus::Submitted, RequestStatus::NeedsInfo, RequestStatus::Reviewing, RequestStatus::ProposalSent => RequestStatus::Approved,
+            RequestStatus::Approved, RequestStatus::InProgress, RequestStatus::Delivered,
+            RequestStatus::Closed, RequestStatus::Declined, RequestStatus::Withdrawn => $status,
+        };
+    }
+
+    /**
      * Lock the request and, when the caller acted on a version, refuse an
      * older one. The row is re-read under the lock, so every decision after
      * this sees what is committed, never the transaction's snapshot.
@@ -267,15 +395,20 @@ final class RequestWorkflow
 
     private function record(ClientRequest $request, RequestActor $actor, RequestEventType $type, ?RequestStatus $from, ?RequestStatus $to, ?string $detail = null): void
     {
+        $this->recordAs($request, $actor->user, $actor->name(), $actor->side, $type, $from, $to, $detail);
+    }
+
+    private function recordAs(ClientRequest $request, ?User $user, string $name, RequestSide $side, RequestEventType $type, ?RequestStatus $from, ?RequestStatus $to, ?string $detail = null): void
+    {
         ClientRequestEvent::query()->create([
             'workspace_id' => $request->workspace_id,
             'client_request_id' => $request->id,
             'type' => $type->value,
             'from_status' => $from?->value,
             'to_status' => $to?->value,
-            'actor_user_id' => $actor->user->id,
-            'actor_name' => $actor->name(),
-            'actor_side' => $actor->side->value,
+            'actor_user_id' => $user?->id,
+            'actor_name' => mb_substr($name, 0, 255),
+            'actor_side' => $side->value,
             'detail' => $detail === null ? null : mb_substr($detail, 0, 255),
             'is_internal' => $type->isInternal(),
         ]);

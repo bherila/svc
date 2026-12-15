@@ -2,7 +2,12 @@ import { Head } from '@inertiajs/react';
 import { PencilIcon } from 'lucide-react';
 import { useState } from 'react';
 import { FormField } from '@/components/form-field';
+import { AssignRequest } from '@/components/requests/assign-request';
+import { CommentAttachments } from '@/components/requests/files/comment-attachments';
 import { RequestFilesPanel } from '@/components/requests/files/request-files-panel';
+import { UploadTray } from '@/components/requests/files/upload-tray';
+import { useUploadTargetOf } from '@/components/requests/files/use-uploads';
+import { OpenInAgent } from '@/components/requests/open-in-agent';
 import { RequestActions } from '@/components/requests/request-actions';
 import { RequestComposer } from '@/components/requests/request-composer';
 import {
@@ -19,6 +24,7 @@ import type {
     RequestFormData,
     RequestFormErrors,
 } from '@/components/requests/request-form-fields';
+import { RequestProposalCard } from '@/components/requests/request-proposal-card';
 import { RequestTimeline } from '@/components/requests/request-timeline';
 import { useRequestMutation } from '@/components/requests/use-request-mutation';
 import { Button } from '@/components/ui/button';
@@ -192,12 +198,20 @@ export default function RequestShow({
     can_comment_internally: canCommentInternally,
     actions,
     files,
+    agent,
     update_url: updateUrl,
     options,
     assignee,
     project_value: projectValue,
+    proposal,
+    where_work_goes: whereWorkGoes,
 }: RequestShowProps) {
     const clientName = request.client?.name ?? 'Client';
+    const uploadTarget = useUploadTargetOf(
+        request.id,
+        request.reference,
+        files?.upload,
+    );
 
     return (
         <WorkspaceShell activeModule="requests" activeSection="requests">
@@ -227,6 +241,7 @@ export default function RequestShow({
                                 assignee,
                                 projectValue,
                                 projects: options.projects,
+                                whereWorkGoes,
                             }}
                         />
                     </section>
@@ -250,6 +265,17 @@ export default function RequestShow({
                                 created_at: request.submitted_at,
                             }}
                             items={timeline}
+                            renderAttachments={(item) =>
+                                files !== null &&
+                                (item.attachments ?? []).length > 0 ? (
+                                    <CommentAttachments
+                                        files={item.attachments ?? []}
+                                        downloadUrlsUrl={
+                                            files.download_urls_url
+                                        }
+                                    />
+                                ) : null
+                            }
                             sideLabels={{
                                 client: clientName,
                                 workspace: 'Your team',
@@ -258,6 +284,7 @@ export default function RequestShow({
                         {commentUrl !== null && (
                             <RequestComposer
                                 url={commentUrl}
+                                upload={uploadTarget}
                                 maxLength={options.limits.body_max}
                                 placeholder="Reply to the client…"
                                 allowInternal={canCommentInternally}
@@ -271,20 +298,39 @@ export default function RequestShow({
                             showAssignee
                             action={
                                 updateUrl === null ? undefined : (
-                                    <EditRequest
-                                        url={updateUrl}
-                                        request={request}
-                                        options={options}
-                                        assignee={assignee}
-                                        projectValue={projectValue}
-                                    />
+                                    <div className="flex flex-wrap gap-2">
+                                        <AssignRequest
+                                            url={updateUrl}
+                                            reference={request.reference}
+                                            version={request.version}
+                                            assignees={options.assignees}
+                                            assignee={assignee}
+                                        />
+                                        <EditRequest
+                                            url={updateUrl}
+                                            request={request}
+                                            options={options}
+                                            assignee={assignee}
+                                            projectValue={projectValue}
+                                        />
+                                    </div>
                                 )
                             }
                         />
-                        <RequestFilesPanel panel={files} />
+                        <RequestProposalCard
+                            proposal={proposal}
+                            side="workspace"
+                        />
+                        <RequestFilesPanel
+                            panel={files}
+                            requestId={request.id}
+                            requestLabel={request.reference}
+                        />
+                        <OpenInAgent agent={agent} />
                     </aside>
                 </div>
             </main>
+            <UploadTray />
         </WorkspaceShell>
     );
 }

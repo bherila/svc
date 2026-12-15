@@ -49,12 +49,19 @@ const panel: RequestFilesPanelProps = {
     download_urls_url:
         '/portal/synthetic/requests/synthetic/files/download-urls',
     url_minutes: 15,
+    upload: null,
 };
 
 describe('request files panel', () => {
     it('lists folders first, collapsed, with their counts and sizes, then the files', () => {
         vi.stubGlobal('fetch', vi.fn());
-        render(<RequestFilesPanel panel={panel} />);
+        render(
+            <RequestFilesPanel
+                requestId="request-synthetic"
+                requestLabel="REQ-0001"
+                panel={panel}
+            />,
+        );
 
         const card = screen
             .getByRole('heading', { name: 'Files' })
@@ -82,7 +89,13 @@ describe('request files panel', () => {
     });
 
     it('opens a folder, and a folder inside it', async () => {
-        render(<RequestFilesPanel panel={panel} />);
+        render(
+            <RequestFilesPanel
+                requestId="request-synthetic"
+                requestLabel="REQ-0001"
+                panel={panel}
+            />,
+        );
 
         await userEvent.click(
             screen.getByRole('button', { name: /brand-assets\// }),
@@ -128,7 +141,13 @@ describe('request files panel', () => {
             },
         );
         vi.stubGlobal('fetch', fetchMock);
-        render(<RequestFilesPanel panel={panel} />);
+        render(
+            <RequestFilesPanel
+                requestId="request-synthetic"
+                requestLabel="REQ-0001"
+                panel={panel}
+            />,
+        );
 
         await userEvent.click(
             screen.getByRole('button', { name: /brand-assets\// }),
@@ -158,6 +177,8 @@ describe('request files panel', () => {
     it('says when there are no files yet, and when some are not listed', () => {
         const { rerender } = render(
             <RequestFilesPanel
+                requestId="request-synthetic"
+                requestLabel="REQ-0001"
                 panel={{ ...panel, files: [], file_count: 0, total_bytes: 0 }}
             />,
         );
@@ -166,6 +187,8 @@ describe('request files panel', () => {
 
         rerender(
             <RequestFilesPanel
+                requestId="request-synthetic"
+                requestLabel="REQ-0001"
                 panel={{ ...panel, file_count: 2004, unlisted_count: 2000 }}
             />,
         );
@@ -176,7 +199,13 @@ describe('request files panel', () => {
     });
 
     it('renders nothing while request files are off', () => {
-        const { container } = render(<RequestFilesPanel panel={null} />);
+        const { container } = render(
+            <RequestFilesPanel
+                requestId="request-synthetic"
+                requestLabel="REQ-0001"
+                panel={null}
+            />,
+        );
 
         expect(container).toBeEmptyDOMElement();
     });
@@ -186,6 +215,8 @@ describe('request files panel', () => {
         const name = `${'synthetic_unbroken_file_name_'.repeat(20)}.png`;
         render(
             <RequestFilesPanel
+                requestId="request-synthetic"
+                requestLabel="REQ-0001"
                 panel={{
                     ...panel,
                     files: [

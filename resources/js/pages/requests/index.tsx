@@ -1,6 +1,11 @@
 import { Head } from '@inertiajs/react';
 import { PlusIcon } from 'lucide-react';
 import { useState } from 'react';
+import { AttachmentPicker } from '@/components/requests/files/attachment-picker';
+import { queueForNewRequest } from '@/components/requests/files/new-request-uploads';
+import type { PickedFile } from '@/components/requests/files/upload-plan';
+import { UploadTray } from '@/components/requests/files/upload-tray';
+import { RequestFilters } from '@/components/requests/request-filters';
 import {
     emptyRequestForm,
     RequestFormFields,
@@ -30,18 +35,22 @@ import { StatTile } from '@/components/ui/stat-tile';
 import WorkspaceShell from '@/layouts/workspace-shell';
 import { SHELL_CONTAINER } from '@/lib/layout';
 import { cn } from '@/lib/utils';
+import type { RequestFileUploadLimits } from '@/types/request-files';
 import type { RequestFormOptions, RequestsIndexProps } from '@/types/requests';
 
 function LogRequestForm({
     url,
     options,
+    uploadLimits,
 }: {
     url: string;
     options: RequestFormOptions;
+    uploadLimits: RequestFileUploadLimits | null;
 }) {
     const [data, setData] = useState<RequestFormData>(() =>
         emptyRequestForm(options),
     );
+    const [files, setFiles] = useState<PickedFile[]>([]);
     const mutation = useRequestMutation();
     const errors: RequestFormErrors = mutation.errors;
     const processing = mutation.locked;
@@ -55,6 +64,10 @@ function LogRequestForm({
                 // The new request's own page is where the conversation continues.
                 void mutation.run('POST', url, requestPayload(data), {
                     navigate: true,
+                    // Chosen files go up once the request's page is open.
+                    done: (saved) => {
+                        queueForNewRequest(saved, files);
+                    },
                 });
             }}
         >
@@ -68,6 +81,14 @@ function LogRequestForm({
                     setData((current) => ({ ...current, [field]: value }))
                 }
             />
+            {uploadLimits !== null && (
+                <AttachmentPicker
+                    maxFileBytes={uploadLimits.max_file_bytes}
+                    value={files}
+                    onChange={setFiles}
+                    disabled={processing}
+                />
+            )}
             {failure !== null && (
                 <p
                     role="alert"
@@ -103,10 +124,12 @@ function LogRequestForm({
 function LogRequest({
     url,
     options,
+    uploadLimits,
     clientName,
 }: {
     url: string;
     options: RequestFormOptions;
+    uploadLimits: RequestFileUploadLimits | null;
     clientName: string | null;
 }) {
     const [open, setOpen] = useState(false);
@@ -131,7 +154,13 @@ function LogRequest({
                                 : `Something ${clientName} asked for by phone or email. It is recorded as yours.`}
                         </DialogDescription>
                     </DialogHeader>
-                    {open && <LogRequestForm url={url} options={options} />}
+                    {open && (
+                        <LogRequestForm
+                            url={url}
+                            options={options}
+                            uploadLimits={uploadLimits}
+                        />
+                    )}
                 </DialogContent>
             </Dialog>
         </>
@@ -148,6 +177,7 @@ export default function RequestsIndex({
     requests,
     next_url: nextUrl,
     tabs,
+    filters,
     counts,
     empty,
     create,
@@ -180,6 +210,7 @@ export default function RequestsIndex({
                         <LogRequest
                             url={create.url}
                             options={create.options}
+                            uploadLimits={create.upload_limits}
                             clientName={clientName}
                         />
                     )}
@@ -205,9 +236,17 @@ export default function RequestsIndex({
                     aria-label="Request list"
                     className="grid grid-cols-1 gap-3.5"
                 >
-                    <RequestTabs tabs={tabs} />
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+                        <RequestTabs tabs={tabs} />
+                        <RequestFilters filters={filters} />
+                    </div>
 
-                    {empty === 'none_yet' ? (
+                    {empty === 'none_matching' ? (
+                        <p className="text-sm text-muted-foreground">
+                            No requests match these filters. Clear them to see
+                            the rest.
+                        </p>
+                    ) : empty === 'none_yet' ? (
                         <p className="text-sm wrap-anywhere text-muted-foreground">
                             {clientName === null
                                 ? 'No requests yet. What clients ask for in the portal, and what you log for them, appears here.'
@@ -230,6 +269,7 @@ export default function RequestsIndex({
                     <NextPage url={nextUrl} />
                 </section>
             </main>
+            <UploadTray />
         </WorkspaceShell>
     );
 }

@@ -28,7 +28,8 @@ final class RequestMcpTest extends TestCase
     private const array TOOLS = [
         'requests.list', 'requests.get', 'requests.create', 'requests.update', 'requests.comment', 'requests.transition',
         'requests.files.download_urls', 'requests.files.upload.declare', 'requests.files.upload.sign_parts',
-        'requests.files.upload.complete', 'requests.files.upload.abort',
+        'requests.files.upload.complete', 'requests.files.upload.abort', 'requests.files.upload.complete_batch',
+        'requests.files.upload.status',
     ];
 
     protected function setUp(): void
