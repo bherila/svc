@@ -89,7 +89,12 @@ function harness(
             const headers = (init?.headers ?? {}) as Record<string, string>;
             const call: Call = {
                 method: init?.method ?? 'GET',
-                url: String(input),
+                url:
+                    input instanceof Request
+                        ? input.url
+                        : input instanceof URL
+                          ? input.href
+                          : input,
                 body:
                     typeof init?.body === 'string'
                         ? JSON.parse(init.body)
