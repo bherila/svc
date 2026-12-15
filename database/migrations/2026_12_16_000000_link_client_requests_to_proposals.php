@@ -27,7 +27,8 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('client_requests', function (Blueprint $table): void {
-            $table->dropForeign('creq_ws_proposal_fk');
+            // SQLite drops a foreign key by its columns, not its name.
+            $table->dropForeign(Schema::getConnection()->getDriverName() === 'sqlite' ? ['workspace_id', 'client_proposal_id'] : 'creq_ws_proposal_fk');
             $table->dropUnique('creq_ws_proposal_unique');
             $table->dropColumn('client_proposal_id');
         });
