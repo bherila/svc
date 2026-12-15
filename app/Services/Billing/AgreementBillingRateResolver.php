@@ -54,16 +54,22 @@ final class AgreementBillingRateResolver
      */
     public static function preferred(iterable $agreements, ?int $projectId): ?ClientAgreement
     {
-        $candidates = array_values(array_filter(
+        // The project's own agreement, however the driver typed its key: the
+        // filter and the ordering must agree on which agreement that is.
+        $own = static fn (ClientAgreement $agreement): bool => $projectId !== null
+            && $agreement->client_project_id !== null
+            && (int) $agreement->client_project_id === $projectId;
+        // Keyed as they came; usort() below renumbers them from zero.
+        $candidates = array_filter(
             is_array($agreements) ? $agreements : iterator_to_array($agreements, false),
-            static fn (ClientAgreement $agreement): bool => $agreement->client_project_id === null
-                || ($projectId !== null && (int) $agreement->client_project_id === $projectId),
-        ));
-        usort($candidates, static function (ClientAgreement $left, ClientAgreement $right) use ($projectId): int {
-            $leftSpecific = $left->client_project_id === $projectId;
-            $rightSpecific = $right->client_project_id === $projectId;
+            static fn (ClientAgreement $agreement): bool => $agreement->client_project_id === null || $own($agreement),
+        );
+        usort($candidates, static function (ClientAgreement $left, ClientAgreement $right) use ($own): int {
+            $leftSpecific = $own($left);
+            $rightSpecific = $own($right);
             if ($leftSpecific !== $rightSpecific) {
-                return $leftSpecific ? -1 : 1;
+                // true sorts above false: the project's own agreement first.
+                return $rightSpecific <=> $leftSpecific;
             }
             // Prefer an agreement still running over one already ended, then
             // the latest start, so a renewal wins over the term it replaced.
@@ -76,7 +82,7 @@ final class AgreementBillingRateResolver
             $leftOpen = $left->status === 'active';
             $rightOpen = $right->status === 'active';
             if ($leftOpen !== $rightOpen) {
-                return $leftOpen ? -1 : 1;
+                return $rightOpen <=> $leftOpen;
             }
 
             $leftStart = $left->starts_on->format('Y-m-d');

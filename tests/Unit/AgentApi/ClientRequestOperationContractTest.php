@@ -81,7 +81,7 @@ final class ClientRequestOperationContractTest extends TestCase
         }
         // The family owns every request component the document publishes, so
         // the generator writes each one and the check above reaches each one.
-        $owned = array_values(array_filter(array_keys($schemas), static fn (string $name): bool => preg_match('/^(ClientRequest|RequestFile)/', $name) === 1));
+        $owned = array_values(array_filter(array_keys($schemas), static fn (int|string $name): bool => is_string($name) && preg_match('/^(ClientRequest|RequestFile)/', $name) === 1));
         $this->assertEqualsCanonicalizing($owned, ClientRequestOperations::components());
         $this->expectException(InvalidArgumentException::class);
         ClientRequestOperations::schema('ClientRequestNothing');
@@ -96,6 +96,9 @@ final class ClientRequestOperationContractTest extends TestCase
         $this->assertSame(['client', 'workspace', null], $summary['waiting_on']['enum']);
         $transition = ClientRequestOperations::schema('ClientRequestTransitionRequest')['properties']['transition'];
         $this->assertSame(array_map(static fn (RequestTransition $t): string => $t->value, RequestTransition::cases()), $transition['enum']);
+        // Not the enum cases: they encode to the same JSON, but the schema an MCP client validates against is this array.
+        $item = ClientRequestOperations::schema('ClientRequestProposalDraftRequest')['properties']['items']['items']['properties'];
+        $this->assertSame(['monthly', 'quarterly', 'semi_annual', 'annual', 'one_time'], $item['cadence']['enum']);
     }
 
     public function test_a_write_has_its_own_body_and_a_read_has_none(): void

@@ -42,6 +42,7 @@ final readonly class WorkDestination
         return match (self::basis($agreement)) {
             WorkBasis::Retainer => self::retainer($project, $title, $month),
             WorkBasis::Hourly => new self($project, $title, null, [
+                /** @infection-ignore-all Equivalent: the model casts hourly_rate_amount to an integer, and this arm is reached only when it is set, so the value is already that int; the cast narrows int|null for static analysis. */
                 'amount' => (int) $agreement->hourly_rate_amount,
                 'currency' => strtoupper($agreement->currency),
             ], null),
@@ -68,9 +69,8 @@ final readonly class WorkDestination
     /** A number of hours as a reader writes it: `6.5`, `10`, never `10.00`. */
     public static function hours(float $hours): string
     {
-        $rounded = round(max(0.0, $hours), 2);
-
-        return rtrim(rtrim(number_format($rounded, 2, '.', ''), '0'), '.');
+        // number_format() rounds to the places it prints, so the figure is rounded exactly once.
+        return rtrim(rtrim(number_format(max(0.0, $hours), 2, '.', ''), '0'), '.');
     }
 
     /** @return array{project: string, agreement: string|null, terms: string|null, hourly_rate: array{amount: int, currency: string}|null, not_covered: string|null} */

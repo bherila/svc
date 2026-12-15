@@ -18,6 +18,8 @@ use App\Support\Requests\RequestEventType;
 use App\Support\Requests\RequestStatus;
 use App\Support\Requests\WorkBasis;
 use App\Support\Requests\WorkDestination;
+use ErrorException;
+use Generator;
 use Illuminate\Database\Eloquent\Collection;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -30,6 +32,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(WorkDestination::class)]
 #[CoversClass(RequestProposals::class)]
 #[CoversClass(AgreementBillingRateResolver::class)]
+#[CoversClass(RequestEventType::class)]
 final class RequestProposalLogicTest extends TestCase
 {
     public function test_an_agreement_is_a_retainer_only_when_it_grants_hours_on_a_repeating_cycle(): void
@@ -54,6 +57,9 @@ final class RequestProposalLogicTest extends TestCase
         $this->assertSame('0', WorkDestination::hours(-2.5));
         $this->assertSame('0', WorkDestination::hours(0.001));
         $this->assertSame('100', WorkDestination::hours(100.0));
+        // Rounded once, to two places: 0.1249 is 0.12, not 0.125 rounded again to 0.13.
+        $this->assertSame('0.12', WorkDestination::hours(0.1249));
+        $this->assertSame('0.13', WorkDestination::hours(0.125));
     }
 
     public function test_each_basis_is_described_and_says_when_it_would_not_pay(): void
@@ -158,6 +164,24 @@ final class RequestProposalLogicTest extends TestCase
         $this->assertSame([], RequestProposals::billing((new ClientProposal)->setRelation('items', new Collection)));
     }
 
+    public function test_an_item_without_a_cadence_is_a_fixed_fee_read_without_a_deprecation(): void
+    {
+        $proposal = new ClientProposal;
+        // As an item made before its cadence was set reads; the column's default is a one-time charge too.
+        $item = $this->item('2', 1500, 'monthly')->forceFill(['cadence' => null]);
+        $proposal->setRelation('items', new Collection([$item]));
+
+        // A null handed to the enum lookup is a deprecation, not a value: fail on it.
+        set_error_handler(static function (int $level, string $message): never {
+            throw new ErrorException($message, 0, $level);
+        });
+        try {
+            $this->assertSame([['label' => 'Fixed fee', 'amount' => 3000]], RequestProposals::billing($proposal));
+        } finally {
+            restore_error_handler();
+        }
+    }
+
     public function test_every_cadence_has_a_label(): void
     {
         $labels = [];
@@ -185,6 +209,46 @@ final class RequestProposalLogicTest extends TestCase
         $twin = $this->agreement(['id' => 6, 'client_project_id' => 5, 'status' => 'active', 'starts_on' => '2026-01-01']);
         $this->assertSame($twin, AgreementBillingRateResolver::preferred([$twin, $renewal], 5));
         $this->assertSame($twin, AgreementBillingRateResolver::preferred([$renewal, $twin], 5));
+    }
+
+    public function test_the_preferred_agreement_does_not_depend_on_the_order_it_was_loaded_in(): void
+    {
+        // Three candidates are enough for a comparator that answers "equal" where it means "first" to
+        // let a sort leave the loser on top; two are always compared both ways round.
+        $own = $this->agreement(['id' => 1, 'client_project_id' => 5, 'status' => 'active', 'starts_on' => '2025-01-01']);
+        $wide = $this->agreement(['id' => 2, 'client_project_id' => null, 'status' => 'active', 'starts_on' => '2026-01-01']);
+        $widerLater = $this->agreement(['id' => 3, 'client_project_id' => null, 'status' => 'active', 'starts_on' => '2026-02-01']);
+        $ended = $this->agreement(['id' => 4, 'client_project_id' => 5, 'status' => 'expired', 'starts_on' => '2026-01-01']);
+        $endedLater = $this->agreement(['id' => 5, 'client_project_id' => 5, 'status' => 'terminated', 'starts_on' => '2026-02-01']);
+        foreach ([[$own, $wide, $widerLater], [$own, $ended, $endedLater]] as $agreements) {
+            foreach ([[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] as $order) {
+                $loaded = array_map(static fn (int $index): ClientAgreement => $agreements[$index], $order);
+                $this->assertSame($own, AgreementBillingRateResolver::preferred($loaded, 5), implode(',', $order));
+            }
+        }
+    }
+
+    public function test_the_preferred_agreement_reads_any_iterable_and_a_project_key_however_it_was_typed(): void
+    {
+        $own = $this->agreement(['id' => 1, 'client_project_id' => 5, 'status' => 'active', 'starts_on' => '2025-01-01']);
+        $wide = $this->agreement(['id' => 2, 'client_project_id' => null, 'status' => 'active', 'starts_on' => '2026-01-01']);
+
+        // A generator may repeat a key; every agreement it yields is still a candidate.
+        $repeating = (static function () use ($own, $wide): Generator {
+            yield 'agreement' => $own;
+            yield 'agreement' => $wide;
+        })();
+        $this->assertSame($own, AgreementBillingRateResolver::preferred($repeating, 5));
+
+        // A driver that hands foreign keys back as strings still scopes the agreement to its project.
+        $stringKeyed = $this->agreement(['id' => 3, 'client_project_id' => '5', 'status' => 'active', 'starts_on' => '2025-01-01']);
+        $this->assertSame($stringKeyed, AgreementBillingRateResolver::preferred([$stringKeyed], 5));
+        $this->assertNull(AgreementBillingRateResolver::preferred([$stringKeyed], 6));
+        // And ranks it above a later company-wide agreement, as an int key would.
+        $this->assertSame($stringKeyed, AgreementBillingRateResolver::preferred([$wide, $stringKeyed], 5));
+        $this->assertSame($stringKeyed, AgreementBillingRateResolver::preferred([$stringKeyed, $wide], 5));
+        // With no project, only company-wide agreements qualify.
+        $this->assertSame($wide, AgreementBillingRateResolver::preferred([$own, $wide], null));
     }
 
     /** @param array<string, mixed> $attributes */

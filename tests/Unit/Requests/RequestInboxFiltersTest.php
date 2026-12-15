@@ -19,6 +19,8 @@ final class RequestInboxFiltersTest extends TestCase
 {
     private const string CLIENT = '0193f0a0-0000-7000-8000-00000000c001';
 
+    private const string OTHER_CLIENT = '0193f0a0-0000-7000-8000-00000000c002';
+
     private const string MEMBER = '0193f0a0-0000-7000-8000-00000000a001';
 
     public function test_a_query_is_read_into_filters_and_back_in_a_fixed_order(): void
@@ -68,7 +70,7 @@ final class RequestInboxFiltersTest extends TestCase
         $this->assertSame(['nullable', 'string', 'uuid'], $rules['client']);
         $this->assertSame(['nullable', 'string', 'in:proposal,feature,change,implementation,support,question'], $rules['kind']);
         $this->assertSame(['nullable', 'string', 'in:low,normal,urgent'], $rules['priority']);
-        $this->assertContains('max:36', $rules['assignee']);
+        $this->assertSame(['nullable', 'string', 'max:36', 'regex:/^(?:unassigned|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/'], $rules['assignee']);
     }
 
     public function test_with_sets_or_clears_one_filter_and_leaves_the_others(): void
@@ -116,7 +118,10 @@ final class RequestInboxFiltersTest extends TestCase
         $filters = new RequestInboxFilters(kind: RequestKind::Feature);
         $url = static fn (array $query): string => '/list'.($query === [] ? '' : '?'.http_build_query($query));
 
-        $panel = $filters->present(OperatorRequestTab::Closed, $url, [['value' => self::CLIENT, 'label' => 'Synthetic Robotics']], [['value' => self::MEMBER, 'label' => 'Sam Operator']]);
+        $panel = $filters->present(OperatorRequestTab::Closed, $url, [
+            ['value' => self::CLIENT, 'label' => 'Synthetic Robotics'],
+            ['value' => self::OTHER_CLIENT, 'label' => 'Example Studio'],
+        ], [['value' => self::MEMBER, 'label' => 'Sam Operator']]);
 
         $this->assertSame(['client', 'kind', 'assignee', 'priority'], array_column($panel['fields'], 'key'));
         $this->assertSame(['Client', 'Type', 'Assignee', 'Priority'], array_column($panel['fields'], 'label'));
@@ -127,6 +132,7 @@ final class RequestInboxFiltersTest extends TestCase
         $this->assertSame([
             ['value' => '', 'label' => 'All clients', 'url' => '/list?tab=closed&kind=feature'],
             ['value' => self::CLIENT, 'label' => 'Synthetic Robotics', 'url' => '/list?tab=closed&client='.self::CLIENT.'&kind=feature'],
+            ['value' => self::OTHER_CLIENT, 'label' => 'Example Studio', 'url' => '/list?tab=closed&client='.self::OTHER_CLIENT.'&kind=feature'],
         ], $client['options']);
         $this->assertSame(['', ...RequestKind::values()], array_column($kind['options'], 'value'));
         $this->assertSame(['Any type', 'Proposal', 'New feature'], array_slice(array_column($kind['options'], 'label'), 0, 3));

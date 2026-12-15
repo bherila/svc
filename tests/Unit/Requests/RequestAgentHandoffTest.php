@@ -29,4 +29,15 @@ final class RequestAgentHandoffTest extends TestCase
             RequestAgentHandoff::offer(true, true, 'REQ-0002', false, '/portal/c/mcp')?->toArray(),
         );
     }
+
+    public function test_the_suggestion_is_readable_on_its_own(): void
+    {
+        $withFiles = RequestAgentHandoff::offer(true, true, 'REQ-0147', true, '/mcp');
+        $withoutFiles = RequestAgentHandoff::offer(true, true, 'REQ-0002', false, '/mcp');
+        $this->assertNotNull($withFiles);
+        $this->assertNotNull($withoutFiles);
+
+        $this->assertSame('Get request REQ-0147 from SVC and download its files', $withFiles->suggestion());
+        $this->assertSame('Get request REQ-0002 from SVC', $withoutFiles->suggestion());
+    }
 }

@@ -108,7 +108,11 @@ final class SecurityHeaders
             'connect-src' => ["'self'", 'https://api.stripe.com', ...$files, ...$dev['http'], ...$dev['ws']],
             'frame-src' => ['https://js.stripe.com', 'https://*.js.stripe.com', 'https://hooks.stripe.com'],
             'object-src' => ["'none'"],
-            ...($files === [] ? [] : ['media-src' => ["'self'", ...$files]]),
+            ...($files === [] ? [] : ['media-src' => [
+                "'self'",
+                /** @infection-ignore-all Equivalent: RequestFileBrowserOrigins::for() answers no origin or exactly one, so spreading the list and spreading only its first item write the same directive. Not spreading it at all nests an array, which SecurityHeadersTest's exact media-src text refuses. */
+                ...$files,
+            ]]),
             'base-uri' => ["'self'"],
             'form-action' => $provider === null ? ["'self'"] : ["'self'", $provider],
         ];

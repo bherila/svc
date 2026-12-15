@@ -7,6 +7,7 @@ use App\Services\Requests\Files\RequestFileBrowserOrigins;
 use App\Services\Requests\Files\RequestUploadPacing;
 use App\Services\Requests\Files\UploadedPart;
 use App\Support\Http\RateLimits;
+use ErrorException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -31,6 +32,27 @@ final class RequestUploadHelpersTest extends TestCase
         self::assertSame(1, RequestUploadPacing::apiCallsPerMinute('1,1,x'));
         self::assertSame(1, RequestUploadPacing::apiCallsPerMinute('0,1,x'));
         self::assertSame(60, RequestUploadPacing::apiCallsPerMinute('120,0,x'));
+    }
+
+    public function test_a_throttle_without_a_window_or_a_number_is_read_without_a_warning(): void
+    {
+        // A missing window or a non-number must be read, not merely tolerated: fail on the notice either would raise.
+        set_error_handler(static function (int $level, string $message): never {
+            throw new ErrorException($message, 0, $level);
+        });
+        try {
+            // No window: attempts a minute.
+            self::assertSame(30, RequestUploadPacing::apiCallsPerMinute('60'));
+            self::assertSame(15, RequestUploadPacing::apiCallsPerMinute('30'));
+            // Not a number: no attempts, so the floor of one call a minute.
+            self::assertSame(1, RequestUploadPacing::apiCallsPerMinute(''));
+            self::assertSame(1, RequestUploadPacing::apiCallsPerMinute('agent-api'));
+            self::assertSame(1, RequestUploadPacing::apiCallsPerMinute('x,1'));
+            // Only the first two fields count, however many follow.
+            self::assertSame(15, RequestUploadPacing::apiCallsPerMinute('60,2,agent-api,9,9'));
+        } finally {
+            restore_error_handler();
+        }
     }
 
     public function test_the_uploader_keeps_to_three_quarters_of_the_transfer_limit(): void

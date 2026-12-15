@@ -199,7 +199,12 @@ final class LocalDirectTransferStore implements DirectTransferStore
             if (preg_match('#/(\d{5})\z#', $path, $match) !== 1 || ! $disk->exists($path.'.etag')) {
                 continue;
             }
-            $parts[] = new UploadedPart((int) $match[1], trim($this->contents($path.'.etag')), $disk->size($path));
+            $parts[] = new UploadedPart(
+                /** @infection-ignore-all Equivalent: the pattern vouches for five digits, and UploadedPart's int parameter coerces that numeric string to the same number without strict_types; the cast states the type for static analysis. */
+                (int) $match[1],
+                trim($this->contents($path.'.etag')),
+                $disk->size($path),
+            );
         }
         usort($parts, static fn (UploadedPart $a, UploadedPart $b): int => $a->part <=> $b->part);
 
@@ -215,13 +220,14 @@ final class LocalDirectTransferStore implements DirectTransferStore
         $disk = $this->disk();
         $cutoff = $before->getTimestamp();
         $removed = 0;
-        foreach ($disk->files(rtrim(self::INCOMING_PREFIX, '/')) as $path) {
+        // The disk normalises a listing's path, so the prefixes' trailing slash names the same directory.
+        foreach ($disk->files(self::INCOMING_PREFIX) as $path) {
             if ($disk->lastModified($path) < $cutoff) {
                 $disk->delete($path);
                 $removed++;
             }
         }
-        foreach ($disk->directories(rtrim(self::MULTIPART_PREFIX, '/')) as $directory) {
+        foreach ($disk->directories(self::MULTIPART_PREFIX) as $directory) {
             $latest = 0;
             foreach ($disk->allFiles($directory) as $path) {
                 $latest = max($latest, $disk->lastModified($path));

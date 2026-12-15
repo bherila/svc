@@ -8,6 +8,7 @@ use App\Services\Requests\Files\TransferRefused;
 use Carbon\CarbonImmutable;
 use Closure;
 use ErrorException;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\Storage;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -342,6 +343,9 @@ final class LocalDirectTransferStoreTest extends TestCase
             'abortMultipart' => [static function (LocalDirectTransferStore $store, string $key, string $upload): void {
                 $store->abortMultipart($key, $upload);
             }],
+            'listParts' => [static function (LocalDirectTransferStore $store, string $key, string $upload): void {
+                $store->listParts($key, $upload);
+            }],
             'presignGet' => [static function (LocalDirectTransferStore $store, string $key): void {
                 $store->presignGet($key, 'a.txt', CarbonImmutable::now()->addMinute());
             }],
@@ -529,6 +533,7 @@ final class LocalDirectTransferStoreTest extends TestCase
         $etag = $this->store->receivePart($key, $upload, 1, $this->stream('a'));
         // A tag file saved again by an editor or a copy tool, with a newline.
         $disk->put('_staged/multipart/'.$upload.'/parts/00001.etag', $etag."\n");
+        self::assertSame([['part' => 1, 'etag' => $etag, 'bytes' => 1]], array_map(static fn ($part): array => $part->toArray(), $this->store->listParts($key, $upload)));
 
         $facts = $this->store->completeMultipart($key, $upload, [['part' => 1, 'etag' => $etag]]);
 
@@ -643,5 +648,67 @@ final class LocalDirectTransferStoreTest extends TestCase
         self::assertSame([], $disk->allFiles('_staged/multipart/'.$staleUpload));
         self::assertNotSame([], $disk->allFiles('_staged/multipart/'.$liveUpload));
         self::assertSame(0, $this->store->abandonStaleTransfers($cutoff));
+    }
+
+    public function test_parts_are_listed_in_part_order_whatever_order_the_disk_lists_them_in(): void
+    {
+        $key = $this->requestFileKey();
+        $upload = $this->store->startMultipart($key, 'video/mp4');
+        $first = $this->store->receivePart($key, $upload, 1, $this->stream('a'));
+        $second = $this->store->receivePart($key, $upload, 2, $this->stream('bb'));
+        $tenth = $this->store->receivePart($key, $upload, 10, $this->stream('ccc'));
+        // A disk that lists newest first, as a driver other than the local one may.
+        $fake = Storage::disk('svc_request_files');
+        Storage::set('svc_request_files', new class($fake->getDriver(), $fake->getAdapter(), $fake->getConfig()) extends FilesystemAdapter
+        {
+            /** @return array<int, string> */
+            public function files($directory = null, $recursive = false): array
+            {
+                return array_reverse(parent::files($directory, $recursive));
+            }
+        });
+
+        self::assertSame([
+            ['part' => 1, 'etag' => $first, 'bytes' => 1],
+            ['part' => 2, 'etag' => $second, 'bytes' => 2],
+            ['part' => 10, 'etag' => $tenth, 'bytes' => 3],
+        ], array_map(static fn ($part): array => $part->toArray(), $this->store->listParts($key, $upload)));
+    }
+
+    /** Stale means written before the cutoff: something written in the cutoff's own second is kept. */
+    public function test_staging_written_at_the_cutoff_itself_is_kept(): void
+    {
+        $disk = Storage::disk('svc_request_files');
+        $cutoff = CarbonImmutable::now()->subDays(2)->startOfSecond();
+        $disk->put('_staged/incoming/at-cutoff', 'x');
+        touch($disk->path('_staged/incoming/at-cutoff'), $cutoff->getTimestamp());
+        $key = $this->requestFileKey();
+        $upload = $this->store->startMultipart($key, 'video/mp4');
+        $this->store->receivePart($key, $upload, 1, $this->stream('a'));
+        foreach ($disk->allFiles('_staged/multipart/'.$upload) as $path) {
+            touch($disk->path($path), $cutoff->getTimestamp());
+        }
+
+        self::assertSame(0, $this->store->abandonStaleTransfers($cutoff));
+        self::assertTrue($disk->exists('_staged/incoming/at-cutoff'));
+        self::assertNotSame([], $disk->allFiles('_staged/multipart/'.$upload));
+
+        self::assertSame(2, $this->store->abandonStaleTransfers($cutoff->addSecond()));
+        self::assertFalse($disk->exists('_staged/incoming/at-cutoff'));
+        self::assertSame([], $disk->allFiles('_staged/multipart/'.$upload));
+    }
+
+    /** An upload directory holding nothing counts as last written at the epoch: any real cutoff sweeps it, and none is older. */
+    public function test_an_empty_upload_directory_counts_as_written_at_the_epoch(): void
+    {
+        $disk = Storage::disk('svc_request_files');
+        $empty = '_staged/multipart/'.str_repeat('a', 40);
+        $disk->makeDirectory($empty);
+
+        self::assertSame(0, $this->store->abandonStaleTransfers(CarbonImmutable::createFromTimestamp(0)));
+        self::assertTrue($disk->directoryExists($empty));
+
+        self::assertSame(1, $this->store->abandonStaleTransfers(CarbonImmutable::createFromTimestamp(1)));
+        self::assertFalse($disk->directoryExists($empty));
     }
 }
