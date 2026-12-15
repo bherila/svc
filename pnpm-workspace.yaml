@@ -2,7 +2,7 @@ packages:
   - '.'
 
 # Keep per-worktree node_modules as links into pnpm's shared virtual store.
-enableGlobalVirtualStore: true
+virtualStoreType: global
 
 # Oxlint provides the ESLint-compatible plugin host. These plugin paths do not
 # use the ESLint engine; keep their rules without auto-installing that peer.
