@@ -55,9 +55,9 @@ final class AgreementBillingRateResolver
     public static function preferred(iterable $agreements, ?int $projectId): ?ClientAgreement
     {
         // The project's own agreement, however the driver typed its key: the
-        // filter and the ordering must agree on which agreement that is.
-        $own = static fn (ClientAgreement $agreement): bool => $projectId !== null
-            && $agreement->client_project_id !== null
+        // filter and the ordering must agree on which agreement that is. With
+        // no project nothing is its own: an int never equals null.
+        $own = static fn (ClientAgreement $agreement): bool => $agreement->client_project_id !== null
             && (int) $agreement->client_project_id === $projectId;
         // Keyed as they came; usort() below renumbers them from zero.
         $candidates = array_filter(
