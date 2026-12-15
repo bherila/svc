@@ -1,15 +1,20 @@
 <?php
 
+use App\Models\ClientAgreement;
 use App\Models\ClientCompany;
 use App\Models\ClientProject;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Engagement\ProposalWorkflow;
 use App\Services\Requests\RequestActor;
 use App\Services\Requests\RequestDetails;
+use App\Services\Requests\RequestProposals;
 use App\Services\Requests\RequestWorkflow;
+use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Requests\RequestBudgetBand;
 use App\Support\Requests\RequestKind;
 use App\Support\Requests\RequestPriority;
+use App\Support\Requests\RequestSide;
 use App\Support\Requests\RequestTransition;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Artisan;
@@ -32,6 +37,16 @@ $workspace->memberships()->create(['user_id' => $owner->id, 'role' => 'owner']);
 $company = ClientCompany::query()->create(['workspace_id' => $workspace->id, 'name' => str_repeat('SyntheticClient', 10), 'slug' => 'synthetic-requests-company']);
 $project = ClientProject::query()->create(['workspace_id' => $workspace->id, 'client_company_id' => $company->id,
     'name' => str_repeat('SyntheticProject', 10), 'is_visible_to_client' => true]);
+$hourlyProject = ClientProject::query()->create(['workspace_id' => $workspace->id, 'client_company_id' => $company->id,
+    'name' => str_repeat('SyntheticHourlyProject', 8), 'is_visible_to_client' => true]);
+// Terms the approve dialog reads back: a retainer on the main project, hourly on the other.
+foreach ([
+    [$project, str_repeat('SyntheticRetainerAgreement', 6), ['retainer_minutes' => 600, 'retainer_amount' => 150000, 'hourly_rate_amount' => 15000, 'billing_cadence' => 'monthly']],
+    [$hourlyProject, str_repeat('SyntheticHourlyAgreement', 6), ['hourly_rate_amount' => 15000]],
+] as [$billed, $title, $terms]) {
+    ClientAgreement::query()->create(['workspace_id' => $workspace->id, 'client_company_id' => $company->id, 'client_project_id' => $billed->id,
+        'title' => $title, 'status' => 'active', 'currency' => 'USD', 'starts_on' => CarbonImmutable::today()->startOfMonth()->toDateString(), ...$terms]);
+}
 $contact = User::factory()->create(['name' => str_repeat('SyntheticContact', 8), 'email' => 'requests-layout-portal@synthetic.test']);
 $company->portalUsers()->attach($contact->id, ['role' => 'viewer', 'access_scope' => 'company']);
 
@@ -44,7 +59,11 @@ $requests = [];
 foreach (RequestKind::cases() as $index => $kind) {
     $requests[] = $workflow->submit($company, $index % 2 === 0 ? $client : $operator, new RequestDetails(
         $kind,
-        $index === 0 ? str_repeat('SyntheticUnbrokenRequestTitle', 12) : 'Synthetic '.$kind->label().' request '.($index + 1),
+        match ($index) {
+            0 => str_repeat('SyntheticUnbrokenRequestTitle', 12),
+            3 => str_repeat('SyntheticUnbrokenProposalTitle', 10),
+            default => null,
+        } ?? 'Synthetic '.$kind->label().' request '.($index + 1),
         $longBody,
         $index === 1 ? RequestPriority::Urgent : RequestPriority::Normal,
         $index % 3 === 0 ? $project : null,
@@ -70,13 +89,30 @@ for ($index = 1; $index <= 12; $index++) {
 $waiting = $requests[2]->refresh();
 $waiting = $workflow->transition($waiting, $operator, RequestTransition::Ask, $waiting->lock_version, 'Synthetic: which staging address should we use?');
 
+// A request with a proposal sent from it, so both sides show the proposal card.
+$proposed = $requests[3]->refresh();
+$proposed = $workflow->transition($proposed, $operator, RequestTransition::Review, $proposed->lock_version, null);
+$proposal = app(RequestProposals::class)->draft($owner, $proposed, RequestSide::Workspace, [
+    'expected_version' => AgentApiVersion::for($proposed),
+    'project' => $hourlyProject->public_id,
+    'valid_until' => CarbonImmutable::today()->addDays(30)->toDateString(),
+    'items' => [
+        ['description' => str_repeat('SyntheticUnbrokenLineItem', 10), 'quantity' => 1, 'unit_amount' => 1200000, 'cadence' => 'one_time'],
+        ['description' => 'Synthetic monthly support after launch', 'quantity' => 1, 'unit_amount' => 90000, 'cadence' => 'monthly'],
+    ],
+]);
+app(ProposalWorkflow::class)->send($proposal, $owner);
+
 file_put_contents($runtime.'/fixture.json', json_encode([
     'user_id' => $owner->id,
     'portal_user_id' => $contact->id,
     'workspace_index' => route('requests.workspace.index', [$workspace], absolute: false),
+    'workspace_filtered' => route('requests.workspace.index', [$workspace, 'client' => $company->public_id, 'priority' => 'normal', 'assignee' => 'unassigned'], absolute: false),
     'client_index' => route('requests.client.index', [$workspace, $company], absolute: false),
     'operator_show' => route('requests.show', [$workspace, $company, $main], absolute: false),
     'portal_index' => route('portal.requests.index', [$company], absolute: false),
     'portal_create' => route('portal.requests.create', [$company], absolute: false),
     'portal_show' => route('portal.requests.show', [$company, $main], absolute: false),
+    'operator_proposal' => route('requests.show', [$workspace, $company, $proposed], absolute: false),
+    'portal_proposal' => route('portal.requests.show', [$company, $proposed], absolute: false),
 ], JSON_THROW_ON_ERROR));

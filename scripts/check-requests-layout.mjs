@@ -54,11 +54,14 @@ const logs = [];
 // Each screen: fixture key, and whether the portal contact views it.
 const SCREENS = [
     { key: 'workspace_index', portal: false },
+    { key: 'workspace_filtered', portal: false },
     { key: 'client_index', portal: false },
-    { key: 'operator_show', portal: false, approve: true },
+    { key: 'operator_show', portal: false, approve: true, assign: true },
+    { key: 'operator_proposal', portal: false, proposal: true },
     { key: 'portal_index', portal: true },
     { key: 'portal_create', portal: true },
     { key: 'portal_show', portal: true },
+    { key: 'portal_proposal', portal: true, proposal: true },
 ];
 
 try {
@@ -211,6 +214,27 @@ $app->handleRequest(Illuminate\\Http\\Request::capture());
                 path: path.join(artifacts, `${screen.key}-${width}.png`),
                 fullPage: true,
             });
+
+            if (screen.proposal) {
+                await expect(
+                    page.getByText('Valid until', { exact: true }),
+                ).toBeVisible();
+            }
+
+            if (screen.assign) {
+                await page
+                    .getByRole('button', { name: 'Assign', exact: true })
+                    .first()
+                    .click();
+                const dialog = page.getByRole('dialog');
+                await expect(dialog).toBeVisible();
+                await shoot(page, {
+                    animations: 'disabled',
+                    path: path.join(artifacts, `assign-dialog-${width}.png`),
+                });
+                await page.keyboard.press('Escape');
+                await expect(dialog).toHaveCount(0);
+            }
 
             if (screen.approve) {
                 await page
