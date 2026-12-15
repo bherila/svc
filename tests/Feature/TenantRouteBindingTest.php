@@ -108,6 +108,7 @@ final class TenantRouteBindingTest extends TestCase
     #[DataProvider('tenantRoutes')]
     public function test_each_implicit_binding_surface_queries_with_its_workspace(string $method, string $suffix, string $table): void
     {
+        config(['svc.client_requests.enabled' => true]);
         [$user, $workspace, $company] = $this->fixture();
         Sanctum::actingAs($user, ['finance.reconcile']);
         $queries = $this->capture();
@@ -125,6 +126,7 @@ final class TenantRouteBindingTest extends TestCase
         yield 'invoice' => ['GET', "/invoices/{$id}", 'client_invoices'];
         yield 'agreement' => ['POST', "/agreements/{$id}/sign", 'client_agreements'];
         yield 'proposal' => ['GET', "/clients/{company}/proposals/{$id}", 'client_proposals'];
+        yield 'request' => ['GET', "/clients/{company}/requests/{$id}", 'client_requests'];
         yield 'task' => ['GET', "/tasks/{$id}", 'client_tasks'];
         yield 'schedule' => ['GET', "/billing-schedules/{$id}", 'client_billing_schedules'];
         yield 'reconciliation' => ['DELETE', "/api/invoice-payments/{$id}/reconciliations/synthetic/{$id}", 'client_invoice_payments'];

@@ -28,6 +28,7 @@ final class AgentApiScopePresentation implements DeclaresScopeImplications, Scop
         AgentApiScopes::PROJECTS_READ,
         AgentApiScopes::TASKS_READ,
         AgentApiScopes::COLLABORATION_READ,
+        AgentApiScopes::REQUESTS_READ,
         AgentApiScopes::FILES_READ,
         AgentApiScopes::TIME_READ,
         AgentApiScopes::CLIENTS_READ,
@@ -55,6 +56,7 @@ final class AgentApiScopePresentation implements DeclaresScopeImplications, Scop
                 AgentApiScopes::COLLABORATION_WRITE,
                 AgentApiScopes::FILES_READ,
             ]),
+            new ScopeGroup('requests', 'Client requests', [AgentApiScopes::REQUESTS_READ, AgentApiScopes::REQUESTS_WRITE]),
             new ScopeGroup('time', 'Time', [AgentApiScopes::TIME_READ, AgentApiScopes::TIME_WRITE]),
             new ScopeGroup('clients', 'Clients, proposals & packages', [AgentApiScopes::CLIENTS_READ, AgentApiScopes::PROPOSALS_READ, AgentApiScopes::PACKAGES_READ]),
             new ScopeGroup('billing', 'Billing & payments', [
@@ -97,7 +99,7 @@ final class AgentApiScopePresentation implements DeclaresScopeImplications, Scop
             new ScopePreset(
                 'read_only',
                 'Read-only',
-                'Read your projects, tasks, notes and discussions, files, time, clients, proposals, invoices, payments, expenses, finance and revenue. Changes nothing.',
+                'Read your projects, tasks, notes and discussions, client requests, files, time, clients, proposals, invoices, payments, expenses, finance and revenue. Changes nothing.',
                 $this->readOnlyScopes(),
             ),
             new ScopePreset(
@@ -146,6 +148,7 @@ final class AgentApiScopePresentation implements DeclaresScopeImplications, Scop
             AgentApiScopes::PROJECTS_WRITE => [AgentApiScopes::PROJECTS_READ],
             AgentApiScopes::TASKS_WRITE => [AgentApiScopes::TASKS_READ],
             AgentApiScopes::COLLABORATION_WRITE => [AgentApiScopes::COLLABORATION_READ],
+            AgentApiScopes::REQUESTS_WRITE => [AgentApiScopes::REQUESTS_READ],
             AgentApiScopes::TIME_WRITE => [AgentApiScopes::TIME_READ],
             AgentApiScopes::BILLING_WRITE => [AgentApiScopes::BILLING_READ],
             AgentApiScopes::EXPENSES_WRITE => [AgentApiScopes::EXPENSES_READ],

@@ -2,8 +2,10 @@
 
 namespace App\Services\AgentApi\Operations;
 
+use App\Http\Middleware\EnsureClientRequestsEnabled;
 use App\Services\Files\AttachmentSharingGate;
 use App\Services\Mcp\McpFeatureFlags;
+use App\Services\Requests\Files\RequestFilesFeature;
 use App\Services\Square\SquareConfiguration;
 use App\Support\AgentApi\FirstPartySession;
 use Bherila\McpLaravelBridge\Capabilities\ConfigDeploymentFlags;
@@ -81,6 +83,20 @@ final class AgentDeploymentFlags implements DeploymentFlags
     /** Agent writes to service packages, inside the outer workflow cutover. */
     public const string PACKAGES = 'agent.writes.packages';
 
+    /**
+     * Client requests (docs/client-requests.md): product availability, like
+     * service packages. While `svc.client_requests.enabled` is off every
+     * request operation answers 404 and no tool is offered; no session
+     * bypasses it, so the web pages and the API switch off together.
+     */
+    public const string CLIENT_REQUESTS = 'svc.client_requests';
+
+    /** Request files: client requests and `svc.request_files.enabled` both on. */
+    public const string REQUEST_FILES = 'svc.request_files';
+
+    /** Agent writes to client requests, inside the outer workflow cutover. */
+    public const string REQUESTS = 'agent.writes.requests';
+
     /** The MCP transport as a whole. */
     public const string MCP = 'mcp';
 
@@ -102,6 +118,7 @@ final class AgentDeploymentFlags implements DeploymentFlags
         self::PORTAL_INVITATIONS => ['key' => 'svc.portal_invitations.enabled'],
         self::PORTAL_INVITATION_WRITES => ['key' => 'svc.portal_invitations.enabled', 'parents' => [self::CLIENTS]],
         self::PACKAGES => ['key' => 'agent_api.package_writes_enabled', 'parents' => [self::WRITES]],
+        self::REQUESTS => ['key' => 'agent_api.request_writes_enabled', 'parents' => [self::WRITES]],
     ];
 
     /**
@@ -123,6 +140,7 @@ final class AgentDeploymentFlags implements DeploymentFlags
         self::PORTAL_INVITATIONS => 'SVC_PORTAL_INVITATIONS_ENABLED',
         self::PORTAL_INVITATION_WRITES => 'SVC_PORTAL_INVITATIONS_ENABLED',
         self::PACKAGES => 'AGENT_API_PACKAGE_WRITES_ENABLED',
+        self::REQUESTS => 'AGENT_API_REQUEST_WRITES_ENABLED',
     ];
 
     /**
@@ -189,6 +207,16 @@ final class AgentDeploymentFlags implements DeploymentFlags
 
                 continue;
             }
+            if ($flag === self::CLIENT_REQUESTS) {
+                $switches[] = 'SVC_CLIENT_REQUESTS_ENABLED';
+
+                continue;
+            }
+            if ($flag === self::REQUEST_FILES) {
+                array_push($switches, 'SVC_CLIENT_REQUESTS_ENABLED', 'SVC_REQUEST_FILES_ENABLED');
+
+                continue;
+            }
             foreach (self::lineage($flag) as $cutover) {
                 $switches[] = self::ENVIRONMENT[$cutover];
             }
@@ -221,7 +249,7 @@ final class AgentDeploymentFlags implements DeploymentFlags
 
     public static function isAvailabilityPrecondition(string $flag): bool
     {
-        return in_array($flag, [self::SQUARE, self::TASK_ORGANIZATION, self::TASK_PLANNING, self::ATTACHMENT_SHARING, self::SERVICE_PACKAGES], true);
+        return in_array($flag, [self::SQUARE, self::TASK_ORGANIZATION, self::TASK_PLANNING, self::ATTACHMENT_SHARING, self::SERVICE_PACKAGES, self::CLIENT_REQUESTS, self::REQUEST_FILES], true);
     }
 
     public function enabled(string $flag): bool
@@ -245,6 +273,14 @@ final class AgentDeploymentFlags implements DeploymentFlags
 
         if ($flag === self::SERVICE_PACKAGES) {
             return ServicePackageOperations::enabled();
+        }
+
+        if ($flag === self::CLIENT_REQUESTS) {
+            return EnsureClientRequestsEnabled::enabled();
+        }
+
+        if ($flag === self::REQUEST_FILES) {
+            return RequestFilesFeature::enabled();
         }
 
         if ($flag === self::SQUARE) {

@@ -21,10 +21,12 @@ final class WorkspaceDestinations
         public readonly ?string $myWork = null,
         public readonly ?string $submissions = null,
         public readonly ?string $timesheet = null,
+        /** Requests across every client the member reaches; null while requests are off. */
+        public readonly ?string $requests = null,
     ) {}
 
     /**
-     * @return array{dashboard: string|null, clients: string|null, invoices: string|null, time: string|null, finance: string|null, my_work: string|null, submissions: string|null, timesheet: string|null}
+     * @return array{dashboard: string|null, clients: string|null, invoices: string|null, time: string|null, finance: string|null, my_work: string|null, submissions: string|null, timesheet: string|null, requests: string|null}
      */
     public function toArray(): array
     {
@@ -37,6 +39,7 @@ final class WorkspaceDestinations
             'my_work' => $this->myWork,
             'submissions' => $this->submissions,
             'timesheet' => $this->timesheet,
+            'requests' => $this->requests,
         ];
     }
 }

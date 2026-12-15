@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Portal request detail</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;family=JetBrains+Mono:wght@400&amp;display=swap">
+<style>
+body{margin:0;background:#fff}
+a{color:#0a0a0a}a:hover{color:#404040}
+.btn{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:8px;font:500 14px 'Instrument Sans',sans-serif;text-decoration:none;border:1px solid #e5e5e5;background:#fff;color:#0a0a0a;cursor:pointer;white-space:nowrap}
+.btn.p{background:#171717;color:#fafafa;border-color:#171717}
+.bd{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap}
+.tab{font-size:14px;color:#636363;text-decoration:none;padding:17px 0;border-bottom:2px solid transparent;white-space:nowrap}
+.tab.on{color:#0a0a0a;border-bottom-color:#0a0a0a;font-weight:500}
+.card{border:1px solid #e5e5e5;border-radius:10px;padding:18px;display:grid;gap:12px}
+.av{width:32px;height:32px;border-radius:999px;display:grid;place-items:center;font-size:12px;font-weight:500;flex:none}
+.dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px 12px;margin:0;font-size:14px}
+.dl dt{color:#636363}.dl dd{margin:0}
+.fr{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14px;padding:8px 0;border-top:1px solid #f0f0f0}
+</style>
+</helmet>
+<div style="font-family: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif; color: #0a0a0a; min-height: 1200px">
+  <header style="border-bottom: 1px solid #e5e5e5">
+    <nav aria-label="Main" style="max-width: 1152px; margin: 0 auto; padding: 0 24px; display: flex; align-items: center; gap: 20px; height: 56px">
+      <div style="display: flex; align-items: center; gap: 8px; font-size: 14px">
+        <span style="font-weight: 600; white-space: nowrap">Example Studio</span><span style="color: #a3a3a3">›</span><span style="font-weight: 500; white-space: nowrap">Acme Robotics ▾</span>
+      </div>
+      <div style="display: flex; gap: 20px; flex: 1; min-width: 0; overflow-x: auto">
+        <a class="tab" href="#">Overview</a><a class="tab" href="#">Billing</a><a class="tab" href="#">Time</a><a class="tab" href="#">Services</a><a class="tab on" href="Main.dc.html" aria-current="page">Requests</a><a class="tab" href="#">Files</a>
+      </div>
+      <span style="width: 32px; height: 32px; border-radius: 999px; background: #f5f5f5; font-size: 12px; display: grid; place-items: center">DO</span>
+    </nav>
+  </header>
+
+  <main style="max-width: 1152px; margin: 0 auto; padding: 28px 24px 64px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px">
+    <div style="display: grid; gap: 10px">
+      <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; color: #636363">
+        <span>REQ-0147</span><span>·</span><span>New feature</span><span>·</span><span>opened by Dana Ortiz on Dec 3</span>
+      </div>
+      <div style="display: flex; gap: 14px; align-items: center; flex-wrap: wrap">
+        <h1 style="margin: 0; font-size: 28px; font-weight: 600; letter-spacing: -0.01em">SSO for the partner portal</h1>
+        <span class="bd" style="background: #eef3fc; color: #24479a">Proposal sent · waiting on you</span>
+      </div>
+      <ol aria-label="Progress" style="list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; font-size: 13px">
+        <li style="padding: 5px 10px; border-radius: 999px; background: #f5f5f5; color: #404040">✓ Submitted</li>
+        <li style="padding: 5px 10px; border-radius: 999px; background: #f5f5f5; color: #404040">✓ Reviewed</li>
+        <li aria-current="step" style="padding: 5px 10px; border-radius: 999px; background: #171717; color: #fafafa; font-weight: 500">Proposal sent</li>
+        <li style="padding: 5px 10px; border-radius: 999px; border: 1px solid #e5e5e5; color: #636363">Approved</li>
+        <li style="padding: 5px 10px; border-radius: 999px; border: 1px solid #e5e5e5; color: #636363">In progress</li>
+        <li style="padding: 5px 10px; border-radius: 999px; border: 1px solid #e5e5e5; color: #636363">Delivered</li>
+      </ol>
+    </div>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start">
+      <div style="flex: 999 1 560px; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px">
+        <section aria-labelledby="proposal" style="border: 1px solid #c9d6f2; background: #f7f9fe; border-radius: 12px; padding: 20px; display: grid; gap: 14px">
+          <div style="display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: baseline">
+            <h2 id="proposal" style="margin: 0; font-size: 17px; font-weight: 600">Proposal: SSO for the partner portal</h2>
+            <span style="font-size: 13px; color: #404040">valid until Dec 22, 2026</span>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px">
+            <div style="display: grid; gap: 2px"><span style="font-size: 13px; color: #525252">Fixed fee</span><strong style="font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums">$4,800.00</strong></div>
+            <div style="display: grid; gap: 2px"><span style="font-size: 13px; color: #525252">Milestones</span><strong style="font-size: 15px; font-weight: 500">3 · billed on delivery</strong></div>
+            <div style="display: grid; gap: 2px"><span style="font-size: 13px; color: #525252">Estimated delivery</span><strong style="font-size: 15px; font-weight: 500">Feb 12, 2027</strong></div>
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap">
+            <a class="btn p" href="#">Review and accept</a><a class="btn" href="#composer">Ask about the proposal</a><button class="btn" style="color: #a4161a">Decline</button>
+          </div>
+        </section>
+
+        <section aria-labelledby="conv" style="display: grid; gap: 0">
+          <h2 id="conv" style="margin: 0 0 12px; font-size: 15px; font-weight: 600">Conversation</h2>
+          <article style="display: flex; gap: 12px; padding: 16px 0; border-top: 1px solid #e5e5e5">
+            <span class="av" style="background: #f5f5f5">DO</span>
+            <div style="display: grid; gap: 8px; min-width: 0">
+              <div style="font-size: 14px"><strong style="font-weight: 500">Dana Ortiz</strong> <span style="color: #636363">· Acme Robotics · Dec 3</span></div>
+              <p style="margin: 0; font-size: 15px; line-height: 1.55">Partners currently keep a separate password for the portal. We’d like them to sign in with their own company identity provider (most use Microsoft Entra or Okta). Admins on our side should be able to switch SSO on per partner.</p>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap; font-size: 13px">
+                <span style="padding: 4px 10px; border: 1px solid #e5e5e5; border-radius: 999px">brand-assets/ · 214 files</span>
+                <span style="padding: 4px 10px; border: 1px solid #e5e5e5; border-radius: 999px">partner-login-walkthrough.mov · 3.4 GB</span>
+                <span style="padding: 4px 10px; border: 1px solid #e5e5e5; border-radius: 999px">partner-requirements.pdf</span>
+              </div>
+            </div>
+          </article>
+          <article style="display: flex; gap: 12px; padding: 16px 0; border-top: 1px solid #e5e5e5">
+            <span class="av" style="background: #171717; color: #fafafa">SL</span>
+            <div style="display: grid; gap: 8px; min-width: 0">
+              <div style="font-size: 14px"><strong style="font-weight: 500">Sam Lee</strong> <span style="color: #636363">· Example Studio · Dec 4</span></div>
+              <p style="margin: 0; font-size: 15px; line-height: 1.55">Thanks — clear brief. Two questions: should partners without an IdP keep password sign-in, and do you need SCIM provisioning or just sign-in?</p>
+            </div>
+          </article>
+          <article style="display: flex; gap: 12px; padding: 16px 0; border-top: 1px solid #e5e5e5">
+            <span class="av" style="background: #f5f5f5">DO</span>
+            <div style="display: grid; gap: 8px; min-width: 0">
+              <div style="font-size: 14px"><strong style="font-weight: 500">Dana Ortiz</strong> <span style="color: #636363">· Acme Robotics · Dec 5</span></div>
+              <p style="margin: 0; font-size: 15px; line-height: 1.55">Yes, keep passwords as a fallback. Sign-in only for now; SCIM can be a later request.</p>
+            </div>
+          </article>
+          <div style="display: flex; gap: 10px; align-items: center; padding: 12px 0; border-top: 1px solid #e5e5e5; font-size: 13px; color: #636363">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/></svg>
+            <span>Sam Lee sent a proposal · Today, 9:12</span>
+          </div>
+          <div id="composer" style="display: grid; gap: 10px; border: 1px solid #e5e5e5; border-radius: 10px; padding: 12px; margin-top: 8px">
+            <label for="reply" style="position: absolute; width: 1px; height: 1px; overflow: hidden">Reply</label>
+            <textarea id="reply" rows="3" placeholder="Reply to Example Studio…" style="border: 0; outline: 0; resize: vertical; font: 400 15px 'Instrument Sans', sans-serif"></textarea>
+            <div style="display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap">
+              <div style="display: flex; gap: 8px"><button class="btn">Attach files</button><button class="btn">Attach folder</button></div>
+              <button class="btn p">Send</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <aside style="flex: 1 1 300px; min-width: 0; max-width: 380px; display: grid; gap: 16px">
+        <section class="card" aria-labelledby="det">
+          <h2 id="det" style="margin: 0; font-size: 15px; font-weight: 600">Details</h2>
+          <dl class="dl">
+            <dt>Type</dt><dd>New feature</dd>
+            <dt>Project</dt><dd><a href="#">Partner portal</a></dd>
+            <dt>Priority</dt><dd>Normal</dd>
+            <dt>Needed by</dt><dd>Feb 27, 2027</dd>
+            <dt>Budget</dt><dd>$2,500 – $5,000</dd>
+            <dt>Assigned</dt><dd>Sam Lee · Priya Nair (subcontractor)</dd>
+            <dt>Following</dt><dd>Dana Ortiz, Marcus Webb</dd>
+          </dl>
+        </section>
+
+        <section class="card" aria-labelledby="fl" style="gap: 6px">
+          <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px">
+            <h2 id="fl" style="margin: 0; font-size: 15px; font-weight: 600">Files</h2><span style="font-size: 13px; color: #636363">216 files · 5.3 GB</span>
+          </div>
+          <div class="fr">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#404040" stroke-width="1.8" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            <a href="#" style="overflow-wrap: anywhere; text-decoration: none; font-weight: 500">brand-assets/ ▸</a><span style="color: #636363; font-size: 13px">214 · 1.8 GB</span>
+          </div>
+          <div class="fr">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#404040" stroke-width="1.8" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/></svg>
+            <a href="#" style="overflow-wrap: anywhere; text-decoration: none">partner-login-walkthrough.mov</a><span style="color: #636363; font-size: 13px">3.4 GB</span>
+          </div>
+          <div class="fr">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#404040" stroke-width="1.8" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/></svg>
+            <a href="#" style="overflow-wrap: anywhere; text-decoration: none">partner-requirements.pdf</a><span style="color: #636363; font-size: 13px">2.1 MB</span>
+          </div>
+          <p style="margin: 6px 0 0; font-size: 12px; color: #636363; line-height: 1.45">Downloads come straight from storage through links that expire after 15 minutes.</p>
+        </section>
+
+        <section class="card" aria-labelledby="ag">
+          <h2 id="ag" style="margin: 0; font-size: 15px; font-weight: 600">Open in an agent</h2>
+          <p style="margin: 0; font-size: 14px; color: #404040; line-height: 1.45">Agents connected to SVC over MCP — Claude Code, for example — can read this request, reply, and download every file by reference.</p>
+          <div style="display: flex; gap: 8px; align-items: center; border: 1px solid #e5e5e5; border-radius: 8px; padding: 6px 6px 6px 12px; background: #fafafa">
+            <code style="flex: 1; min-width: 0; font: 400 13px 'JetBrains Mono', ui-monospace, monospace; overflow-wrap: anywhere">svc request REQ-0147</code>
+            <button class="btn" style="height: 30px">Copy</button>
+          </div>
+          <span style="font-size: 12px; color: #636363">Paste into your agent: “Get svc request REQ-0147 and download its files.”</span>
+        </section>
+      </aside>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1200}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

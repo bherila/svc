@@ -72,6 +72,10 @@ final class WebApiParityTest extends TestCase
         'shared-projects.leave' => 'deliberate:leaving another workspace\'s project is done only by a signed-in owner or admin of the leaving workspace',
         'shared-projects.local-project.update' => 'deliberate:linking a local project to a shared one is done only by a signed-in owner or admin of the participant workspace',
         'shared-projects.participants.destroy' => 'deliberate:participants are removed only by a signed-in host owner or admin',
+        // The local store's answer to a presigned PUT: what a bucket does with a signed URL. It
+        // records nothing; the signed requests.files.upload.* operations declare and complete.
+        'request-files.local.put' => 'deliberate:the local store\'s answer to a presigned PUT, what a bucket does with a signed URL; it records nothing, the requests.files.upload.declare and complete operations do',
+        'request-files.local.part' => 'deliberate:the local store\'s answer to a presigned part PUT, what a bucket does with a signed URL; it records nothing, the requests.files.upload.* operations do',
         'svc.engagement.agreements.sign' => 'deliberate:a signature is an interactive act by the signer',
         'svc.engagement.proposals.accept' => 'deliberate:portal acceptance is an interactive signature by the recipient; REST/MCP separately support confirmed offline acceptance',
     ];

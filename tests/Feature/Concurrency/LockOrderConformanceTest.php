@@ -50,6 +50,9 @@ use App\Services\Packages\PackageMigrationWorkflow;
 use App\Services\Packages\PackageRecurringInvoices;
 use App\Services\Packages\PackageRequestWorkflow;
 use App\Services\Packages\ServicePackageWorkflow;
+use App\Services\Requests\RequestActor;
+use App\Services\Requests\RequestDetails;
+use App\Services\Requests\RequestWorkflow;
 use App\Services\WorkspaceProjectMutationAction;
 use App\Services\WorkspaceTaskMutationAction;
 use App\Support\Access\AccessMutationContext;
@@ -64,6 +67,8 @@ use App\Support\Concurrency\LockMode;
 use App\Support\Concurrency\LockOrderRecorder;
 use App\Support\Concurrency\LockResource;
 use App\Support\Expenses\NewExpense;
+use App\Support\Requests\RequestKind;
+use App\Support\Requests\RequestPriority;
 use BWH\Auth\Testing\FakeApplicationInvitations;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
@@ -360,6 +365,28 @@ final class LockOrderConformanceTest extends TestCase
         $this->driveTheCancellations();
         $this->driveThePackageMigrations();
         $this->driveTheAccessMutations();
+        $this->driveTheRequestProposal();
+    }
+
+    /**
+     * A client request's proposal (docs/client-requests.md, "Where the work
+     * goes"): drafting locks the request, then writes the proposal; sending
+     * and accepting lock the proposal, then the request it answers, before
+     * acceptance reaches the company. On a client of its own, so the
+     * agreement acceptance creates bills nothing the other drivers price.
+     */
+    private function driveTheRequestProposal(): void
+    {
+        [$company, $project] = $this->secondaryCompany('request-proposal');
+        $requests = app(RequestWorkflow::class);
+        $actor = RequestActor::workspace($this->user);
+        $request = $requests->submit($company, $actor, new RequestDetails(RequestKind::Feature, 'Synthetic request', 'Synthetic body', RequestPriority::Normal, $project, null, null));
+        $proposal = $requests->draftProposal($request, $actor, $request->lock_version, fn (): ClientProposal => app(ProposalWorkflow::class)->create(
+            $this->workspace, $company, $project, $this->user,
+            ['title' => 'Synthetic request proposal', 'currency' => 'USD', 'items' => [['description' => 'Synthetic work', 'quantity' => 1, 'unit_amount' => 1000, 'cadence' => 'one_time']]],
+        ));
+        $proposals = app(ProposalWorkflow::class);
+        $proposals->accept($proposals->send($proposal, $this->user), $this->user, 'Synthetic signer', null);
     }
 
     /**

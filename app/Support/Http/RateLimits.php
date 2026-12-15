@@ -38,6 +38,10 @@ final class RateLimits
         // participation, reviewer grants, cross-workspace approvals, signing an agreement, the
         // edition switch). Per person.
         'web-writes' => 60,
+        // The local store's signed transfer URLs - what a bucket would answer. No session, so
+        // per address; the signature (15 minutes, bound to one key, size and type) is the
+        // credential. A folder upload sends one PUT per file or part.
+        'request-transfers' => 600,
     ];
 
     /**

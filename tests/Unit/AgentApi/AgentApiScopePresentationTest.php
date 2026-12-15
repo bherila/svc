@@ -75,6 +75,7 @@ final class AgentApiScopePresentationTest extends TestCase
             ['account', 'Account', false, [S::IDENTITY_READ, S::MCP_USE]],
             ['projects', 'Projects & tasks', false, [S::PROJECTS_READ, S::PROJECTS_WRITE, S::TASKS_READ, S::TASKS_WRITE]],
             ['collaboration', 'Collaboration & files', false, [S::COLLABORATION_READ, S::COLLABORATION_WRITE, S::FILES_READ]],
+            ['requests', 'Client requests', false, [S::REQUESTS_READ, S::REQUESTS_WRITE]],
             ['time', 'Time', false, [S::TIME_READ, S::TIME_WRITE]],
             ['clients', 'Clients, proposals & packages', false, [S::CLIENTS_READ, S::PROPOSALS_READ, S::PACKAGES_READ]],
             ['billing', 'Billing & payments', false, [S::BILLING_READ, S::BILLING_WRITE, S::PAYMENTS_READ]],
@@ -87,7 +88,7 @@ final class AgentApiScopePresentationTest extends TestCase
 
         $descriptions = array_map(static fn ($group): ?string => $group->description, $this->presentation->groups());
         $this->assertSame(
-            [null, null, null, null, null, null, null, 'Send invoices and proposals to clients, record or reconcile money, accept agreements, publish service packages, approve time and rates, change clients, share files and create workspaces.'],
+            [null, null, null, null, null, null, null, null, 'Send invoices and proposals to clients, record or reconcile money, accept agreements, publish service packages, approve time and rates, change clients, share files and create workspaces.'],
             $descriptions,
         );
     }
@@ -100,8 +101,8 @@ final class AgentApiScopePresentationTest extends TestCase
         );
 
         $this->assertSame([
-            ['read_only', 'Read-only', 'Read your projects, tasks, notes and discussions, files, time, clients, proposals, invoices, payments, expenses, finance and revenue. Changes nothing.', [
-                S::IDENTITY_READ, S::PROJECTS_READ, S::TASKS_READ, S::COLLABORATION_READ, S::FILES_READ, S::TIME_READ,
+            ['read_only', 'Read-only', 'Read your projects, tasks, notes and discussions, client requests, files, time, clients, proposals, invoices, payments, expenses, finance and revenue. Changes nothing.', [
+                S::IDENTITY_READ, S::PROJECTS_READ, S::TASKS_READ, S::COLLABORATION_READ, S::REQUESTS_READ, S::FILES_READ, S::TIME_READ,
                 S::CLIENTS_READ, S::PROPOSALS_READ, S::PACKAGES_READ, S::BILLING_READ, S::PAYMENTS_READ, S::EXPENSES_READ, S::FINANCE_READ, S::REVENUE_READ,
             ]],
             ['time_logging', 'Time logging', 'Read your projects and tasks, and log and manage your draft time against them.', [
@@ -123,6 +124,7 @@ final class AgentApiScopePresentationTest extends TestCase
             S::PROJECTS_WRITE => [S::PROJECTS_READ],
             S::TASKS_WRITE => [S::TASKS_READ],
             S::COLLABORATION_WRITE => [S::COLLABORATION_READ],
+            S::REQUESTS_WRITE => [S::REQUESTS_READ],
             S::TIME_WRITE => [S::TIME_READ],
             S::BILLING_WRITE => [S::BILLING_READ],
             S::EXPENSES_WRITE => [S::EXPENSES_READ],

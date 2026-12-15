@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Portal requests list</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0;background:#fff}
+a{color:#0a0a0a}a:hover{color:#404040}
+.btn{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:8px;font:500 14px 'Instrument Sans',sans-serif;text-decoration:none;border:1px solid #e5e5e5;background:#fff;color:#0a0a0a;cursor:pointer;white-space:nowrap}
+.btn.p{background:#171717;color:#fafafa;border-color:#171717}
+.bd{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap}
+.tab{font-size:14px;color:#636363;text-decoration:none;padding:17px 0;border-bottom:2px solid transparent;white-space:nowrap}
+.tab.on{color:#0a0a0a;border-bottom-color:#0a0a0a;font-weight:500}
+.t{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid #e5e5e5;border-radius:10px;font-size:14px}
+.t th{text-align:left;font-weight:500;color:#636363;font-size:13px;padding:10px 16px;background:#fafafa;border-bottom:1px solid #e5e5e5}
+.t td{padding:12px 16px;border-bottom:1px solid #e5e5e5;vertical-align:top}
+.t tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="font-family: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif; color: #0a0a0a; min-height: 1120px">
+  <header style="border-bottom: 1px solid #e5e5e5">
+    <nav aria-label="Main" style="max-width: 1152px; margin: 0 auto; padding: 0 24px; display: flex; align-items: center; gap: 20px; height: 56px">
+      <div style="display: flex; align-items: center; gap: 8px; font-size: 14px; min-width: 0">
+        <button class="btn" aria-label="Leave workspace" style="width: 32px; height: 32px; padding: 0; justify-content: center; border: 0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></svg></button>
+        <span style="font-weight: 600; white-space: nowrap">Example Studio</span>
+        <span style="color: #a3a3a3">›</span>
+        <button class="btn" style="height: 32px; padding: 0 8px; border: 0; font-weight: 500">Acme Robotics ▾</button>
+      </div>
+      <div style="display: flex; gap: 20px; flex: 1; min-width: 0; overflow-x: auto">
+        <a class="tab" href="#">Overview</a><a class="tab" href="#">Billing</a><a class="tab" href="#">Time</a><a class="tab" href="#">Services</a><a class="tab on" href="Main.dc.html" aria-current="page">Requests</a><a class="tab" href="#">Files</a>
+      </div>
+      <div style="display: flex; gap: 4px; color: #636363">
+        <button class="btn" aria-label="Search" style="width: 32px; height: 32px; padding: 0; justify-content: center; border: 0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+        <button class="btn" aria-label="Account" style="width: 32px; height: 32px; padding: 0; justify-content: center; border-radius: 999px; background: #f5f5f5; font-size: 12px">DO</button>
+      </div>
+    </nav>
+  </header>
+
+  <main style="max-width: 1152px; margin: 0 auto; padding: 32px 24px 64px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px">
+    <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px">
+      <div style="display: grid; gap: 6px">
+        <h1 style="margin: 0; font-size: 28px; font-weight: 600; letter-spacing: -0.01em">Requests</h1>
+        <p style="margin: 0; font-size: 15px; color: #636363; max-width: 620px">Ask Example Studio for a proposal, a new feature, a change or help. Every question, answer and file stays with the request.</p>
+      </div>
+      <a class="btn p" href="NewRequest.dc.html"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New request</a>
+    </div>
+
+    <section aria-labelledby="waiting" style="display: grid; gap: 12px">
+      <h2 id="waiting" style="margin: 0; font-size: 15px; font-weight: 600">Waiting on you <span style="color: #636363; font-weight: 400">· 2</span></h2>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px">
+        <div style="border: 1px solid #e5e5e5; border-radius: 10px; padding: 16px 18px; display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap">
+          <div style="display: grid; gap: 4px; min-width: 0">
+            <span class="bd" style="background: #eef3fc; color: #24479a; justify-self: start">Proposal ready</span>
+            <a href="RequestDetail.dc.html" style="font-weight: 500; font-size: 15px; text-decoration: none">SSO for the partner portal</a>
+            <span style="font-size: 13px; color: #636363">REQ-0147 · $4,800 fixed fee · accept by Dec 22</span>
+          </div>
+          <a class="btn" href="RequestDetail.dc.html">Review proposal</a>
+        </div>
+        <div style="border: 1px solid #e5e5e5; border-radius: 10px; padding: 16px 18px; display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap">
+          <div style="display: grid; gap: 4px; min-width: 0">
+            <span class="bd" style="background: #fdf3e1; color: #8a5300; justify-self: start">Question for you</span>
+            <a href="RequestDetail.dc.html" style="font-weight: 500; font-size: 15px; text-decoration: none">Nightly inventory import from the ERP</a>
+            <span style="font-size: 13px; color: #636363">REQ-0151 · “Which staging URL should the importer target?”</span>
+          </div>
+          <a class="btn" href="RequestDetail.dc.html">Answer</a>
+        </div>
+      </div>
+    </section>
+
+    <section aria-label="All requests" style="display: grid; gap: 14px">
+      <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between">
+        <div role="tablist" aria-label="Filter" style="display: inline-flex; padding: 3px; background: #f5f5f5; border-radius: 9px; gap: 2px">
+          <button class="btn" role="tab" aria-selected="true" style="height: 30px; border: 0; box-shadow: 0 1px 2px rgba(0,0,0,.08)">Open · 6</button>
+          <button class="btn" role="tab" aria-selected="false" style="height: 30px; border: 0; background: transparent; color: #525252">Waiting on you · 2</button>
+          <button class="btn" role="tab" aria-selected="false" style="height: 30px; border: 0; background: transparent; color: #525252">Closed · 14</button>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap">
+          <button class="btn" style="color: #404040">Any type ▾</button>
+          <label style="display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 1px solid #e5e5e5; border-radius: 8px; color: #636363; width: 240px; box-sizing: border-box">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span style="position: absolute; width: 1px; height: 1px; overflow: hidden">Search requests</span>
+            <input placeholder="Search requests" style="border: 0; outline: 0; font: inherit; font-size: 14px; width: 100%; background: transparent">
+          </label>
+        </div>
+      </div>
+
+      <div style="overflow-x: auto">
+      <table class="t" style="min-width: 760px">
+        <thead><tr>
+          <th scope="col" style="width: 44%">Request</th>
+          <th scope="col" style="width: 16%">Status</th>
+          <th scope="col" style="width: 14%">Waiting on</th>
+          <th scope="col" style="width: 14%">Project</th>
+          <th scope="col" style="width: 12%">Updated</th>
+        </tr></thead>
+        <tbody>
+          <tr>
+            <td><div style="display: grid; gap: 3px"><a href="RequestDetail.dc.html" style="font-weight: 500; text-decoration: none">SSO for the partner portal</a><span style="font-size: 13px; color: #636363">REQ-0147 · New feature · 3 files</span></div></td>
+            <td><span class="bd" style="background: #eef3fc; color: #24479a">Proposal sent</span></td>
+            <td style="font-weight: 500">You</td>
+            <td style="color: #404040">Partner portal</td>
+            <td style="color: #636363">Today</td>
+          </tr>
+          <tr>
+            <td><div style="display: grid; gap: 3px"><a href="RequestDetail.dc.html" style="font-weight: 500; text-decoration: none">Nightly inventory import from the ERP</a><span style="font-size: 13px; color: #636363">REQ-0151 · Implementation · 1 folder, 214 files</span></div></td>
+            <td><span class="bd" style="background: #fdf3e1; color: #8a5300">Needs info</span></td>
+            <td style="font-weight: 500">You</td>
+            <td style="color: #404040">ERP integration</td>
+            <td style="color: #636363">Yesterday</td>
+          </tr>
+          <tr>
+            <td><div style="display: grid; gap: 3px"><a href="RequestDetail.dc.html" style="font-weight: 500; text-decoration: none">Rebuild the dealer locator map</a><span style="font-size: 13px; color: #636363">REQ-0153 · Proposal · uploading 1 of 2 files</span></div></td>
+            <td><span class="bd" style="background: #f5f5f5; color: #404040">Submitted</span></td>
+            <td style="color: #404040">Example Studio</td>
+            <td style="color: #a3a3a3">—</td>
+            <td style="color: #636363">2 min ago</td>
+          </tr>
+          <tr>
+            <td><div style="display: grid; gap: 3px"><a href="RequestDetail.dc.html" style="font-weight: 500; text-decoration: none">CSV export times out for orders over 10k rows</a><span style="font-size: 13px; color: #636363">REQ-0149 · Bug / support</span></div></td>
+            <td><span class="bd" style="background: #f5f5f5; color: #404040">Reviewing</span></td>
+            <td style="color: #404040">Example Studio</td>
+            <td style="color: #404040">Partner portal</td>
+            <td style="color: #636363">Dec 11</td>
+          </tr>
+          <tr>
+            <td><div style="display: grid; gap: 3px"><a href="RequestDetail.dc.html" style="font-weight: 500; text-decoration: none">Add French and German to the storefront</a><span style="font-size: 13px; color: #636363">REQ-0144 · Change · 4 of 9 tasks done</span></div></td>
+            <td><span class="bd" style="background: #eaf6ef; color: #1d6b3e">In progress</span></td>
+            <td style="color: #404040">Example Studio</td>
+            <td style="color: #404040">Storefront</td>
+            <td style="color: #636363">Dec 9</td>
+          </tr>
+          <tr>
+            <td><div style="display: grid; gap: 3px"><a href="RequestDetail.dc.html" style="font-weight: 500; text-decoration: none">Staging environment for the Q1 campaign</a><span style="font-size: 13px; color: #636363">REQ-0140 · Implementation · approved Dec 2</span></div></td>
+            <td><span class="bd" style="background: #eaf6ef; color: #1d6b3e">Approved</span></td>
+            <td style="color: #404040">Example Studio</td>
+            <td style="color: #404040">Storefront</td>
+            <td style="color: #636363">Dec 2</td>
+          </tr>
+        </tbody>
+      </table>
+      </div>
+      <p style="margin: 0; font-size: 13px; color: #636363">Need something urgent outside working hours? Mark the request <strong style="font-weight: 600; color: #404040">Urgent</strong> — it notifies the on-call contact on your agreement.</p>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1120}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

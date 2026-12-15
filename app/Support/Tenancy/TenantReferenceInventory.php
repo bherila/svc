@@ -178,6 +178,18 @@ final class TenantReferenceInventory
             TenantReference::enforcedBy('client_comments', 'client_task_id', 'client_tasks', 'cc_ws_task_fk'),
             TenantReference::enforcedBy('client_comments', 'client_collaboration_topic_id', 'client_collaboration_topics', 'cc_ws_topic_fk'),
             TenantReference::enforcedBy('client_time_entries', 'client_project_id', 'client_projects', 'cte_ws_project_fk'),
+
+            // Client requests (docs/client-requests.md): a request, its
+            // conversation and its history stay inside the company's workspace.
+            TenantReference::enforcedBy('client_requests', 'client_company_id', 'client_companies', 'creq_ws_company_fk'),
+            TenantReference::enforcedBy('client_requests', 'client_project_id', 'client_projects', 'creq_ws_project_fk'),
+            TenantReference::enforcedBy('client_requests', 'client_proposal_id', 'client_proposals', 'creq_ws_proposal_fk'),
+            TenantReference::enforcedBy('client_request_comments', 'client_request_id', 'client_requests', 'creqc_ws_request_fk'),
+            TenantReference::enforcedBy('client_request_events', 'client_request_id', 'client_requests', 'creqe_ws_request_fk'),
+            TenantReference::enforcedBy('client_request_upload_batches', 'client_request_id', 'client_requests', 'crub_ws_request_fk'),
+            TenantReference::enforcedBy('client_request_files', 'client_request_id', 'client_requests', 'crf_ws_request_fk'),
+            TenantReference::enforcedBy('client_request_files', 'client_request_comment_id', 'client_request_comments', 'crf_ws_comment_fk'),
+            TenantReference::enforcedBy('client_request_files', 'upload_batch_id', 'client_request_upload_batches', 'crf_ws_batch_fk'),
             TenantReference::enforcedBy('client_project_memberships', 'client_project_id', 'client_projects', 'cpm_ws_project_fk'),
             TenantReference::enforcedBy('client_portal_project_access', 'client_project_id', 'client_projects', 'cppa_ws_project_fk'),
 

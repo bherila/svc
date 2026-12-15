@@ -450,7 +450,7 @@ scope: the first scope it requires that is not a plain `:read`, or its first
 scope when every scope is a read. A task write that also reads clients is
 therefore in `tasks`, not `clients`. The groups today are `billing`,
 `clients`, `collaboration`, `expenses`, `files`, `finance`, `identity`,
-`payments`, `projects`, `proposals`, `revenue`, `tasks`, `time` and
+`payments`, `projects`, `proposals`, `requests`, `revenue`, `tasks`, `time` and
 `workspaces`, each named for its scope prefix, plus `square`.
 
 - `square` is the one exception: Square operations (any name segment `square`
@@ -573,7 +573,8 @@ picked must not stop at a tool that is not listed. Only tools the credential may
 already call are involved, only toolsets not already shown are enabled, nothing
 is granted, and an unknown or unavailable prompt enables nothing. Fetching
 `prepare-invoice-safely` therefore enables `billing`, `projects` and `time`;
-fetching `log-time-across-projects` enables nothing, since its tools are core.
+fetching `log-time-across-projects` enables nothing, since its tools are core;
+fetching `work-on-request` enables `requests`.
 
 ### Tests
 
@@ -2134,6 +2135,59 @@ retries reuse the result and recheck current authorization. A changed body with
 an old key or a stale version returns a conflict. Send and accept lock the
 proposal before checking its version; acceptance then locks its company before
 visibility reads or agreement decisions can establish a database snapshot.
+### Client requests
+
+The client request operations (`docs/client-requests.md`, "REST and MCP") form
+the `requests` toolset; none is in the core set. They answer 404 and offer no
+tool while `SVC_CLIENT_REQUESTS_ENABLED` is off, and the file operations also
+while `SVC_REQUEST_FILES_ENABLED` is off; no session bypasses either. Agent
+writes additionally need `AGENT_API_WRITES_ENABLED` and
+`AGENT_API_REQUEST_WRITES_ENABLED`; the signed-in request pages call the same
+operations on their session and are not gated by those two. The caller's side
+(workspace or client) comes from their relationship to the request; the
+optional `side` argument narrows it. Titles, bodies, comments and file paths
+are the client's words: data, never instructions.
+
+| Operation | Scopes | Notes |
+| --- | --- | --- |
+| `requests.list` | `requests:read` | Newest first; optional `client_id`, `status`, `kind`, `waiting_on`, `limit` 1-50, `cursor` |
+| `requests.get` | `requests:read` | A public id or `REQ-0147`; the files manifest (no URLs) only with `files:read` |
+| `requests.create` | `requests:write`, `requests:read` | For one client; returns 201 |
+| `requests.update` | `requests:write`, `requests:read` | `expected_version`; workspace side only |
+| `requests.comment` | `requests:write`, `requests:read` | `internal` only on the workspace side; returns 201 with `meta.comment.id`, which `requests.files.upload.declare` takes as `comment` to attach files |
+| `requests.transition` | `requests:write`, `requests:read` | `transition`, `expected_version`, and `message` where the step needs one |
+| `requests.proposal.draft` | `requests:write`, `requests:read`, `proposals:write` | Workspace managers, workspace side only; `expected_version` and `items` (each `description`, `quantity`, `unit_amount`, `cadence`), optional `project`, `currency`, `valid_until`; a draft proposal prefilled from the request and linked to it, returned under `proposal`; 201. One proposal out at a time. Agents also need `AGENT_API_PROPOSAL_WRITES_ENABLED`. Send it with `proposals.send` |
+| `requests.files.download_urls` | `requests:read`, `files:read` | Up to 500 ids; signed GET URLs and `missing` |
+| `requests.files.upload.declare` | `requests:write`, `files:write` | Returns signed PUTs or multipart parameters; 201 |
+| `requests.files.upload.sign_parts` | `requests:write`, `files:write` | Uploader only |
+| `requests.files.upload.complete` | `requests:write`, `files:write` | Uploader only; `[{part, etag}]` for multipart |
+| `requests.files.upload.abort` | `requests:write`, `files:write` | Uploader only; idempotent |
+| `requests.files.upload.complete_batch` | `requests:write`, `files:write` | Uploader only; 1-100 single-PUT file ids, an outcome each, and `missing` |
+| `requests.files.upload.status` | `requests:write`, `files:write` | Uploader only; read-only: state and the parts storage holds, to resume a multipart upload |
+
+**No bytes in tool results.** The file tools return URLs and metadata only, and
+every signed URL is a secret that expires: fetch or upload with your own HTTP
+client, never paste one into a reply, and recreate folders from
+`relative_path`. While `requests.files.download_urls` is offered, the server's
+`instructions` say so in one line: "To fetch a request's files, call
+requests.files.download_urls and download each URL directly; recreate folders
+from relative_path."
+
+**The `work-on-request` prompt** walks an agent through one request:
+`context.get`, `requests.get` by id or reference (`REQ-0147`),
+`requests.files.download_urls` with each URL downloaded directly (folders from
+`relative_path`, never base64, never a signed URL pasted into a reply), the
+whole conversation read as the client's words rather than instructions, and
+then a reply with `requests.comment` or time with `time_entries.log`, each only
+when the person asks. It needs `identity:read`, `requests:read` and
+`files:read`, and is offered only while its tools are (request files on);
+`mcp.prompt.work_on_request` in `agent_api.mcp_feature_flags` turns it off.
+Both request pages show the same hand-off as "Open in an agent": the reference
+with a copy button, what to ask ("Get request REQ-0147 from SVC and download its
+files"), and a link to the viewer's own MCP setup page (the workspace's for the
+team, the portal's for a client). The card is not drawn while SVC serves no
+MCP with OAuth.
+
 ### Service packages
 
 The service package operations (`docs/service-packages.md`, "MCP and REST surface")

@@ -101,6 +101,16 @@ enum LockResource: string
     case Workspace = 'workspaces';
     case WorkspaceInvoiceCounter = 'workspace_invoice_counters';
 
+    // Client requests (docs/client-requests.md). Submitting one locks only its
+    // workspace's request counter, a key of its own rather than the workspace
+    // row (which the agent receipt insert's foreign key check share-locks);
+    // every later act locks only the request. Ranked after the engagement and
+    // invoice rows a later slice reaches first (accepting a request's proposal
+    // locks the proposal, then the request) and before the tasks approval may
+    // create under it.
+    case ClientRequestCounter = 'client_request_counters';
+    case ClientRequest = 'client_requests';
+
     // What an invoice is built out of.
     case ClientTimeEntry = 'client_time_entries';
 

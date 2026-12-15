@@ -44,6 +44,8 @@
                 "proposals:accept",
                 "packages:read",
                 "packages:write",
+                "requests:read",
+                "requests:write",
                 "workspaces:create",
                 "files:read",
                 "files:write",
@@ -99,6 +101,8 @@
                 "proposals:accept",
                 "packages:read",
                 "packages:write",
+                "requests:read",
+                "requests:write",
                 "workspaces:create",
                 "files:read",
                 "files:write"
@@ -146,6 +150,8 @@
                 "proposals:accept",
                 "packages:read",
                 "packages:write",
+                "requests:read",
+                "requests:write",
                 "workspaces:create",
                 "files:read",
                 "files:write"

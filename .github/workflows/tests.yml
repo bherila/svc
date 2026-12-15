@@ -331,6 +331,8 @@ jobs:
             script: scripts/check-task-organization-layout.mjs
           - name: attachment sharing
             script: scripts/check-attachment-sharing-layout.mjs
+          - name: client requests
+            script: scripts/check-requests-layout.mjs
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

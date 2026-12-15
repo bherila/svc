@@ -1,5 +1,6 @@
 <?php
 
+use App\Services\Requests\Files\RequestFilesFeature;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -73,6 +74,12 @@ Schedule::command('svc:packages:issue-invoices --apply --limit=200')->hourly()->
 // date is reached in every workspace's own time zone; only while the feature
 // is on (X-1). In process; no queue worker.
 Schedule::command('svc:agreements:terminate-scheduled --apply --page=200')->hourly()->when(static fn (): bool => (bool) config('svc.service_packages.enabled'))->withoutOverlapping(30);
+// Request file uploads left unfinished for two days (docs/client-requests.md, "Upload
+// protocol"): each multipart upload aborted, its bytes removed and the file failed by one
+// conditional update, so a completion that wins keeps its file and a repeated run changes
+// nothing; then storage's stale staging is swept. Only while request files are on. In
+// process; no queue worker.
+Schedule::command('svc:requests:repair-uploads --apply --limit=500')->hourly()->when(static fn (): bool => RequestFilesFeature::enabled())->withoutOverlapping(30);
 // Is each workspace's Stripe webhook endpoint subscribed to every event SVC needs?
 // One read of Stripe per connection, recorded for the Payments page; it changes
 // nothing at Stripe (the fix is a button an owner or admin presses). No queue.

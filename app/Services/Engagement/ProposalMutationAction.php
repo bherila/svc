@@ -8,6 +8,7 @@ use App\Models\ClientProposal;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Queries\Engagement\ProposalAcceptanceAgreementQuery;
+use App\Services\Requests\RequestWorkflow;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Concurrency\Locks;
 use Illuminate\Support\Facades\DB;
@@ -15,7 +16,7 @@ use Illuminate\Support\Facades\DB;
 /** Shared authorized, tenant-scoped mutation boundary for the website and agents. */
 final class ProposalMutationAction
 {
-    public function __construct(private readonly ProposalAccess $access, private readonly ProposalWorkflow $workflow, private readonly ProposalAcceptanceAgreementQuery $agreements) {}
+    public function __construct(private readonly ProposalAccess $access, private readonly ProposalWorkflow $workflow, private readonly ProposalAcceptanceAgreementQuery $agreements, private readonly RequestWorkflow $requests) {}
 
     /** @param array<string,mixed> $facts */
     public function create(User $actor, Workspace $workspace, ClientCompany $company, array $facts, ?string $expectedVersion = null, ?string $projectId = null): ClientProposal
@@ -36,11 +37,11 @@ final class ProposalMutationAction
     {
         $this->access->requireManager($actor, $workspace);
 
-        return DB::transaction(function () use ($workspace, $proposal, $expectedVersion): ClientProposal {
+        return DB::transaction(function () use ($actor, $workspace, $proposal, $expectedVersion): ClientProposal {
             $locked = $this->locked($workspace, $proposal);
             $this->version($locked, $expectedVersion);
 
-            return $this->workflow->send($locked);
+            return $this->workflow->send($locked, $actor);
         });
     }
 
@@ -48,6 +49,8 @@ final class ProposalMutationAction
     {
         return DB::transaction(function () use ($actor, $workspace, $proposal, $signerName, $signerTitle, $expectedVersion): ClientProposal {
             $locked = $this->locked($workspace, $proposal);
+            // A client request the proposal answers is approved by accepting it: locked before the company, as LockResource ranks them.
+            $this->requests->lockForProposal($locked);
             // Take the agreement serialization lock before visibility reads can open a repeatable-read snapshot.
             $this->agreements->lockCompany($workspace->id, $locked->client_company_id);
             $this->access->requireAcceptance($actor, $workspace, $locked);

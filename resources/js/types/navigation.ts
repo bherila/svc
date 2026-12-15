@@ -14,7 +14,7 @@
  */
 
 /**
- * The modules of a client. The first six are the client tier's tabs, in the
+ * The modules of a client. The first eight are the client tier's tabs, in the
  * order the strip reads them; the rest live in the menu on the client's name.
  */
 export type ClientModule =
@@ -27,6 +27,7 @@ export type ClientModule =
     | 'settings'
     | 'billing'
     | 'services'
+    | 'requests'
     | 'expenses'
     | 'notes'
     | 'discussions';
@@ -39,6 +40,7 @@ export type WorkspaceSection =
     | 'invoices'
     | 'time'
     | 'finance'
+    | 'requests'
     | 'submissions'
     | 'timesheet';
 
@@ -62,6 +64,8 @@ export type ClientModuleDestinations = {
     billing: string | null;
     /** The client's service packages in the portal; null for operators and while packages are off. */
     services: string | null;
+    /** The client's requests: the portal's own list or the operator's; null while requests are off. */
+    requests: string | null;
     expenses: string | null;
     notes: string | null;
     discussions: string | null;
@@ -80,6 +84,8 @@ export type WorkspaceDestinations = {
     invoices: string | null;
     time: string | null;
     finance: string | null;
+    /** Requests across every client; null while requests are off or for a viewer who may not triage them. */
+    requests: string | null;
 };
 
 export type ClientNavigationOption = {

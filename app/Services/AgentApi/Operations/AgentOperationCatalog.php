@@ -22,6 +22,7 @@ use App\Services\Mcp\AgentMcpPortalAccessTools;
 use App\Services\Mcp\AgentMcpPortalInvitationTools;
 use App\Services\Mcp\AgentMcpPrompts;
 use App\Services\Mcp\AgentMcpReadTools;
+use App\Services\Mcp\AgentMcpRequestTools;
 use App\Services\Mcp\AgentMcpRevenueTools;
 use App\Services\Mcp\AgentMcpSharedProjectTools;
 use App\Services\Mcp\AgentMcpSquareCoveredPaymentTools;
@@ -86,6 +87,7 @@ final class AgentOperationCatalog
         ...SquareCoveredPaymentOperations::ROUTES,
         ...RevenueOperations::ROUTES,
         ...ServicePackageOperations::ROUTES,
+        ...ClientRequestOperations::ROUTES,
         'collaboration.topics.list' => ['collaboration.topics.index', '/workspaces/{workspace}/clients/{client}/collaboration/topics', [200]],
         'collaboration.topics.get' => ['collaboration.topics.show', '/workspaces/{workspace}/clients/{client}/collaboration/topics/{topic}', [200]],
         'collaboration.topics.create' => ['collaboration.topics.store', '/workspaces/{workspace}/clients/{client}/collaboration/topics', [201]],
@@ -315,7 +317,7 @@ final class AgentOperationCatalog
     private function build(bool $servicePackages): OperationRegistry
     {
         $registry = new OperationRegistry;
-        $registry->register(...$this->tools(), ...$this->taskOrganizationTools(), ...$this->taskPlanningTools(), ...$this->attachmentSharingTools(), ...$this->restOnly(), ...$this->resourcesAndPrompts(), ...$this->square(), ...$this->squareMirror(), ...$this->finance(), ...$this->revenueTools(), ...$this->sharedProjectTools(), ...$this->submissionTools(), ...$this->toolsetTools());
+        $registry->register(...$this->tools(), ...$this->taskOrganizationTools(), ...$this->taskPlanningTools(), ...$this->attachmentSharingTools(), ...$this->restOnly(), ...$this->resourcesAndPrompts(), ...$this->square(), ...$this->squareMirror(), ...$this->finance(), ...$this->revenueTools(), ...$this->sharedProjectTools(), ...$this->submissionTools(), ...$this->requestTools(), ...$this->toolsetTools());
         // Service packages exist only while their product switch is on (API-6, X-1):
         // switched off, no route, tool or document path of theirs is registered.
         if ($servicePackages) {
@@ -2066,6 +2068,35 @@ final class AgentOperationCatalog
         return $operations;
     }
 
+    /**
+     * The client request tools (docs/client-requests.md, "REST and MCP"), in
+     * their own `requests` toolset. Every one is behind SVC_CLIENT_REQUESTS_ENABLED
+     * and the file tools behind SVC_REQUEST_FILES_ENABLED too, preconditions no
+     * session bypasses; agent writes sit behind the request write cutover, and
+     * file writes behind the file one as well. Not manager-only: a client's
+     * contact works their own company's requests through these tools.
+     *
+     * @return list<Operation>
+     */
+    private function requestTools(): array
+    {
+        $operations = [];
+        foreach (ClientRequestOperations::DEFINITIONS as $id => [$handler, $title, , $response, $request]) {
+            $write = ClientRequestOperations::writes($id);
+            $files = in_array($id, ClientRequestOperations::FILE_OPERATIONS, true);
+            $proposes = in_array($id, ClientRequestOperations::PROPOSAL_OPERATIONS, true);
+            $operations[] = $this->tool($id, $title, self::documented($id), [AgentMcpRequestTools::class, $handler],
+                $write ? Effect::LocalWrite : Effect::Read, true, $write ? 'mcp.write' : 'mcp.read',
+                cutovers: $write ? [AgentDeploymentFlags::REQUESTS, ...($files ? [AgentDeploymentFlags::FILES] : []), ...($proposes ? [AgentDeploymentFlags::PROPOSALS] : [])] : [],
+                manager: $proposes,
+                input: $request !== null ? SchemaRef::openApi($request) : null,
+                output: SchemaRef::openApi($response),
+                availability: [AgentDeploymentFlags::CLIENT_REQUESTS, ...($files ? [AgentDeploymentFlags::REQUEST_FILES] : [])]);
+        }
+
+        return $operations;
+    }
+
     private static function documented(string $id): string
     {
         $description = AgentRestDocumentation::operations()[$id]['description'] ?? null;
@@ -2112,6 +2143,10 @@ final class AgentOperationCatalog
                 new McpBinding('prepare-invoice-safely', [AgentMcpPrompts::class, 'prepareInvoiceSafely'], McpKind::Prompt),
                 ['identity:read', 'projects:read', 'time:read', 'billing:read', 'billing:write'], 'mcp.prompt.prepare_invoice_safely', $closed, AgentInlineSchemas::promptOutput(),
                 requires: ['context.get', 'projects.get', 'time_entries.list', 'invoices.get', 'invoices.create_draft', 'invoices.update_draft']),
+            $this->mcpOnly('prompts.work_on_request', 'Work on a client request', 'Guide an authorized client through reading a client request, downloading its files directly from storage, and replying or logging time.',
+                new McpBinding('work-on-request', [AgentMcpPrompts::class, 'workOnRequest'], McpKind::Prompt),
+                ['identity:read', 'requests:read', 'files:read'], 'mcp.prompt.work_on_request', $closed, AgentInlineSchemas::promptOutput(),
+                requires: ['context.get', 'requests.get', 'requests.files.download_urls']),
         ];
     }
 
@@ -2405,6 +2440,9 @@ final class AgentOperationCatalog
     {
         if (isset(ServicePackageOperations::ROUTES[$id])) {
             return ServicePackageOperations::requestSchema($id);
+        }
+        if (isset(ClientRequestOperations::ROUTES[$id])) {
+            return ClientRequestOperations::requestSchema($id);
         }
 
         return AgentApiResponseSchemaCatalog::requestForOperation($id);

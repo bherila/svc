@@ -5,9 +5,11 @@ namespace App\Providers;
 use App\Database\CharacterUuidMariaDbConnection;
 use App\Models\ClientCompany;
 use App\Models\ClientProject;
+use App\Models\ClientRequest;
 use App\Models\Workspace;
 use App\Policies\ClientCompanyPolicy;
 use App\Policies\ClientProjectPolicy;
+use App\Policies\ClientRequestPolicy;
 use App\Policies\WorkspacePolicy;
 use App\Services\Access\DelegatedStaffAccess;
 use App\Services\AgentApi\Operations\AgentAvailability;
@@ -24,6 +26,8 @@ use App\Services\Billing\ReplayHistoryBasis;
 use App\Services\Mcp\Context\McpPrincipalResolver;
 use App\Services\Mcp\Context\McpPrincipalResolverInterface;
 use App\Services\Payments\WorkspacePaymentConnections;
+use App\Services\Requests\Files\DirectTransferStore;
+use App\Services\Requests\Files\RequestFileStores;
 use App\Support\AgentApi\AgentApiScopePresentation;
 use App\Support\AgentApi\AgentApiScopes;
 use App\Support\AgentApi\InternalApiDispatch;
@@ -80,6 +84,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(BillingEligibilityOrder::class);
         // Read once per request: every write goes through the service, which clears it.
         $this->app->scoped(WorkspacePaymentConnections::class);
+        // Where request files live: the local signed-URL store or an S3-compatible bucket (svc.request_files.store).
+        $this->app->bind(DirectTransferStore::class, static fn (): DirectTransferStore => RequestFileStores::fromConfig());
         // Whether any workspace has its own Square connection is a database
         // question, so it is bound here and asked by the flags only when bound.
         $this->app->bind(AgentDeploymentFlags::SQUARE_CONNECTIONS_PROBE, fn ($app): Closure => static fn (): bool => $app->make(WorkspacePaymentConnections::class)->anyActive(PaymentProcessor::Square));
@@ -188,6 +194,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Workspace::class, WorkspacePolicy::class);
         Gate::policy(ClientCompany::class, ClientCompanyPolicy::class);
         Gate::policy(ClientProject::class, ClientProjectPolicy::class);
+        Gate::policy(ClientRequest::class, ClientRequestPolicy::class);
         RateLimiter::for('brevo-webhooks', fn (Request $request): Limit => Limit::perMinute(
             (int) config('services.brevo.webhook_rate_limit_per_minute', 600),
         )->by($request->ip() ?? 'unknown'));

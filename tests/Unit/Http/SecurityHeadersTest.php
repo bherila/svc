@@ -165,6 +165,43 @@ final class SecurityHeadersTest extends TestCase
         );
     }
 
+    public function test_a_request_file_bucket_joins_images_connections_and_media_beside_self(): void
+    {
+        config([
+            'svc.client_requests.enabled' => true,
+            'svc.request_files.enabled' => true,
+            'svc.request_files.store' => 's3',
+            'svc.request_files.disk' => 'svc_request_files',
+            'filesystems.disks.svc_request_files' => [
+                'driver' => 's3',
+                'endpoint' => 'https://account.r2.example.test',
+                'bucket' => 'synthetic-files',
+                'use_path_style_endpoint' => false,
+            ],
+            'bherila-auth.oauth_client.base_url' => null,
+        ]);
+        $bucket = 'https://synthetic-files.account.r2.example.test';
+
+        $this->assertSame(
+            "default-src 'self'; "
+            ."script-src 'self' 'nonce-N0nce' https://js.stripe.com https://*.js.stripe.com; "
+            ."style-src 'self' 'unsafe-inline'; "
+            ."img-src 'self' data: blob: https://*.stripe.com {$bucket}; "
+            ."font-src 'self' data:; "
+            ."connect-src 'self' https://api.stripe.com {$bucket}; "
+            .'frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com; '
+            ."object-src 'none'; "
+            ."media-src 'self' {$bucket}; "
+            ."base-uri 'self'; "
+            ."form-action 'self'",
+            (new SecurityHeaders)->contentSecurityPolicy('N0nce'),
+        );
+
+        // The same store with request files switched off: no bucket, and no media directive at all.
+        config(['svc.request_files.enabled' => false]);
+        $this->assertStringNotContainsString('media-src', (new SecurityHeaders)->contentSecurityPolicy('N0nce'));
+    }
+
     public function test_an_unusable_provider_address_adds_no_form_target(): void
     {
         foreach (['', 'not a url', 'ftp://identity.example.test', '//identity.example.test', 'https:///path'] as $bad) {

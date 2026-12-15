@@ -1303,6 +1303,187 @@ CREATE TABLE `client_proposals` (
   CONSTRAINT `cpr_ws_company_fk` FOREIGN KEY (`workspace_id`, `client_company_id`) REFERENCES `client_companies` (`workspace_id`, `id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `client_request_comments`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `client_request_comments` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `public_id` char(36) NOT NULL,
+  `workspace_id` bigint(20) unsigned NOT NULL,
+  `client_request_id` bigint(20) unsigned NOT NULL,
+  `body` mediumtext NOT NULL,
+  `author_user_id` bigint(20) unsigned DEFAULT NULL,
+  `author_name` varchar(255) NOT NULL,
+  `author_side` varchar(10) NOT NULL,
+  `is_internal` tinyint(1) NOT NULL DEFAULT 0,
+  `lock_version` bigint(20) unsigned NOT NULL DEFAULT 1,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `creqc_ws_id_unique` (`workspace_id`,`id`),
+  UNIQUE KEY `client_request_comments_public_id_unique` (`public_id`),
+  KEY `client_request_comments_author_user_id_foreign` (`author_user_id`),
+  KEY `creqc_request_idx` (`workspace_id`,`client_request_id`,`id`),
+  CONSTRAINT `client_request_comments_author_user_id_foreign` FOREIGN KEY (`author_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `client_request_comments_workspace_id_foreign` FOREIGN KEY (`workspace_id`) REFERENCES `workspaces` (`id`),
+  CONSTRAINT `creqc_ws_request_fk` FOREIGN KEY (`workspace_id`, `client_request_id`) REFERENCES `client_requests` (`workspace_id`, `id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `client_request_counters`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `client_request_counters` (
+  `workspace_id` bigint(20) unsigned NOT NULL,
+  `next_number` int(10) unsigned NOT NULL DEFAULT 1,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`workspace_id`),
+  CONSTRAINT `client_request_counters_workspace_id_foreign` FOREIGN KEY (`workspace_id`) REFERENCES `workspaces` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `client_request_events`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `client_request_events` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `public_id` char(36) NOT NULL,
+  `workspace_id` bigint(20) unsigned NOT NULL,
+  `client_request_id` bigint(20) unsigned NOT NULL,
+  `type` varchar(32) NOT NULL,
+  `from_status` varchar(20) DEFAULT NULL,
+  `to_status` varchar(20) DEFAULT NULL,
+  `actor_user_id` bigint(20) unsigned DEFAULT NULL,
+  `actor_name` varchar(255) NOT NULL,
+  `actor_side` varchar(10) NOT NULL,
+  `detail` varchar(255) DEFAULT NULL,
+  `is_internal` tinyint(1) NOT NULL DEFAULT 0,
+  `lock_version` bigint(20) unsigned NOT NULL DEFAULT 1,
+  `created_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `creqe_ws_id_unique` (`workspace_id`,`id`),
+  UNIQUE KEY `client_request_events_public_id_unique` (`public_id`),
+  KEY `client_request_events_actor_user_id_foreign` (`actor_user_id`),
+  KEY `creqe_request_idx` (`workspace_id`,`client_request_id`,`id`),
+  CONSTRAINT `client_request_events_actor_user_id_foreign` FOREIGN KEY (`actor_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `client_request_events_workspace_id_foreign` FOREIGN KEY (`workspace_id`) REFERENCES `workspaces` (`id`),
+  CONSTRAINT `creqe_ws_request_fk` FOREIGN KEY (`workspace_id`, `client_request_id`) REFERENCES `client_requests` (`workspace_id`, `id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `client_request_files`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `client_request_files` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `public_id` char(36) NOT NULL,
+  `workspace_id` bigint(20) unsigned NOT NULL,
+  `client_request_id` bigint(20) unsigned NOT NULL,
+  `client_request_comment_id` bigint(20) unsigned DEFAULT NULL,
+  `upload_batch_id` bigint(20) unsigned NOT NULL,
+  `relative_path` text NOT NULL,
+  `display_name` text NOT NULL,
+  `media_type` varchar(255) NOT NULL,
+  `bytes` bigint(20) unsigned NOT NULL,
+  `object_key` varchar(512) NOT NULL,
+  `etag` varchar(255) DEFAULT NULL,
+  `sha256` char(64) DEFAULT NULL,
+  `state` varchar(16) NOT NULL DEFAULT 'pending',
+  `multipart_upload_id` text DEFAULT NULL,
+  `part_size` bigint(20) unsigned DEFAULT NULL,
+  `uploaded_by_user_id` bigint(20) unsigned DEFAULT NULL,
+  `completed_at` timestamp NULL DEFAULT NULL,
+  `lock_version` int(10) unsigned NOT NULL DEFAULT 1,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `client_request_files_public_id_unique` (`public_id`),
+  UNIQUE KEY `client_request_files_object_key_unique` (`object_key`),
+  UNIQUE KEY `crf_ws_id_unique` (`workspace_id`,`id`),
+  KEY `client_request_files_uploaded_by_user_id_foreign` (`uploaded_by_user_id`),
+  KEY `crf_ws_request_state_idx` (`workspace_id`,`client_request_id`,`state`),
+  KEY `crf_state_created_idx` (`state`,`created_at`),
+  KEY `crf_ws_comment_fk` (`workspace_id`,`client_request_comment_id`),
+  KEY `crf_ws_batch_fk` (`workspace_id`,`upload_batch_id`),
+  CONSTRAINT `client_request_files_uploaded_by_user_id_foreign` FOREIGN KEY (`uploaded_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `client_request_files_workspace_id_foreign` FOREIGN KEY (`workspace_id`) REFERENCES `workspaces` (`id`),
+  CONSTRAINT `crf_ws_batch_fk` FOREIGN KEY (`workspace_id`, `upload_batch_id`) REFERENCES `client_request_upload_batches` (`workspace_id`, `id`),
+  CONSTRAINT `crf_ws_comment_fk` FOREIGN KEY (`workspace_id`, `client_request_comment_id`) REFERENCES `client_request_comments` (`workspace_id`, `id`),
+  CONSTRAINT `crf_ws_request_fk` FOREIGN KEY (`workspace_id`, `client_request_id`) REFERENCES `client_requests` (`workspace_id`, `id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `client_request_upload_batches`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `client_request_upload_batches` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `public_id` char(36) NOT NULL,
+  `workspace_id` bigint(20) unsigned NOT NULL,
+  `client_request_id` bigint(20) unsigned NOT NULL,
+  `root_name` text DEFAULT NULL,
+  `file_count` int(10) unsigned NOT NULL,
+  `total_bytes` bigint(20) unsigned NOT NULL,
+  `created_by_user_id` bigint(20) unsigned DEFAULT NULL,
+  `lock_version` int(10) unsigned NOT NULL DEFAULT 1,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `client_request_upload_batches_public_id_unique` (`public_id`),
+  UNIQUE KEY `crub_ws_id_unique` (`workspace_id`,`id`),
+  KEY `client_request_upload_batches_created_by_user_id_foreign` (`created_by_user_id`),
+  KEY `crub_ws_request_idx` (`workspace_id`,`client_request_id`),
+  CONSTRAINT `client_request_upload_batches_created_by_user_id_foreign` FOREIGN KEY (`created_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `client_request_upload_batches_workspace_id_foreign` FOREIGN KEY (`workspace_id`) REFERENCES `workspaces` (`id`),
+  CONSTRAINT `crub_ws_request_fk` FOREIGN KEY (`workspace_id`, `client_request_id`) REFERENCES `client_requests` (`workspace_id`, `id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `client_requests`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `client_requests` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `public_id` char(36) NOT NULL,
+  `workspace_id` bigint(20) unsigned NOT NULL,
+  `client_company_id` bigint(20) unsigned NOT NULL,
+  `client_project_id` bigint(20) unsigned DEFAULT NULL,
+  `client_proposal_id` bigint(20) unsigned DEFAULT NULL,
+  `number` int(10) unsigned NOT NULL,
+  `kind` varchar(20) NOT NULL,
+  `status` varchar(20) NOT NULL,
+  `priority` varchar(10) NOT NULL,
+  `title` varchar(200) NOT NULL,
+  `body` mediumtext NOT NULL,
+  `needed_by` date DEFAULT NULL,
+  `budget_band` varchar(20) DEFAULT NULL,
+  `requested_by_user_id` bigint(20) unsigned DEFAULT NULL,
+  `requested_by_name` varchar(255) NOT NULL,
+  `assignee_user_id` bigint(20) unsigned DEFAULT NULL,
+  `decline_reason` text DEFAULT NULL,
+  `submitted_at` timestamp NOT NULL,
+  `reviewed_at` timestamp NULL DEFAULT NULL,
+  `approved_at` timestamp NULL DEFAULT NULL,
+  `started_at` timestamp NULL DEFAULT NULL,
+  `delivered_at` timestamp NULL DEFAULT NULL,
+  `closed_at` timestamp NULL DEFAULT NULL,
+  `lock_version` bigint(20) unsigned NOT NULL DEFAULT 1,
+  `created_at` timestamp NULL DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `creq_ws_id_unique` (`workspace_id`,`id`),
+  UNIQUE KEY `creq_ws_number_unique` (`workspace_id`,`number`),
+  UNIQUE KEY `client_requests_public_id_unique` (`public_id`),
+  UNIQUE KEY `creq_ws_proposal_unique` (`workspace_id`,`client_proposal_id`),
+  KEY `client_requests_requested_by_user_id_foreign` (`requested_by_user_id`),
+  KEY `client_requests_assignee_user_id_foreign` (`assignee_user_id`),
+  KEY `creq_ws_status_idx` (`workspace_id`,`status`,`number`),
+  KEY `creq_company_status_idx` (`workspace_id`,`client_company_id`,`status`,`number`),
+  KEY `creq_ws_project_fk` (`workspace_id`,`client_project_id`),
+  CONSTRAINT `client_requests_assignee_user_id_foreign` FOREIGN KEY (`assignee_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `client_requests_requested_by_user_id_foreign` FOREIGN KEY (`requested_by_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `client_requests_workspace_id_foreign` FOREIGN KEY (`workspace_id`) REFERENCES `workspaces` (`id`),
+  CONSTRAINT `creq_ws_company_fk` FOREIGN KEY (`workspace_id`, `client_company_id`) REFERENCES `client_companies` (`workspace_id`, `id`),
+  CONSTRAINT `creq_ws_project_fk` FOREIGN KEY (`workspace_id`, `client_project_id`) REFERENCES `client_projects` (`workspace_id`, `id`),
+  CONSTRAINT `creq_ws_proposal_fk` FOREIGN KEY (`workspace_id`, `client_proposal_id`) REFERENCES `client_proposals` (`workspace_id`, `id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `client_stripe_customers`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -3203,3 +3384,6 @@ INSERT INTO `migrations` (`id`, `migration`, `batch`) VALUES (136,'2026_11_14_09
 INSERT INTO `migrations` (`id`, `migration`, `batch`) VALUES (137,'2026_11_15_090000_add_automatic_invoicing_to_service_package_enrollments',1);
 INSERT INTO `migrations` (`id`, `migration`, `batch`) VALUES (138,'2026_11_16_090000_add_cancellation_to_client_agreements',1);
 INSERT INTO `migrations` (`id`, `migration`, `batch`) VALUES (139,'2026_11_17_090000_create_service_package_migrations',1);
+INSERT INTO `migrations` (`id`, `migration`, `batch`) VALUES (140,'2026_12_15_000000_create_client_requests',1);
+INSERT INTO `migrations` (`id`, `migration`, `batch`) VALUES (141,'2026_12_15_000100_create_client_request_files',1);
+INSERT INTO `migrations` (`id`, `migration`, `batch`) VALUES (142,'2026_12_16_000000_link_client_requests_to_proposals',1);
