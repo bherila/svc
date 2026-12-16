@@ -35,7 +35,13 @@ describe('paying by card', () => {
     });
 
     it('creates the intent on the server route, mounts Stripe’s form and confirms there', async () => {
-        const stub = stripeStub(() => Promise.resolve({}));
+        let finish!: () => void;
+        const stub = stripeStub(
+            () =>
+                new Promise((resolve) => {
+                    finish = () => resolve({});
+                }),
+        );
         apiRequest.mockResolvedValue({
             ok: true,
             status: 201,
@@ -67,9 +73,13 @@ describe('paying by card', () => {
 
         fireEvent.click(screen.getByRole('button', { name: 'Pay now' }));
 
+        expect(screen.getByRole('button', { name: 'Pay now' })).toBeDisabled();
+        expect(stub.element.destroy).not.toHaveBeenCalled();
+        finish();
         expect(await screen.findByRole('status')).toHaveTextContent(
             'Payment submitted',
         );
+        expect(stub.element.destroy).toHaveBeenCalledTimes(1);
         expect(stub.instance.confirmPayment).toHaveBeenCalledWith(
             expect.objectContaining({ redirect: 'if_required' }),
         );
@@ -102,7 +112,7 @@ describe('paying by card', () => {
     });
 
     it('keeps the form and says so when Stripe declines the card', async () => {
-        stripeStub(() =>
+        const stub = stripeStub(() =>
             Promise.resolve({ error: { message: 'Your card was declined.' } }),
         );
         apiRequest.mockResolvedValue({
@@ -124,6 +134,8 @@ describe('paying by card', () => {
         expect(await screen.findByRole('alert')).toHaveTextContent(
             'Your card was declined.',
         );
+        expect(stub.element.destroy).not.toHaveBeenCalled();
+        expect(stub.element.mount).toHaveBeenCalledTimes(1);
         await waitFor(() =>
             expect(
                 screen.getByRole('button', { name: 'Pay now' }),

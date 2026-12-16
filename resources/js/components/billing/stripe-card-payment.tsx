@@ -35,12 +35,10 @@ export function StripeCardPayment({
     const mount = useRef<HTMLDivElement | null>(null);
     const key = useRef<string>(newIdempotencyKey());
 
+    // Stripe still needs the mounted Payment Element while confirming.
+    const showForm = phase === 'ready' || phase === 'paying';
     useEffect(() => {
-        if (
-            phase !== 'ready' ||
-            mount.current === null ||
-            elements.current === null
-        ) {
+        if (!showForm || mount.current === null || elements.current === null) {
             return undefined;
         }
 
@@ -48,7 +46,7 @@ export function StripeCardPayment({
         element.mount(mount.current);
 
         return () => element.destroy();
-    }, [phase]);
+    }, [showForm]);
 
     const start = async () => {
         setError(null);
@@ -126,7 +124,7 @@ export function StripeCardPayment({
 
     return (
         <div className="grid grid-cols-1 gap-3">
-            {(phase === 'ready' || phase === 'paying') && (
+            {showForm && (
                 <>
                     <div ref={mount} aria-label="Card details" />
                     <Button
