@@ -2,12 +2,16 @@
 
 namespace App\Http\Requests\Billing;
 
+use App\Http\Requests\Concerns\ReadsWorkspaceToday;
 use App\Support\Billing\InvoiceLineType;
+use App\Support\BusinessDateLimits;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class StoreBillingScheduleRequest extends FormRequest
 {
+    use ReadsWorkspaceToday;
+
     public function authorize(): bool
     {
         return true;
@@ -16,12 +20,14 @@ class StoreBillingScheduleRequest extends FormRequest
     /** @return array<string, mixed> */
     public function rules(): array
     {
+        $dates = BusinessDateLimits::planned($this->workspaceToday());
+
         return [
             'client_agreement' => ['required', 'uuid'],
             'cadence' => ['required', 'in:monthly,quarterly,semi_annual,annual'],
             'anchor_month' => ['nullable', 'integer', 'between:1,12'],
             'anchor_day' => ['nullable', 'integer', 'between:1,31'],
-            'next_run_on' => ['required', 'date'],
+            'next_run_on' => ['required', 'date_format:Y-m-d', 'after_or_equal:'.$dates->earliest, 'before_or_equal:'.$dates->latest],
             'due_days' => ['required', 'integer', 'min:0', 'max:365'],
             'currency' => ['required', 'regex:/^[A-Z]{3}$/'],
             'is_active' => ['sometimes', 'boolean'],

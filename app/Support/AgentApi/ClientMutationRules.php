@@ -6,6 +6,8 @@ use App\Http\Requests\Engagement\StoreAgreementRequest;
 use App\Http\Requests\Engagement\UpdateAgreementRequest;
 use App\Http\Requests\StoreClientCompanyRequest;
 use App\Http\Requests\UpdateClientCompanyRequest;
+use App\Models\ClientAgreement;
+use App\Models\Workspace;
 use Illuminate\Support\Arr;
 
 /**
@@ -48,14 +50,33 @@ final class ClientMutationRules
      *
      * @return array<string, list<mixed>>
      */
-    public static function agreementCreate(): array
+    public static function agreementCreate(Workspace $workspace): array
     {
-        return Arr::except((new StoreAgreementRequest)->rules(), ['source_proposal']);
+        return Arr::except(StoreAgreementRequest::inWorkspace($workspace)->rules(), ['source_proposal']);
     }
 
-    /** @return array<string, list<mixed>> */
-    public static function agreementUpdate(): array
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array<string, list<mixed>>
+     */
+    public static function agreementUpdate(Workspace $workspace, ClientAgreement $agreement, array $input): array
     {
-        return (new UpdateAgreementRequest)->rules();
+        return UpdateAgreementRequest::editing($workspace, $agreement, $input)->rules();
+    }
+
+    /**
+     * The fields an MCP call may name, before its workspace is looked up.
+     *
+     * @return list<string>
+     */
+    public static function agreementCreateFields(): array
+    {
+        return array_keys(Arr::except((new StoreAgreementRequest)->rules(), ['source_proposal']));
+    }
+
+    /** @return list<string> */
+    public static function agreementUpdateFields(): array
+    {
+        return array_keys((new UpdateAgreementRequest)->rules());
     }
 }

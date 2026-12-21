@@ -95,9 +95,9 @@ final class ValidationBoundsCensusTest extends TestCase
 
     /**
      * Open-ended dates found when the census was ported, frozen as "file::key" entries
-     * (a key repeated in a file appears once per rule set). Each is a stored business
-     * date - an agreement's start or end, a payment's received_on, an expense's spent_on -
-     * whose bound is a domain decision not yet taken. Bound one and delete its entry.
+     * (a key repeated in a file appears once per rule set). Every one has since been
+     * bounded, so the list is empty, and it may only shrink: bound a new date, with
+     * App\Support\BusinessDateLimits where it is a stored business date.
      */
     private const DATE_BASELINE = 'tests/Fixtures/Security/validation-date-baseline.json';
 
