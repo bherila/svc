@@ -373,9 +373,10 @@ final class LockOrderConformanceTest extends TestCase
      * A client request's proposal (docs/client-requests.md, "Where the work
      * goes"): drafting locks the request, then writes the proposal; sending
      * and accepting lock the proposal, then the request it answers, before
-     * acceptance reaches the company. A request takes a proposal withdrawn as
-     * a draft, declined, withdrawn once sent and left to expire before the one
-     * accepted, each settled in the same order. On a client of its own, so the
+     * acceptance reaches the company, and a new engagement's project after
+     * that. A request takes a proposal withdrawn as a draft, declined,
+     * withdrawn once sent and left to expire before the one accepted, each
+     * settled in the same order. On a client of its own, so the
      * agreement acceptance creates bills nothing the other drivers price.
      */
     private function driveTheRequestProposal(): void
@@ -405,6 +406,24 @@ final class LockOrderConformanceTest extends TestCase
             $this->travelTo($today);
         }
         $proposals->accept($proposals->send($proposal, $this->user), $this->user, 'Synthetic signer', null);
+
+        // A new engagement (#800): acceptance then names the project it
+        // creates, under the company, and locks its author's membership
+        // before assigning them to it.
+        $author = User::factory()->create();
+        $this->workspace->memberships()->create(['user_id' => $author->id, 'role' => 'member']);
+        $request = $requests->submit($company, $actor, new RequestDetails(RequestKind::Feature, 'Synthetic engagement', 'Synthetic body', RequestPriority::Normal, null, null, null));
+        $engagement = $requests->draftProposal($request, $actor, $request->lock_version, fn (): ClientProposal => $proposals->create(
+            $this->workspace, $company, null, $author,
+            ['title' => 'Synthetic engagement', 'currency' => 'USD', 'items' => [['description' => 'Synthetic work', 'quantity' => 1, 'unit_amount' => 1000, 'cadence' => 'one_time']]],
+        ));
+        $before = count(LockOrderRecorder::sequences());
+        $proposals->accept($proposals->send($engagement, $this->user), $this->user, 'Synthetic signer', null);
+        $acceptance = array_slice(LockOrderRecorder::sequences(), $before)[1] ?? [];
+        $this->assertSame([
+            LockResource::ClientProposal, LockResource::ClientRequest, LockResource::ClientCompany,
+            LockResource::ClientAgreementRevision, LockResource::ClientProject, LockResource::WorkspaceMembership,
+        ], $acceptance);
     }
 
     /**

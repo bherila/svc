@@ -82,6 +82,16 @@ export function proposalUnavailable(
         : null;
 }
 
+/** What drafting a new engagement leads to: a project of its own, unless the request is already on one. */
+export function newEngagementNote(currentProject: string | null): string {
+    const accepted =
+        currentProject === null
+            ? 'When the client accepts, SVC approves the request and creates a project for the work.'
+            : `When the client accepts, SVC approves the request, which stays on ${currentProject}. For a separate project, take it off that one first.`;
+
+    return `Drafts a proposal from this request. Send it from the request once it reads right. ${accepted}`;
+}
+
 function versionOf(result: Extract<ApiResult<Saved>, { ok: true }>) {
     return typeof result.data?.version === 'string' &&
         result.data.version.trim() !== ''
@@ -486,7 +496,9 @@ function ApproveForm({
                         <>
                             <p className="text-xs wrap-anywhere text-muted-foreground">
                                 {forProject === null
-                                    ? 'Drafts a proposal from this request. Send it from the request once it reads right; approving follows when the client accepts.'
+                                    ? newEngagementNote(
+                                          request.project?.name ?? null,
+                                      )
                                     : `For extra work on ${forProject}. Send it from the request once it reads right; approving follows when the client accepts.`}
                             </p>
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -586,8 +598,8 @@ function ApproveForm({
  * pay for it; changing the project saves the request first and approves it
  * against the version that save produced. Or a new engagement: a draft
  * proposal from the request (`requests.proposal.draft`), sent from the
- * request's proposal card, which approves the request when the client
- * accepts. Kept apart from the detail page so the inbox can open it from a
+ * request's proposal card, which approves the request, on a project of its
+ * own, when the client accepts. Kept apart from the detail page so the inbox can open it from a
  * row later.
  */
 export function ApproveRequestDialog({

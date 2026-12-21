@@ -298,9 +298,11 @@ final class RequestWorkflow
      * The client accepted the request's proposal, inside the acceptance's
      * transaction, with the request already locked. The request is approved,
      * on the project the proposal names when it names one; a request already
-     * past approval, or finished meanwhile, only records it.
+     * past approval, or finished meanwhile, only records it. When the proposal
+     * names none, `$workProjectId` is the project acceptance put the work on
+     * (null for a finished request), taken by a request that has none.
      */
-    public function proposalAccepted(ClientRequest $locked, ClientProposal $proposal, ?User $signer, string $signerName): void
+    public function proposalAccepted(ClientRequest $locked, ClientProposal $proposal, ?User $signer, string $signerName, ?int $workProjectId = null): void
     {
         $from = $locked->status;
         $to = self::afterProposalAccepted($from);
@@ -312,6 +314,8 @@ final class RequestWorkflow
         }
         if ($proposal->client_project_id !== null && $to === RequestStatus::Approved) {
             $locked->client_project_id = (int) $proposal->client_project_id;
+        } elseif ($proposal->client_project_id === null) {
+            $locked->client_project_id ??= $workProjectId;
         }
         if ($locked->isDirty()) {
             $locked->save();
