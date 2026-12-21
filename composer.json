@@ -11,7 +11,7 @@
     "require": {
         "php": "^8.5",
         "bherila/auth-laravel": "^0.34.10",
-        "bherila/mcp-laravel-bridge": "^0.7.0",
+        "bherila/mcp-laravel-bridge": "^0.8.0",
         "dompdf/dompdf": "^3.1.6",
         "inertiajs/inertia-laravel": "^3.8",
         "laravel/framework": "^13.46.0",
