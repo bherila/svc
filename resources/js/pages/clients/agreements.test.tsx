@@ -75,6 +75,10 @@ function props(overrides: Record<string, unknown> = {}) {
                 href: '/workspaces/workspace-1/clients/company-1/proposals/proposal-1',
                 send_href:
                     '/api/v1/workspaces/workspace-1/proposals/proposal-1/send',
+                withdraw: {
+                    href: '/api/v1/workspaces/workspace-1/proposals/proposal-1/withdraw',
+                    version: 'w'.repeat(64),
+                },
                 title: 'Synthetic Proposal',
                 status: 'draft',
                 total_amount: 120000,
@@ -158,6 +162,7 @@ describe('client agreements page', () => {
                         {
                             ...props().proposals[0],
                             send_href: null,
+                            withdraw: null,
                         },
                     ],
                     agreements: [
@@ -258,6 +263,25 @@ describe('client agreements page', () => {
         );
         expect(jsonRequestBody(requestFetch.mock.calls[0][1].body)).toEqual({
             expected_version: 'p'.repeat(64),
+            confirm: true,
+        });
+    });
+
+    it('confirms before withdrawing a proposal and posts its version', async () => {
+        render(<ClientAgreements {...props()} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Withdraw' }));
+        const dialog = await screen.findByRole('dialog');
+        expect(requestFetch).not.toHaveBeenCalled();
+        expect(within(dialog).queryByRole('textbox')).toBeNull();
+        fireEvent.click(
+            within(dialog).getByRole('button', { name: 'Withdraw' }),
+        );
+        await vi.waitFor(() => expect(requestFetch).toHaveBeenCalledTimes(1));
+        expect(requestFetch.mock.calls[0][0]).toBe(
+            '/api/v1/workspaces/workspace-1/proposals/proposal-1/withdraw',
+        );
+        expect(jsonRequestBody(requestFetch.mock.calls[0][1].body)).toEqual({
+            expected_version: 'w'.repeat(64),
             confirm: true,
         });
     });

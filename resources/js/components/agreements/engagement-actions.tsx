@@ -15,6 +15,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { apiRequest, newIdempotencyKey } from '@/lib/api';
 import { refreshPageProps } from '@/lib/refresh-page-props';
 import { todayIn } from '@/lib/time';
@@ -30,6 +31,10 @@ const SCHEDULE_CADENCES = [
     { value: 'semi_annual', label: 'Semi-annual' },
     { value: 'annual', label: 'Annual' },
 ] as const;
+
+/** What withdrawing a proposal does, wherever it is offered. */
+export const WITHDRAW_DESCRIPTION =
+    'The client can no longer open or accept it, and this cannot be undone. A request waiting on it goes back to review, so you can draft another.';
 
 /** Retain the same receipt and payload after an uncertain response. */
 function useEngagementMutation(href: string) {
@@ -77,18 +82,25 @@ function useEngagementMutation(href: string) {
     return { submit, busy, retrying, error };
 }
 
+/**
+ * One confirmed act on an engagement record. With `reason`, the dialog also
+ * takes an optional note, sent as `reason` when it is not blank.
+ */
 export function EngagementAction({
     href,
     version,
     label,
     description,
+    reason = null,
 }: {
     href: string;
     version: string;
     label: string;
     description: string;
+    reason?: { label: string; maxLength: number } | null;
 }) {
     const [open, setOpen] = useState(false);
+    const [note, setNote] = useState('');
     const mutation = useEngagementMutation(href);
 
     return (
@@ -111,6 +123,26 @@ export function EngagementAction({
                 <DialogContent className="grid-cols-1 wrap-anywhere">
                     <DialogTitle>{label}?</DialogTitle>
                     <DialogDescription>{description}</DialogDescription>
+                    {reason !== null && (
+                        <FormField label={reason.label}>
+                            {(id) => (
+                                <Textarea
+                                    id={id}
+                                    value={note}
+                                    maxLength={reason.maxLength}
+                                    rows={3}
+                                    // The field grows with its text; a long reason must not push the buttons off a phone.
+                                    className="max-h-48"
+                                    onChange={(event) =>
+                                        setNote(event.target.value)
+                                    }
+                                    disabled={
+                                        mutation.busy || mutation.retrying
+                                    }
+                                />
+                            )}
+                        </FormField>
+                    )}
                     {mutation.error && <p role="alert">{mutation.error}</p>}
                     <div className="flex flex-wrap gap-2">
                         <button
@@ -130,6 +162,9 @@ export function EngagementAction({
                                     {
                                         expected_version: version,
                                         confirm: true,
+                                        ...(note.trim() === ''
+                                            ? {}
+                                            : { reason: note.trim() }),
                                     },
                                     () => setOpen(false),
                                 )

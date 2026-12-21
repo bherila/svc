@@ -103,6 +103,17 @@ $proposal = app(RequestProposals::class)->draft($owner, $proposed, RequestSide::
 ]);
 app(ProposalWorkflow::class)->send($proposal, $owner);
 
+// Another whose proposal the client turned down, with the longest reason they can give.
+$turnedDown = $requests[4]->refresh();
+$turnedDown = $workflow->transition($turnedDown, $operator, RequestTransition::Review, $turnedDown->lock_version, null);
+$declined = app(RequestProposals::class)->draft($owner, $turnedDown, RequestSide::Workspace, [
+    'expected_version' => AgentApiVersion::for($turnedDown),
+    'valid_until' => CarbonImmutable::today()->addDays(30)->toDateString(),
+    'items' => [['description' => 'Synthetic fixed price', 'quantity' => 1, 'unit_amount' => 250000, 'cadence' => 'one_time']],
+]);
+app(ProposalWorkflow::class)->send($declined, $owner);
+app(ProposalWorkflow::class)->decline($declined, $contact, RequestSide::Client, mb_substr("Synthetic reason that wraps.\n".str_repeat('SyntheticUnbrokenReason', 50), 0, 1000));
+
 file_put_contents($runtime.'/fixture.json', json_encode([
     'user_id' => $owner->id,
     'portal_user_id' => $contact->id,
@@ -115,4 +126,10 @@ file_put_contents($runtime.'/fixture.json', json_encode([
     'portal_show' => route('portal.requests.show', [$company, $main], absolute: false),
     'operator_proposal' => route('requests.show', [$workspace, $company, $proposed], absolute: false),
     'portal_proposal' => route('portal.requests.show', [$company, $proposed], absolute: false),
+    'operator_declined' => route('requests.show', [$workspace, $company, $turnedDown], absolute: false),
+    'operator_proposal_page' => route('clients.proposal', [$workspace, $company, $proposal], absolute: false),
+    'operator_declined_page' => route('clients.proposal', [$workspace, $company, $declined], absolute: false),
+    'client_agreements' => route('clients.agreements', [$workspace, $company], absolute: false),
+    'portal_proposal_page' => route('portal.proposal', [$company, $proposal], absolute: false),
+    'portal_declined_page' => route('portal.proposal', [$company, $declined], absolute: false),
 ], JSON_THROW_ON_ERROR));

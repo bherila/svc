@@ -9,8 +9,10 @@ use App\Models\Workspace;
 use App\Services\AgentApi\AgentMutationContextFactory;
 use App\Services\AgentApi\AgentProposalMutationAction;
 use App\Services\AgentApi\AgentProposalReadService;
+use App\Support\Engagement\ProposalStatus;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 final class AgentProposalController extends Controller
 {
@@ -20,7 +22,7 @@ final class AgentProposalController extends Controller
     {
         $actor = $request->user();
         abort_unless($actor instanceof User || $actor instanceof AgentPrincipal, 401);
-        $data = $request->validate(['company_id' => ['nullable', 'uuid'], 'status' => ['nullable', 'in:draft,sent,accepted,declined,expired'], 'limit' => ['sometimes', 'integer', 'min:1', 'max:100'], 'cursor' => ['nullable', 'string', 'max:2048']]);
+        $data = $request->validate(['company_id' => ['nullable', 'uuid'], 'status' => ['nullable', Rule::enum(ProposalStatus::class)], 'limit' => ['sometimes', 'integer', 'min:1', 'max:100'], 'cursor' => ['nullable', 'string', 'max:2048']]);
 
         return response()->json($this->reads->list($actor, $workspace, $data['company_id'] ?? null, $data['status'] ?? null, (int) ($data['limit'] ?? 25), $data['cursor'] ?? null));
     }
@@ -46,6 +48,16 @@ final class AgentProposalController extends Controller
     public function accept(Request $request, Workspace $workspace, string $proposal): JsonResponse
     {
         return $this->mutate($request, $workspace, 'proposals.accept', $proposal);
+    }
+
+    public function decline(Request $request, Workspace $workspace, string $proposal): JsonResponse
+    {
+        return $this->mutate($request, $workspace, 'proposals.decline', $proposal);
+    }
+
+    public function withdraw(Request $request, Workspace $workspace, string $proposal): JsonResponse
+    {
+        return $this->mutate($request, $workspace, 'proposals.withdraw', $proposal);
     }
 
     private function mutate(Request $request, Workspace $workspace, string $operation, ?string $id, int $status = 200): JsonResponse

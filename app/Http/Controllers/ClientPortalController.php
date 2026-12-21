@@ -25,6 +25,7 @@ use App\Services\Billing\OverpaymentCreditService;
 use App\Services\Collaboration\CollaborationAccess;
 use App\Services\Collaboration\CollaborationAudience;
 use App\Services\Engagement\PortalCancellationPanel;
+use App\Services\Engagement\ProposalLinks;
 use App\Services\Files\AttachmentReader;
 use App\Services\Files\AttachmentSharingNativeView;
 use App\Services\Review\ReviewerGrants;
@@ -42,7 +43,9 @@ use App\Support\Billing\Autopay\AutopayInvoiceState;
 use App\Support\Billing\Document\ReceiptDetail;
 use App\Support\Billing\InvoiceLineDetail;
 use App\Support\Engagement\AgreementTermsPayload;
+use App\Support\Engagement\ProposalStatus;
 use App\Support\Files\AttachmentListing;
+use App\Support\WorkspaceClock;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
@@ -70,6 +73,7 @@ class ClientPortalController extends Controller
     public function __construct(
         private readonly PortalAccess $portalAccess,
         private readonly PortalInvoiceQuery $invoices,
+        private readonly WorkspaceClock $clock,
     ) {}
 
     /**
@@ -305,7 +309,7 @@ class ClientPortalController extends Controller
             (int) $clientProposal->workspace_id === (int) $clientCompany->workspace_id
                 && (int) $clientProposal->client_company_id === (int) $clientCompany->id
                 && $clientProposal->is_visible_to_client
-                && in_array($clientProposal->status, ['sent', 'accepted'], true)
+                && ProposalStatus::from($clientProposal->status)->isClientReadable()
                 && $this->withinScope($clientCompany, $request, $clientProposal->client_project_id),
             404,
         );
@@ -316,19 +320,23 @@ class ClientPortalController extends Controller
             ->orderBy('id')
             ->get();
         $clientProposal->setRelation('items', $items);
+        $today = $this->clock->today($clientCompany->workspace)->toDateString();
+        $answerable = $clientProposal->standing($today) === ProposalStatus::Sent;
 
         return Inertia::render('clients/proposal', [
             'attachment_panel' => app(AttachmentSharingNativeView::class)->portalLegacyIfReadable($this->fileViewer($request), $clientCompany, 'proposal', $clientProposal->public_id),
             'company' => AgentClientPresenter::identity($clientCompany),
             'home_href' => route('portal.show', $clientCompany, absolute: false),
-            'proposal' => AgentProposalPresenter::details($clientProposal),
+            'proposal' => AgentProposalPresenter::details($clientProposal, $today),
             'items' => $items->map(fn (ClientProposalItem $item): array => AgentProposalPresenter::item($item))->values()->all(),
-            // Offered only for a proposal still awaiting an answer. The action
-            // behind it authorizes independently, because a form nobody
-            // rendered is not an authorization check.
-            'accept_href' => $clientProposal->status === 'sent'
+            // Both answers are offered only for a proposal still awaiting one.
+            // The actions behind them authorize independently, because a form
+            // nobody rendered is not an authorization check.
+            'accept_href' => $answerable
                 ? route('svc.engagement.proposals.accept', [$clientCompany, $clientProposal], absolute: false)
                 : null,
+            'decline' => $answerable ? ProposalLinks::decline($clientCompany->workspace, $clientProposal) : null,
+            'withdraw' => null,
         ]);
     }
 

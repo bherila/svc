@@ -78,14 +78,14 @@ final class SharedReadProjectionParityTest extends TestCase
 
         $nativeProposal = $this->get(route('clients.proposal', [$workspace, $company, $proposal]))->assertOk()->viewData('page')['props'];
         $this->assertSame(Arr::only($canonicalCompany, ['id', 'name']), $nativeProposal['company']);
-        $this->assertEqualsCanonicalizing(['id', 'title', 'summary', 'terms', 'status', 'currency', 'valid_until', 'sent_at', 'accepted_at', 'total_amount'], array_keys($nativeProposal['proposal']));
+        $this->assertEqualsCanonicalizing(['id', 'title', 'summary', 'terms', 'status', 'currency', 'valid_until', 'sent_at', 'accepted_at', 'declined_at', 'decline_reason', 'withdrawn_at', 'expired_at', 'total_amount'], array_keys($nativeProposal['proposal']));
         $this->assertSame(Arr::except(Arr::only($canonicalProposal, array_keys($nativeProposal['proposal'])), ['sent_at', 'accepted_at']), Arr::except($nativeProposal['proposal'], ['sent_at', 'accepted_at']));
         $this->assertSame('2026-10-28T09:10:11.000000Z', $nativeProposal['proposal']['sent_at']);
         $this->assertSame([Arr::except($canonicalProposal['items'][0], ['sort_order'])], $nativeProposal['items']);
 
         $agreementsPage = $this->get(route('clients.agreements', [$workspace, $company]))->assertOk()->viewData('page')['props'];
         $this->assertSame(Arr::only($canonicalCompany, ['id', 'name']), $agreementsPage['company']);
-        $this->assertSame(Arr::only($canonicalProposal, ['id', 'title', 'status', 'total_amount', 'currency']) + ['version' => $canonicalProposal['version'], 'send_href' => null], Arr::except($agreementsPage['proposals'][0], ['href']));
+        $this->assertSame(Arr::only($canonicalProposal, ['id', 'title', 'status', 'total_amount', 'currency']) + ['version' => $canonicalProposal['version'], 'send_href' => null, 'withdraw' => null], Arr::except($agreementsPage['proposals'][0], ['href']));
         $invoicesPage = $this->get(route('clients.invoices', [$workspace, $company]))->assertOk()->viewData('page')['props'];
         $this->assertSame(Arr::only($canonicalInvoice, ['id', 'invoice_number', 'status', 'total_amount', 'paid_amount', 'balance_amount', 'currency', 'issue_date', 'due_date']),
             Arr::only($invoicesPage['invoices'][0], ['id', 'invoice_number', 'status', 'total_amount', 'paid_amount', 'balance_amount', 'currency', 'issue_date', 'due_date']));

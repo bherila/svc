@@ -158,6 +158,7 @@ final class CalendarDateCastTablesTest extends TestCase
                 'accepted_at' => 'immutable_datetime',
                 'declined_at' => 'immutable_datetime',
                 'expired_at' => 'immutable_datetime',
+                'withdrawn_at' => 'immutable_datetime',
             ],
             PaymentReconciliation::class => [
                 'id' => 'int',

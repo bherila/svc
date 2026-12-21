@@ -1,4 +1,8 @@
 import { Head, useForm } from '@inertiajs/react';
+import {
+    EngagementAction,
+    WITHDRAW_DESCRIPTION,
+} from '@/components/agreements/engagement-actions';
 import AttachmentSharingPanel from '@/components/files/attachment-sharing-panel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -14,7 +18,7 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import WorkspaceShell from '@/layouts/workspace-shell';
-import { formatTimestamp } from '@/lib/datetime';
+import { formatDay, formatTimestamp } from '@/lib/datetime';
 import { statusLabel } from '@/lib/labels';
 import { SHELL_CONTAINER } from '@/lib/layout';
 import { formatMoney } from '@/lib/money';
@@ -30,11 +34,15 @@ import type { AttachmentPanel } from '@/types/files';
  * reading it. It gets its own page here, reached from a single line on Home
  * saying something is waiting.
  *
- * The same page serves the operator, who reads it and cannot accept it. Whether
- * the form appears is decided on the server and carried as `accept_href`: the
- * action behind it authorizes independently, because a form nobody rendered is
- * not an authorization check.
+ * The same page serves the operator, who reads it, cannot answer it, and as a
+ * manager may withdraw it while it is unanswered. What appears is decided on
+ * the server and carried as `accept_href`, `decline` and `withdraw`: the action
+ * behind each authorizes independently, because a form nobody rendered is not
+ * an authorization check.
  */
+
+/** The longest reason a decline carries (proposals.decline's rule). */
+const DECLINE_REASON_MAX = 1000;
 
 type ProposalItem = {
     id: string;
@@ -49,6 +57,8 @@ export default function ClientProposalDetail({
     proposal,
     items,
     accept_href: acceptHref,
+    decline,
+    withdraw,
 }: {
     attachment_panel?: AttachmentPanel | null;
     company: { id: string; name: string };
@@ -63,10 +73,15 @@ export default function ClientProposalDetail({
         valid_until: string | null;
         sent_at: string | null;
         accepted_at: string | null;
+        declined_at: string | null;
+        decline_reason: string | null;
+        withdrawn_at: string | null;
         total_amount: number;
     };
     items: ProposalItem[];
     accept_href: string | null;
+    decline: { href: string; version: string } | null;
+    withdraw: { href: string; version: string } | null;
 }) {
     const form = useForm({ signer_name: '', signer_title: '' });
     const engagementError = (form.errors as Record<string, string | undefined>)
@@ -234,6 +249,23 @@ export default function ClientProposalDetail({
                                         Accept
                                     </Button>
                                 </form>
+                                {decline !== null && (
+                                    <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-border pt-4 text-sm">
+                                        <p className="text-muted-foreground">
+                                            Not going ahead with it?
+                                        </p>
+                                        <EngagementAction
+                                            href={decline.href}
+                                            version={decline.version}
+                                            label="Decline proposal"
+                                            description="You will not be able to accept it afterwards. They can send you another one."
+                                            reason={{
+                                                label: 'Reason (optional; they will read it)',
+                                                maxLength: DECLINE_REASON_MAX,
+                                            }}
+                                        />
+                                    </div>
+                                )}
                             </section>
                         </CardContent>
                     </Card>
@@ -243,6 +275,41 @@ export default function ClientProposalDetail({
                     <p className="text-sm text-muted-foreground">
                         Accepted {formatTimestamp(proposal.accepted_at)}.
                     </p>
+                )}
+                {proposal.declined_at !== null && (
+                    <div className="grid grid-cols-1 gap-1 text-sm">
+                        <p className="text-muted-foreground">
+                            Declined {formatTimestamp(proposal.declined_at)}.
+                        </p>
+                        {proposal.decline_reason !== null && (
+                            <p className="wrap-anywhere whitespace-pre-line">
+                                Reason: {proposal.decline_reason}
+                            </p>
+                        )}
+                    </div>
+                )}
+                {proposal.withdrawn_at !== null && (
+                    <p className="text-sm text-muted-foreground">
+                        Withdrawn {formatTimestamp(proposal.withdrawn_at)}.
+                    </p>
+                )}
+                {proposal.status === 'expired' &&
+                    proposal.valid_until !== null && (
+                        <p className="text-sm text-muted-foreground">
+                            This proposal was open until{' '}
+                            {formatDay(proposal.valid_until)} and can no longer
+                            be accepted.
+                        </p>
+                    )}
+                {withdraw !== null && (
+                    <div>
+                        <EngagementAction
+                            href={withdraw.href}
+                            version={withdraw.version}
+                            label="Withdraw proposal"
+                            description={WITHDRAW_DESCRIPTION}
+                        />
+                    </div>
                 )}
                 {attachment_panel && (
                     <AttachmentSharingPanel

@@ -56,7 +56,10 @@ workflow. It is intentionally provider-neutral and contains no production data.
 
 - proposal belongs to a workspace/client and optionally a project
 - title, summary/terms, currency, validity and lifecycle timestamps
-- status: `draft`, `sent`, `accepted`, `declined`, or `expired`
+- status: `draft`, `sent`, `accepted`, `declined`, `withdrawn`, or `expired`; a
+  `sent` proposal past its valid-until day reads as `expired` before a write
+  stores it
+- a decline records who declined and an optional reason
 - immutable acceptance metadata records the local accepting user when present,
   plus the supplied signer name/title; it never stores an authentication secret
 - items store description, decimal quantity, unit amount, cadence, and ordering

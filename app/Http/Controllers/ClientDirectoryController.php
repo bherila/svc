@@ -25,6 +25,7 @@ use App\Services\Access\PortalInvitations;
 use App\Services\AgentApi\AgentClientContactReadService;
 use App\Services\AgentApi\AgentClientReadService;
 use App\Services\AgentApi\AgentPortalContactReadService;
+use App\Services\Authorization\AgentAccess;
 use App\Services\Authorization\BillingRecordAccess;
 use App\Services\Authorization\ProjectAccess;
 use App\Services\Billing\DeferredBacklogReadService;
@@ -35,6 +36,7 @@ use App\Services\Billing\InvoiceEmailService;
 use App\Services\Billing\OverpaymentCreditService;
 use App\Services\Clients\CompanyProfile;
 use App\Services\Engagement\OperatorCancellationPanel;
+use App\Services\Engagement\ProposalLinks;
 use App\Services\Files\AttachmentAudience;
 use App\Services\Files\AttachmentFilePage;
 use App\Services\Files\AttachmentParentReference;
@@ -77,6 +79,7 @@ use App\Support\Files\AttachmentListing;
 use App\Support\Revenue\ClientRosterView;
 use App\Support\Revenue\RevenueQuery;
 use App\Support\Revenue\ServiceMonth;
+use App\Support\WorkspaceClock;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -743,9 +746,9 @@ class ClientDirectoryController extends Controller
     /**
      * One proposal, for the operator who sent it.
      *
-     * Read-only here. Acceptance is the client's act and lives on their copy of
+     * Accepting and declining are the client's acts and live on their copy of
      * this page; an operator accepting on their behalf is not a shortcut, it is
-     * a signature nobody gave.
+     * a signature nobody gave. What a manager may do here is take it back.
      */
     public function proposal(
         Request $request,
@@ -775,11 +778,16 @@ class ClientDirectoryController extends Controller
             404,
         );
 
-        return Inertia::render('clients/proposal', $this->proposalPayload($clientProposal) + [
+        $today = app(WorkspaceClock::class)->today($workspace)->toDateString();
+        $withdrawable = app(AgentAccess::class)->isWorkspaceManager($user, $workspace) && $clientProposal->standing($today)->isOutstanding();
+
+        return Inertia::render('clients/proposal', $this->proposalPayload($clientProposal, $today) + [
             'attachment_panel' => app(AttachmentSharingNativeView::class)->legacyIfReadable($user, $workspace, new AttachmentParentReference('proposal', $clientProposal->public_id)),
             'company' => AgentClientPresenter::identity($clientCompany),
             'home_href' => route('clients.show', [$workspace, $clientCompany], absolute: false),
             'accept_href' => null,
+            'decline' => null,
+            'withdraw' => $withdrawable ? ProposalLinks::withdraw($workspace, $clientProposal) : null,
         ]);
     }
 
@@ -1366,7 +1374,7 @@ class ClientDirectoryController extends Controller
      *
      * @return array{proposal: array<string, mixed>, items: list<array<string, mixed>>}
      */
-    private function proposalPayload(ClientProposal $proposal): array
+    private function proposalPayload(ClientProposal $proposal, string $today): array
     {
         $items = $proposal->items()
             ->where('workspace_id', $proposal->workspace_id)
@@ -1376,7 +1384,7 @@ class ClientDirectoryController extends Controller
         $proposal->setRelation('items', $items);
 
         return [
-            'proposal' => AgentProposalPresenter::details($proposal),
+            'proposal' => AgentProposalPresenter::details($proposal, $today),
             'items' => array_values($items->map(AgentProposalPresenter::item(...))->all()),
         ];
     }
