@@ -136,6 +136,38 @@ final class RequestWorkDestinationsApiTest extends TestCase
             ->assertJsonCount(4, 'data.destinations');
     }
 
+    /**
+     * A finished request refuses a proposal draft until it is reopened, so the
+     * read never advertises one: the flag agrees with the write it points at.
+     */
+    public function test_a_finished_request_offers_no_proposal_until_it_is_reopened(): void
+    {
+        [$workspace, $owner, $company] = $this->billedWorld('dest-finished');
+        $contact = $this->requestContact($company, 'dest-finished-contact');
+        $closed = $this->reviewing($company, $owner, $contact);
+        foreach ([RequestTransition::Approve, RequestTransition::Start, RequestTransition::Deliver, RequestTransition::Close] as $step) {
+            $this->moveRequest($closed, $owner, $step);
+        }
+        $declined = $this->moveRequest($this->reviewing($company, $owner, $contact), $owner, RequestTransition::Decline, 'Out of scope.');
+        $withdrawn = $this->moveRequest($this->reviewing($company, $owner, $contact), $contact, RequestTransition::Withdraw);
+
+        foreach (['closed' => $closed, 'declined' => $declined, 'withdrawn' => $withdrawn] as $status => $request) {
+            $this->assertSame($status, $request->refresh()->status->value);
+            $this->requestApi($owner, 'GET', $this->requestApiUrl($workspace, $request, '/work-destinations'))->assertOk()
+                ->assertJsonPath('data.can_draft_proposal', false)
+                ->assertJsonPath('data.approvable', false);
+            $this->requestApi($owner, 'POST', $this->requestApiUrl($workspace, $request, '/proposal'), $this->draftBody($request))
+                ->assertUnprocessable()->assertJsonValidationErrors(['request']);
+        }
+
+        // Reopened, it is in review again: approvable, and a proposal can be drafted, as the write agrees.
+        $this->moveRequest($declined, $owner, RequestTransition::Reopen);
+        $this->requestApi($owner, 'GET', $this->requestApiUrl($workspace, $declined, '/work-destinations'))->assertOk()
+            ->assertJsonPath('data.can_draft_proposal', true)
+            ->assertJsonPath('data.approvable', true);
+        $this->requestApi($owner, 'POST', $this->requestApiUrl($workspace, $declined, '/proposal'), $this->draftBody($declined))->assertCreated();
+    }
+
     public function test_only_a_workspace_manager_who_works_the_request_reads_it(): void
     {
         [$workspace, $owner, $company, $retainer] = $this->billedWorld('dest-who');
@@ -232,6 +264,15 @@ final class RequestWorkDestinationsApiTest extends TestCase
         ]);
 
         return [$workspace, $owner, $company, $retainer, $hourly, $fixed, $bare];
+    }
+
+    /** @return array<string, mixed> */
+    private function draftBody(ClientRequest $request): array
+    {
+        return [
+            'expected_version' => $this->requestVersion($request),
+            'items' => [['description' => 'SSO build', 'quantity' => 1, 'unit_amount' => 1200000, 'cadence' => 'one_time']],
+        ];
     }
 
     private function reviewing(ClientCompany $company, User $owner, ?User $contact = null): ClientRequest

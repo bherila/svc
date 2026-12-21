@@ -292,7 +292,8 @@ final class ClientRequestApi
             'version' => AgentApiVersion::for($request),
             'approvable' => RequestTransition::Approve->allowsFrom($request->status),
             'currency' => $work['currency'],
-            'can_draft_proposal' => ! $work['proposal_outstanding'],
+            // Every precondition requests.proposal.draft checks before it writes: a finished request is refused there too.
+            'can_draft_proposal' => ! $work['proposal_outstanding'] && ! $request->status->isFinished(),
             'destinations' => array_map(static fn (array $row): array => [
                 'project' => ['id' => $row['project'], 'name' => $names[$row['project']] ?? ''],
                 'agreement' => $row['agreement'],
