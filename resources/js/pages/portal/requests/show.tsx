@@ -36,6 +36,7 @@ export default function PortalRequestShow({
     comment_url: commentUrl,
     actions,
     files,
+    interrupted_uploads: interruptedUploads,
     agent,
     proposal,
     workspace_name: workspaceName,
@@ -107,6 +108,7 @@ export default function PortalRequestShow({
                         />
                         <RequestFilesPanel
                             panel={files}
+                            interrupted={interruptedUploads}
                             requestId={request.id}
                             requestLabel={request.reference}
                         />

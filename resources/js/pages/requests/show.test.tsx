@@ -82,6 +82,7 @@ function props(overrides: Partial<RequestShowProps> = {}): RequestShowProps {
         comment_url: COMMENTS,
         can_comment_internally: true,
         files: null,
+        interrupted_uploads: null,
         agent: null,
         actions: ACTIONS,
         update_url: UPDATE,

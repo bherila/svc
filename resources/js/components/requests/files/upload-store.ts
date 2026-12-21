@@ -1,4 +1,13 @@
 import { newIdempotencyKey, xsrfHeader } from '@/lib/api';
+import type { InterruptedUpload } from '@/types/request-files';
+import { checkFileInWorker } from './check-in-worker';
+import type { CheckFile } from './check-in-worker';
+import { checkBytes } from './file-check-plan';
+import type { FileCheckPlan, FileCheckResult } from './file-check-plan';
+import { resumeRefusal } from './resume-plan';
+import type { ResumePick } from './resume-plan';
+import { browserTabLocks } from './tab-locks';
+import type { TabLocks } from './tab-locks';
 import {
     chunk,
     isActive,
@@ -32,6 +41,18 @@ import type { PickedFile, UploadLimits, UploadState } from './upload-plan';
  * where it stands first, so only the missing parts are sent.
  *
  * Nothing here persists across a full page load: a File cannot outlive its page.
+ * What was declared does, on the server, so a page that was reloaded offers its
+ * unfinished uploads again and the person picks each file once more
+ * ({@see UploadEngine.resumeInterrupted}). The picked file takes up the same
+ * upload through the same path as one resumed after a pause, once it has
+ * passed for the same file: its name and exact size, the sha256 it was declared
+ * with if any, and every part storage already holds, compared by MD5. So the
+ * finished file is always, byte for byte, the file picked last. What that
+ * cannot see is a file that differs only in bytes never sent.
+ *
+ * A stored part counts for a file only when this tab sent it or its bytes have
+ * been compared; anything else storage holds is sent again over it. A lock per
+ * upload ({@see TabLocks}) keeps two tabs from sending the same one.
  */
 
 /** Where one request's files go, as its files panel announces it. */
@@ -41,7 +62,26 @@ export interface UploadTarget {
     label: string;
     declareUrl: string;
     completeBatchUrl: string;
+    /** Takes up unfinished uploads again, by id. */
+    resumeUrl: string;
     limits: UploadLimits;
+}
+
+/** What became of an attempt to resume or discard, for the page that offered it. */
+export interface ResumeNotice {
+    requestId: string;
+    uploadId: string;
+    relativePath: string;
+    message: string;
+}
+
+/** What a page needs to decide which unfinished uploads to offer. */
+export interface ResumeState {
+    /** Uploads this tab has taken on (`busy`) or dealt with (`settled`): never offered here. */
+    claimed: ReadonlyMap<string, 'busy' | 'settled'>;
+    /** Uploads another tab is sending. */
+    elsewhere: ReadonlySet<string>;
+    notices: readonly ResumeNotice[];
 }
 
 export interface UploadView {
@@ -91,6 +131,10 @@ interface Multipart {
     signed: Map<number, SignedUrl>;
     signing: boolean;
     completing: boolean;
+    /** A part has gone up since storage was last asked what it holds. */
+    sentSinceCheck: boolean;
+    /** Times a resumed upload has been asked about once more before finishing. */
+    confirmations: number;
     /** False until a retried upload has asked storage which parts it already holds. */
     reconciled: boolean;
 }
@@ -105,6 +149,8 @@ interface Group {
     body: object | null;
     declared: boolean;
     busy: boolean;
+    /** Unfinished uploads taken up again by id, rather than files declared now. */
+    resumed: boolean;
 }
 
 interface Job {
@@ -133,6 +179,17 @@ interface Job {
     xhrs: Map<number, XMLHttpRequest>;
     inFlight: Map<number, number>;
     checking: boolean;
+    /** Takes up an upload another page load declared, with a file picked again. */
+    resumed: boolean;
+    /** The file has passed for the one the upload was declared for; true from the start for a file declared here. */
+    accepted: boolean;
+    /** The sha256 a resumed upload was declared with, if any. */
+    sha256: string | null;
+    /** The tag of each part known to hold this file's bytes: sent from here, or compared. */
+    known: Map<number, string>;
+    checkedBytes: number;
+    checkTotal: number;
+    checkAbort: AbortController | null;
 }
 
 interface ApiOutcome {
@@ -149,7 +206,15 @@ interface ApiTask {
     body: object;
     key: string;
     attempts: number;
+    /** Waits until nothing else is asked for. */
+    background: boolean;
     resolve: (outcome: ApiOutcome) => void;
+}
+
+interface StoredPart {
+    part: number;
+    etag: string;
+    bytes: number;
 }
 
 export interface UploadDeps {
@@ -159,6 +224,9 @@ export interface UploadDeps {
     random: () => number;
     setTimeout: (callback: () => void, ms: number) => unknown;
     newKey: () => string;
+    checkFile: CheckFile;
+    /** Null where the browser has no Web Locks. */
+    locks: TabLocks | null;
 }
 
 /** Transfers in flight at once, across every file. */
@@ -169,6 +237,8 @@ export const SIGN_BATCH = 24;
 export const EXPIRY_MARGIN_MS = 60_000;
 /** Tries of one transfer before the file stops and waits for Retry. */
 export const MAX_TRANSFER_ATTEMPTS = 5;
+/** Times a resumed upload looks again, and mends what changed, before it leaves the verdict to SVC. */
+const MAX_CONFIRMATIONS = 3;
 /** Tries of one API call through connection failures and 5xx answers. */
 export const MAX_API_ATTEMPTS = 5;
 /** Tries of one API call through 429s before it gives up. */
@@ -180,6 +250,16 @@ export const MAX_THROTTLED_ATTEMPTS = 12;
  * finished in full pages; a slow trickle still finishes a few times a minute.
  */
 export const COMPLETION_WAIT_MS = 20_000;
+const NOT_THE_FILE =
+    'This is not the file this upload was started with: its contents differ from what was already sent. Nothing was sent.';
+const NO_LONGER_OPEN =
+    'This upload is no longer open: it was canceled, it expired or storage dropped it. Retry to send the file from the start.';
+const FINISHED_SINCE =
+    'This file has finished uploading since. Nothing was sent.';
+const IN_ANOTHER_TAB = 'Another tab is uploading this file.';
+const UNREADABLE =
+    'The file could not be read. It may have been moved or changed since it was chosen.';
+
 /** The fallback API pace before any target says otherwise. */
 const DEFAULT_API_PER_MINUTE = 30;
 
@@ -206,6 +286,17 @@ export class UploadEngine {
     private completionTimerAt = 0;
     private notifyTimer: unknown = null;
     private announceTimers = new Map<string, unknown>();
+    private claimed = new Map<string, 'busy' | 'settled'>();
+    private held = new Map<string, Promise<(() => void) | null>>();
+    private elsewhere = new Set<string>();
+    private notices: ResumeNotice[] = [];
+    private resumeState: ResumeState = {
+        claimed: new Map(),
+        elsewhere: new Set(),
+        notices: [],
+    };
+    /** One file is read at a time, however many are being checked. */
+    private checkTurn: Promise<void> = Promise.resolve();
 
     constructor(private readonly deps: UploadDeps) {
         this.apiBudget = new RateBudget(DEFAULT_API_PER_MINUTE, deps.now());
@@ -220,6 +311,8 @@ export class UploadEngine {
     };
 
     getSnapshot = (): UploadView[] => this.snapshot;
+
+    getResumeState = (): ResumeState => this.resumeState;
 
     /** Calls `listener` (a little after the fact, once per burst) when files of the request become available. */
     onFilesAdded(requestId: string, listener: () => void): () => void {
@@ -315,6 +408,168 @@ export class UploadEngine {
         this.changed();
     }
 
+    // ---- unfinished uploads from before a reload --------------------------
+
+    /**
+     * Take up unfinished uploads with files picked again. A file of another
+     * name or size is refused here, before anything is asked of anyone; the
+     * rest are checked against what storage holds before a byte is sent. One
+     * that is refused stays on offer, with a notice saying why.
+     */
+    async resumeInterrupted(
+        target: UploadTarget,
+        picks: readonly ResumePick[],
+    ): Promise<void> {
+        this.setTarget(target);
+        this.clearNotices(target.requestId);
+        const jobs: Job[] = [];
+
+        for (const { upload, file } of picks) {
+            if (this.claimed.has(upload.id)) {
+                continue;
+            }
+
+            const refusal = resumeRefusal(upload, file);
+
+            if (refusal !== null) {
+                this.notify(target.requestId, upload, refusal);
+                continue;
+            }
+
+            const job = this.newJob(
+                target.requestId,
+                target.label,
+                { file, relativePath: upload.relative_path },
+                upload.root_name,
+                upload.comment_id,
+            );
+            job.resumed = true;
+            job.accepted = false;
+            job.sha256 = upload.sha256;
+            job.serverId = upload.id;
+            job.abortUrl = upload.abort_url;
+            this.claim(upload.id);
+            jobs.push(job);
+        }
+
+        this.publishResume();
+        this.changed();
+
+        const ours: Job[] = [];
+
+        for (const job of jobs) {
+            const id = job.serverId as string;
+            const lock = await this.held.get(id);
+
+            if (lock === null) {
+                this.elsewhere.add(id);
+                this.endResume(job, IN_ANOTHER_TAB, false);
+            } else if (job.state !== 'canceled') {
+                ours.push(job);
+            }
+        }
+
+        for (const page of chunk(
+            ours,
+            target.limits.max_files_per_declaration,
+        )) {
+            const group: Group = {
+                target,
+                key: this.deps.newKey(),
+                rootName: null,
+                commentId: null,
+                jobs: page,
+                body: null,
+                declared: false,
+                busy: false,
+                resumed: true,
+            };
+
+            for (const job of page) {
+                job.group = group;
+            }
+
+            this.groups.push(group);
+        }
+
+        this.changed();
+    }
+
+    /** Give up unfinished uploads: whatever of them reached storage is removed. */
+    discard(target: UploadTarget, uploads: readonly InterruptedUpload[]): void {
+        this.setTarget(target);
+        this.clearNotices(target.requestId);
+
+        for (const upload of uploads) {
+            if (this.claimed.has(upload.id)) {
+                continue;
+            }
+
+            this.claimed.set(upload.id, 'busy');
+            void this.api(
+                'POST',
+                upload.abort_url,
+                {},
+                this.deps.newKey(),
+                true,
+            ).then((outcome) => {
+                // 404: it finished, or was given up, some other way.
+                if (outcome.ok || outcome.status === 404) {
+                    this.settle(upload.id);
+                } else {
+                    this.unclaim(upload.id);
+                    this.notify(
+                        target.requestId,
+                        upload,
+                        `This upload could not be discarded. ${outcome.message}`,
+                    );
+                }
+
+                this.publishResume();
+            });
+        }
+
+        this.publishResume();
+    }
+
+    /** Learn which uploads other tabs are sending. */
+    async refreshElsewhere(): Promise<void> {
+        if (this.deps.locks === null) {
+            return;
+        }
+
+        let held: Set<string>;
+
+        try {
+            held = await this.deps.locks.held();
+        } catch {
+            return;
+        }
+
+        const elsewhere = new Set(
+            [...held].filter((id) => !this.claimed.has(id)),
+        );
+
+        if (
+            elsewhere.size !== this.elsewhere.size ||
+            [...elsewhere].some((id) => !this.elsewhere.has(id))
+        ) {
+            this.elsewhere = elsewhere;
+            this.publishResume();
+        }
+    }
+
+    clearNotices(requestId: string): void {
+        const kept = this.notices.filter(
+            (notice) => notice.requestId !== requestId,
+        );
+
+        if (kept.length !== this.notices.length) {
+            this.notices = kept;
+            this.publishResume();
+        }
+    }
+
     // ---- controls ------------------------------------------------------
 
     pause(id: string): void {
@@ -386,6 +641,14 @@ export class UploadEngine {
             return;
         }
 
+        if (!job.accepted) {
+            // Nothing of the picked file has been sent: the upload stays as it was found.
+            this.endResume(job, null, false);
+            this.changed();
+
+            return;
+        }
+
         this.stopTransfers(job);
         this.completionQueue = this.completionQueue.filter(
             (queued) => queued !== job,
@@ -401,7 +664,14 @@ export class UploadEngine {
 
         if (declared && !job.redeclare) {
             // Removes whatever reached storage; repeating it is harmless.
-            void this.api('POST', job.abortUrl as string, {});
+            const id = job.serverId as string;
+            void this.api('POST', job.abortUrl as string, {}).then(() => {
+                this.settle(id);
+                this.publishResume();
+            });
+        } else if (job.serverId !== null) {
+            this.settle(job.serverId);
+            this.publishResume();
         }
 
         this.changed();
@@ -450,6 +720,13 @@ export class UploadEngine {
             xhrs: new Map(),
             inFlight: new Map(),
             checking: false,
+            resumed: false,
+            accepted: true,
+            sha256: null,
+            known: new Map(),
+            checkedBytes: 0,
+            checkTotal: 0,
+            checkAbort: null,
         };
         this.jobs.push(job);
 
@@ -510,6 +787,7 @@ export class UploadEngine {
                     body: null,
                     declared: false,
                     busy: false,
+                    resumed: false,
                 };
 
                 for (const job of page) {
@@ -522,6 +800,16 @@ export class UploadEngine {
     }
 
     private resetForDeclaration(job: Job, group: Group): void {
+        if (job.serverId !== null) {
+            // The upload this one replaces: not offered in this tab again.
+            this.settle(job.serverId);
+            this.publishResume();
+        }
+
+        job.resumed = false;
+        job.accepted = true;
+        job.sha256 = null;
+        job.known.clear();
         job.group = group;
         job.state = 'queued';
         job.error = null;
@@ -593,7 +881,97 @@ export class UploadEngine {
         job.state = 'done';
         job.error = null;
         job.inFlight.clear();
+
+        if (job.serverId !== null) {
+            this.settle(job.serverId);
+            this.publishResume();
+        }
+
         this.announce(job.requestId);
+    }
+
+    /** This tab has the upload: other tabs are kept off it, and pages here do not offer it. */
+    private claim(uploadId: string): void {
+        this.claimed.set(uploadId, 'busy');
+        this.elsewhere.delete(uploadId);
+
+        if (this.deps.locks !== null && !this.held.has(uploadId)) {
+            this.held.set(uploadId, this.deps.locks.acquire(uploadId));
+        }
+    }
+
+    /** Finished, given up or replaced: other tabs may see for themselves; this one does not offer it again. */
+    private settle(uploadId: string): void {
+        this.claimed.set(uploadId, 'settled');
+        this.release(uploadId);
+    }
+
+    /** Back on offer. */
+    private unclaim(uploadId: string): void {
+        this.claimed.delete(uploadId);
+        this.release(uploadId);
+    }
+
+    private release(uploadId: string): void {
+        const held = this.held.get(uploadId);
+        this.held.delete(uploadId);
+        void held?.then((release) => release?.());
+    }
+
+    private notify(
+        requestId: string,
+        upload: { id: string; relative_path: string },
+        message: string,
+    ): void {
+        this.notices = [
+            ...this.notices.filter((notice) => notice.uploadId !== upload.id),
+            {
+                requestId,
+                uploadId: upload.id,
+                relativePath: upload.relative_path,
+                message,
+            },
+        ];
+        this.publishResume();
+    }
+
+    private publishResume(): void {
+        this.resumeState = {
+            claimed: new Map(this.claimed),
+            elsewhere: new Set(this.elsewhere),
+            notices: this.notices,
+        };
+
+        for (const listener of this.listeners) {
+            listener();
+        }
+    }
+
+    /**
+     * Drop a resumed file that is not going up after all, with the reason. The
+     * upload goes back on offer, unless it is over and there is nothing left to resume.
+     */
+    private endResume(job: Job, message: string | null, over: boolean): void {
+        const id = job.serverId as string;
+        this.stopTransfers(job);
+        job.state = 'canceled';
+        this.jobs = this.jobs.filter((other) => other !== job);
+
+        if (over) {
+            this.settle(id);
+        } else {
+            this.unclaim(id);
+        }
+
+        if (message === null) {
+            this.publishResume();
+        } else {
+            this.notify(
+                job.requestId,
+                { id, relative_path: job.relativePath },
+                message,
+            );
+        }
     }
 
     private stopTransfers(job: Job): void {
@@ -605,6 +983,7 @@ export class UploadEngine {
 
         job.xhrs.clear();
         job.inFlight.clear();
+        job.checkAbort?.abort();
     }
 
     private announce(requestId: string): void {
@@ -662,7 +1041,10 @@ export class UploadEngine {
             relativePath: job.relativePath,
             bytes: job.file.size,
             loaded,
-            percent: percentOf(loaded, job.file.size),
+            percent:
+                job.state === 'checking'
+                    ? percentOf(job.checkedBytes, job.checkTotal)
+                    : percentOf(loaded, job.file.size),
             state: job.state,
             error: job.error,
             canPause: job.state === 'uploading' || job.state === 'queued',
@@ -754,6 +1136,14 @@ export class UploadEngine {
         let soonest = Infinity;
 
         for (const job of this.jobs) {
+            if (job.state === 'checking') {
+                if (!job.checking) {
+                    void this.check(job);
+                }
+
+                continue;
+            }
+
             if (job.state !== 'uploading') {
                 continue;
             }
@@ -864,9 +1254,27 @@ export class UploadEngine {
         }
 
         if (multipart.stored.size === multipart.partCount) {
-            if (!multipart.completing && job.xhrs.size === 0) {
-                void this.completeMultipart(job);
+            if (multipart.completing || job.xhrs.size > 0) {
+                return;
             }
+
+            if (
+                job.resumed &&
+                multipart.sentSinceCheck &&
+                multipart.confirmations < MAX_CONFIRMATIONS
+            ) {
+                // Another device may be sending it too: see that what is stored is still this file's.
+                multipart.confirmations += 1;
+                multipart.reconciled = false;
+
+                if (!job.checking) {
+                    void this.check(job);
+                }
+
+                return;
+            }
+
+            void this.completeMultipart(job);
 
             return;
         }
@@ -914,6 +1322,7 @@ export class UploadEngine {
         url: string,
         body: object,
         key: string = this.deps.newKey(),
+        background = false,
     ): Promise<ApiOutcome> {
         return new Promise((resolve) => {
             this.apiQueue.push({
@@ -922,6 +1331,7 @@ export class UploadEngine {
                 body,
                 key,
                 attempts: 0,
+                background,
                 resolve,
             });
             this.runApi();
@@ -941,7 +1351,8 @@ export class UploadEngine {
             return;
         }
 
-        const task = this.apiQueue.shift() as ApiTask;
+        const next = this.apiQueue.findIndex((queued) => !queued.background);
+        const [task] = this.apiQueue.splice(Math.max(0, next), 1);
         this.apiBusy = true;
         task.attempts += 1;
 
@@ -1064,22 +1475,40 @@ export class UploadEngine {
         }
 
         group.busy = true;
-        group.body ??= {
-            root_name: group.rootName,
-            ...(group.commentId === null ? {} : { comment: group.commentId }),
-            files: group.jobs.map((job) => ({
-                relative_path: job.relativePath,
-                bytes: job.file.size,
-                media_type: job.file.type === '' ? null : job.file.type,
-            })),
-        };
+        group.body ??= group.resumed
+            ? { files: group.jobs.map((job) => job.serverId) }
+            : {
+                  root_name: group.rootName,
+                  ...(group.commentId === null
+                      ? {}
+                      : { comment: group.commentId }),
+                  files: group.jobs.map((job) => ({
+                      relative_path: job.relativePath,
+                      bytes: job.file.size,
+                      media_type: job.file.type === '' ? null : job.file.type,
+                  })),
+              };
         const outcome = await this.api(
             'POST',
-            group.target.declareUrl,
+            declarationUrl(group),
             group.body,
             group.key,
         );
         group.busy = false;
+
+        if (!outcome.ok && group.resumed) {
+            group.declared = true;
+
+            for (const job of group.jobs) {
+                if (job.state !== 'canceled') {
+                    this.endResume(job, outcome.message, false);
+                }
+            }
+
+            this.changed();
+
+            return;
+        }
 
         if (!outcome.ok) {
             this.refuseDeclaration(group, outcome);
@@ -1093,7 +1522,7 @@ export class UploadEngine {
         this.changed();
     }
 
-    /** Replay the declaration with its key: the same files, fresh URLs for the ones still pending. */
+    /** Ask again for the same files (a declaration, by replaying its key): fresh URLs for the ones still pending. */
     private async refresh(group: Group): Promise<void> {
         if (group.body === null) {
             return;
@@ -1102,7 +1531,7 @@ export class UploadEngine {
         group.busy = true;
         const outcome = await this.api(
             'POST',
-            group.target.declareUrl,
+            declarationUrl(group),
             group.body,
             group.key,
         );
@@ -1183,8 +1612,42 @@ export class UploadEngine {
                 ? (data.files as DeclaredFileAnswer[])
                 : [];
 
+        // A resumed page answers only for the files that are still this person's to finish.
+        const byId = new Map(files.map((file) => [file.id, file]));
+
         group.jobs.forEach((job, index) => {
-            const answer = files[index];
+            if (job.group !== group) {
+                // Declared again since, under another id.
+                return;
+            }
+
+            const answer = group.resumed
+                ? byId.get(job.serverId ?? '')
+                : files[index];
+
+            if (group.resumed && first) {
+                this.applyResumption(job, answer);
+
+                return;
+            }
+
+            const closed =
+                answer === undefined ||
+                (answer.state !== 'available' &&
+                    answer.upload === null &&
+                    answer.multipart === null);
+
+            if (
+                !first &&
+                closed &&
+                job.state === 'uploading' &&
+                job.multipart === null &&
+                !job.sent
+            ) {
+                this.fail(job, 'This upload is no longer open.', true);
+
+                return;
+            }
 
             if (answer === undefined) {
                 if (first) {
@@ -1199,11 +1662,15 @@ export class UploadEngine {
                 job.completeUrl = answer.complete_url;
                 job.abortUrl = answer.abort_url;
                 job.statusUrl = answer.status_url;
+                this.claim(answer.id);
             }
 
             if (job.state === 'canceled') {
                 if (first) {
-                    void this.api('POST', answer.abort_url, {});
+                    void this.api('POST', answer.abort_url, {}).then(() => {
+                        this.settle(answer.id);
+                        this.publishResume();
+                    });
                 }
 
                 return;
@@ -1225,6 +1692,8 @@ export class UploadEngine {
                     signed: new Map(),
                     signing: false,
                     completing: false,
+                    sentSinceCheck: false,
+                    confirmations: 0,
                     reconciled: true,
                 };
             }
@@ -1245,6 +1714,66 @@ export class UploadEngine {
                 job.resumeTo = 'uploading';
             }
         });
+
+        if (first) {
+            this.publishResume();
+        }
+    }
+
+    /** What SVC says of an unfinished upload being taken up: how to go on with it, or that it is over. */
+    private applyResumption(
+        job: Job,
+        answer: DeclaredFileAnswer | undefined,
+    ): void {
+        if (job.state === 'canceled') {
+            return;
+        }
+
+        if (answer?.state === 'available') {
+            this.endResume(job, FINISHED_SINCE, true);
+            this.announce(job.requestId);
+
+            return;
+        }
+
+        if (
+            answer === undefined ||
+            (answer.upload === null && answer.multipart === null)
+        ) {
+            this.refuseClosed(job);
+
+            return;
+        }
+
+        job.completeUrl = answer.complete_url;
+        job.abortUrl = answer.abort_url;
+        job.statusUrl = answer.status_url;
+        job.single = answer.upload;
+
+        if (answer.multipart !== null) {
+            job.multipart = {
+                partSize: answer.multipart.part_size,
+                partCount: answer.multipart.part_count,
+                partsUrl: answer.multipart.parts_url,
+                stored: new Map(),
+                signed: new Map(),
+                signing: false,
+                completing: false,
+                sentSinceCheck: false,
+                confirmations: 0,
+                reconciled: false,
+            };
+        }
+
+        // A small file with no hash to compare is sent whole, over whatever arrived before.
+        job.accepted = job.multipart === null && job.sha256 === null;
+        const next: UploadState = job.accepted ? 'uploading' : 'checking';
+
+        if (job.state === 'paused') {
+            job.resumeTo = next;
+        } else {
+            job.state = next;
+        }
     }
 
     private async sign(job: Job, parts: number[]): Promise<void> {
@@ -1278,58 +1807,216 @@ export class UploadEngine {
         this.changed();
     }
 
-    /** Ask SVC where a multipart upload stands, so only what storage lacks is sent again. */
+    /** The upload is over, but the file is in hand: Retry declares it afresh, with what it belonged to. */
+    private refuseClosed(job: Job): void {
+        job.accepted = true;
+        this.fail(job, NO_LONGER_OPEN, true);
+    }
+
+    /**
+     * Ask SVC where an upload stands, so only what storage lacks is sent again,
+     * and compare the file with any stored part this tab did not send. The
+     * first check of a resumed file also decides whether it is the same file:
+     * one difference and nothing of it is sent.
+     */
     private async check(job: Job): Promise<void> {
-        if (job.statusUrl === null) {
-            return;
-        }
-
         job.checking = true;
-        const outcome = await this.api('GET', job.statusUrl, {});
+        await this.checkAgainstStorage(job);
         job.checking = false;
+        this.changed();
+    }
 
-        if (job.state === 'canceled' || job.state === 'paused') {
-            return;
-        }
+    private async checkAgainstStorage(job: Job): Promise<void> {
+        const multipart = job.multipart;
+        let held: StoredPart[] = [];
+        let comparable = false;
 
-        const data = isRecord(outcome.data) ? outcome.data : null;
+        if (multipart !== null) {
+            const outcome = await this.api('GET', job.statusUrl as string, {});
 
-        if (!outcome.ok || data === null) {
-            this.fail(job, outcome.message, outcome.status === 404);
-            this.changed();
-
-            return;
-        }
-
-        if (data.state === 'available') {
-            this.finish(job);
-        } else if (data.state !== 'uploading' || !isRecord(data.multipart)) {
-            this.fail(job, 'This upload is no longer open.', true);
-        } else {
-            const multipart = job.multipart as Multipart;
-            const parts = Array.isArray(data.multipart.parts)
-                ? (data.multipart.parts as {
-                      part: number;
-                      etag: string;
-                      bytes: number;
-                  }[])
-                : [];
-            multipart.stored.clear();
-
-            for (const part of parts) {
-                // A part counts only whole: a short one is sent again.
-                if (
-                    part.bytes ===
-                    partBytes(job.file.size, multipart.partSize, part.part)
-                ) {
-                    multipart.stored.set(part.part, part.etag);
-                }
+            if (!isBeingChecked(job)) {
+                return;
             }
 
-            multipart.reconciled = true;
+            const data = isRecord(outcome.data) ? outcome.data : null;
+
+            if (!outcome.ok || data === null) {
+                if (job.accepted) {
+                    this.fail(job, outcome.message, outcome.status === 404);
+                } else if (outcome.status === 404) {
+                    this.refuseClosed(job);
+                } else {
+                    this.endResume(job, outcome.message, false);
+                }
+
+                return;
+            }
+
+            if (data.state === 'available') {
+                if (job.accepted) {
+                    this.finish(job);
+                } else {
+                    this.endResume(job, FINISHED_SINCE, true);
+                    this.announce(job.requestId);
+                }
+
+                return;
+            }
+
+            if (data.state !== 'uploading' || !isRecord(data.multipart)) {
+                if (data.state === 'uploading') {
+                    // Storage no longer holds it, so nothing can finish it: clear the record away.
+                    void this.api(
+                        'POST',
+                        job.abortUrl as string,
+                        {},
+                        this.deps.newKey(),
+                        true,
+                    );
+                }
+
+                this.refuseClosed(job);
+
+                return;
+            }
+
+            comparable = data.multipart.part_tag_digest === 'md5';
+            // A part counts only whole: a short one is sent again.
+            held = (
+                Array.isArray(data.multipart.parts)
+                    ? (data.multipart.parts as StoredPart[])
+                    : []
+            ).filter(
+                (part) =>
+                    part.bytes ===
+                    partBytes(job.file.size, multipart.partSize, part.part),
+            );
         }
 
-        this.changed();
+        const unknown = held.filter(
+            (part) => job.known.get(part.part) !== bareTag(part.etag),
+        );
+        const compared = comparable
+            ? unknown.filter((part) =>
+                  /^[0-9a-f]{32}$/i.test(bareTag(part.etag)),
+              )
+            : [];
+        const plan: FileCheckPlan = {
+            partSize: multipart?.partSize ?? job.file.size,
+            parts: compared.map((part) => ({
+                part: part.part,
+                md5: bareTag(part.etag),
+            })),
+            sha256: job.accepted ? null : job.sha256,
+        };
+        let result: FileCheckResult = { mismatched: [], sha256Matches: true };
+
+        if (plan.parts.length > 0 || plan.sha256 !== null) {
+            const read = await this.compare(job, plan);
+
+            if (read === 'stopped' || !isBeingChecked(job)) {
+                return;
+            }
+
+            if (read === 'unreadable') {
+                if (job.accepted) {
+                    this.fail(job, UNREADABLE);
+                } else {
+                    this.endResume(job, UNREADABLE, false);
+                }
+
+                return;
+            }
+
+            result = read;
+        }
+
+        if (
+            !job.accepted &&
+            (result.mismatched.length > 0 || !result.sha256Matches)
+        ) {
+            this.endResume(job, NOT_THE_FILE, false);
+
+            return;
+        }
+
+        job.accepted = true;
+
+        if (job.state === 'checking') {
+            job.state = 'uploading';
+        }
+
+        if (multipart === null) {
+            return;
+        }
+
+        // Tags that prove nothing are taken on trust only for a file that was
+        // declared here, or whose declared sha256 has just been matched.
+        const trusting = !job.resumed || job.sha256 !== null;
+        const proven = new Set(
+            compared
+                .map((part) => part.part)
+                .filter((part) => !result.mismatched.includes(part)),
+        );
+        const opaque = new Set(
+            unknown
+                .filter((part) => !compared.includes(part))
+                .map((part) => part.part),
+        );
+        multipart.stored.clear();
+
+        for (const { part, etag } of held) {
+            if (
+                job.known.get(part) === bareTag(etag) ||
+                proven.has(part) ||
+                (opaque.has(part) && trusting)
+            ) {
+                multipart.stored.set(part, etag);
+                job.known.set(part, bareTag(etag));
+            }
+        }
+
+        multipart.sentSinceCheck = false;
+        multipart.reconciled = true;
+    }
+
+    /** Read the file against `plan`, one file at a time across every upload. */
+    private async compare(
+        job: Job,
+        plan: FileCheckPlan,
+    ): Promise<FileCheckResult | 'stopped' | 'unreadable'> {
+        const abort = new AbortController();
+        job.checkAbort = abort;
+        job.checkedBytes = 0;
+        job.checkTotal = checkBytes(job.file.size, plan);
+        const before = this.checkTurn;
+        let done = () => {};
+        this.checkTurn = new Promise((resolve) => {
+            done = resolve;
+        });
+        await before;
+
+        try {
+            if (abort.signal.aborted) {
+                return 'stopped';
+            }
+
+            return await this.deps.checkFile(
+                job.file,
+                plan,
+                !job.accepted,
+                (bytes) => {
+                    job.checkedBytes = bytes;
+                    this.progressed();
+                },
+                abort.signal,
+            );
+        } catch {
+            return abort.signal.aborted ? 'stopped' : 'unreadable';
+        } finally {
+            job.checkAbort = null;
+            done();
+        }
     }
 
     private async completeMultipart(job: Job): Promise<void> {
@@ -1563,6 +2250,8 @@ export class UploadEngine {
                 );
             } else {
                 job.multipart.stored.set(part, etag);
+                job.multipart.sentSinceCheck = true;
+                job.known.set(part, bareTag(etag));
             }
         } else if (status === 429) {
             const delay = retryDelayMs(
@@ -1622,6 +2311,19 @@ export class UploadEngine {
     }
 }
 
+function declarationUrl(group: Group): string {
+    return group.resumed ? group.target.resumeUrl : group.target.declareUrl;
+}
+
+/** An entity tag without its quotes: storage lists it with them, some answers without. */
+function bareTag(etag: string): string {
+    return etag.trim().replace(/^"|"$/g, '');
+}
+
+function isBeingChecked(job: Job): boolean {
+    return job.state === 'uploading' || job.state === 'checking';
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
 }
@@ -1650,6 +2352,8 @@ function browserDeps(): UploadDeps {
         random: () => Math.random(),
         setTimeout: (callback, ms) => window.setTimeout(callback, ms),
         newKey: newIdempotencyKey,
+        checkFile: checkFileInWorker,
+        locks: browserTabLocks(),
     };
 }
 

@@ -1,4 +1,5 @@
 import type {
+    InterruptedUploadsProps,
     RequestFileItem,
     RequestFilesPanelProps,
     RequestFileUploadLimits,
@@ -154,6 +155,7 @@ export interface PortalRequestShowProps {
     actions: RequestAction[];
     proposal: RequestProposalCard | null; // null until one is sent and visible to this contact
     files: RequestFilesPanelProps | null; // null while request files are off
+    interrupted_uploads: InterruptedUploadsProps | null; // the viewer's own; null when they may not upload
     agent: RequestAgentHandoff | null;
     workspace_name: string;
 }
@@ -185,6 +187,7 @@ export interface RequestShowProps {
     comment_url: string | null;
     can_comment_internally: boolean;
     files: RequestFilesPanelProps | null; // null while request files are off
+    interrupted_uploads: InterruptedUploadsProps | null; // the viewer's own; null when they may not upload
     agent: RequestAgentHandoff | null;
     actions: RequestAction[];
     update_url: string | null; // /api/v1 requests.update: PATCH { ...fields, expected_version }

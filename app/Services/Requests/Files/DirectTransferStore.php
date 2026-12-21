@@ -18,6 +18,9 @@ use Carbon\CarbonImmutable;
  */
 interface DirectTransferStore
 {
+    /** A part's entity tag is the hex MD5 of its bytes. */
+    public const string TAG_DIGEST_MD5 = 'md5';
+
     /** A signed PUT for the whole object. The caller must send `Content-Type: $mediaType`. */
     public function presignPut(string $key, string $mediaType, int $bytes, CarbonImmutable $expires): SignedTransfer;
 
@@ -43,11 +46,20 @@ interface DirectTransferStore
     /**
      * The parts storage already holds for an open multipart upload, in
      * ascending part order: what a resumed upload need not send again (S3's
-     * ListParts). Empty when the upload is gone.
+     * ListParts). Empty when none has arrived; null when storage no longer holds
+     * the upload at all, so it can never be completed.
      *
-     * @return list<UploadedPart>
+     * @return list<UploadedPart>|null
      */
-    public function listParts(string $key, string $uploadId): array;
+    public function listParts(string $key, string $uploadId): ?array;
+
+    /**
+     * What a part's entity tag says about its bytes: {@see self::TAG_DIGEST_MD5}
+     * when it is their MD5, so an uploader who comes back can tell whether the
+     * file in hand is the one whose parts are stored; null when the tag is
+     * opaque and proves nothing (S3 with some server-side encryption).
+     */
+    public function partTagDigest(): ?string;
 
     /**
      * Abandon what storage still holds of transfers begun before `$before`

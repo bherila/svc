@@ -6,6 +6,9 @@ use App\Models\ClientProject;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Engagement\ProposalWorkflow;
+use App\Services\Requests\Files\DeclaredBatch;
+use App\Services\Requests\Files\RequestFileAudience;
+use App\Services\Requests\Files\RequestFileUploads;
 use App\Services\Requests\RequestActor;
 use App\Services\Requests\RequestDetails;
 use App\Services\Requests\RequestProposals;
@@ -103,6 +106,19 @@ $proposal = app(RequestProposals::class)->draft($owner, $proposed, RequestSide::
 ]);
 app(ProposalWorkflow::class)->send($proposal, $owner);
 
+// Uploads each side left unfinished, so both pages of the main request offer to resume them:
+// a large file, a small one and a folder, under names with nowhere to break.
+foreach ([[$owner, RequestFileAudience::Operator], [$contact, RequestFileAudience::Portal]] as [$uploader, $audience]) {
+    foreach ([
+        [null, [str_repeat('SyntheticUnbrokenVideoName', 8).'.mov' => 3000000000]],
+        [null, ['synthetic-notes.txt' => 1200]],
+        [str_repeat('SyntheticFolder', 10), [str_repeat('SyntheticFolder', 10).'/index.html' => 4000, str_repeat('SyntheticFolder', 10).'/'.str_repeat('SyntheticUnbrokenAsset', 9).'.png' => 90000]],
+    ] as [$rootName, $files]) {
+        app(RequestFileUploads::class)->declare($uploader, $main->refresh(), $audience, DeclaredBatch::fromInput(['root_name' => $rootName,
+            'files' => array_map(static fn (string $path, int $bytes): array => ['relative_path' => $path, 'bytes' => $bytes], array_keys($files), $files)]));
+    }
+}
+
 // Another whose proposal the client turned down, with the longest reason they can give.
 $turnedDown = $requests[4]->refresh();
 $turnedDown = $workflow->transition($turnedDown, $operator, RequestTransition::Review, $turnedDown->lock_version, null);
@@ -125,6 +141,9 @@ file_put_contents($runtime.'/fixture.json', json_encode([
     'portal_create' => route('portal.requests.create', [$company], absolute: false),
     'portal_show' => route('portal.requests.show', [$company, $main], absolute: false),
     'operator_proposal' => route('requests.show', [$workspace, $company, $proposed], absolute: false),
+    // Where scripts/layout/request-resume.mjs interrupts and resumes a real upload.
+    'portal_resume' => route('portal.requests.show', [$company, end($requests)], absolute: false),
+    'resume_uploads' => route('agent-api.v1.requests.uploads.store', [$workspace, end($requests)], absolute: false),
     'portal_proposal' => route('portal.requests.show', [$company, $proposed], absolute: false),
     'operator_declined' => route('requests.show', [$workspace, $company, $turnedDown], absolute: false),
     'operator_proposal_page' => route('clients.proposal', [$workspace, $company, $proposal], absolute: false),

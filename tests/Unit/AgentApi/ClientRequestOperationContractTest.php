@@ -45,6 +45,7 @@ final class ClientRequestOperationContractTest extends TestCase
         'requests.files.upload.complete' => ['POST', '/workspaces/{workspace}/requests/{request}/uploads/{file}/complete', 200, true, ['requests:write', 'files:write'], true],
         'requests.files.upload.abort' => ['POST', '/workspaces/{workspace}/requests/{request}/uploads/{file}/abort', 200, true, ['requests:write', 'files:write'], true],
         'requests.files.upload.complete_batch' => ['POST', '/workspaces/{workspace}/requests/{request}/uploads/complete', 200, true, ['requests:write', 'files:write'], true],
+        'requests.files.upload.resume' => ['POST', '/workspaces/{workspace}/requests/{request}/uploads/resume', 200, true, ['requests:write', 'files:write'], true],
         'requests.files.upload.status' => ['GET', '/workspaces/{workspace}/requests/{request}/uploads/{file}', 200, false, ['requests:write', 'files:write'], true],
     ];
 

@@ -17710,6 +17710,152 @@
                 "x-mcp-tool": "requests.files.upload.declare"
             }
         },
+        "/workspaces/{workspace}/requests/{request}/uploads/resume": {
+            "post": {
+                "operationId": "requests.files.upload.resume",
+                "description": "Take up again uploads the caller declared and never finished, by id, when the declaration's Idempotency-Key is gone: up to 1,000 files at once. Each open file answers as requests.files.upload.declare answered it: a fresh signed PUT for a small file, sent again whole, or a multipart file's part size and count, whose stored parts requests.files.upload.status lists so only the rest are sent. A file that has since been completed, aborted or failed answers with its state and nothing to send. Ids that are not the caller's uploads on this request, or were declared too long ago to finish (48 hours), are listed in missing. Check that you hold the same file before sending: same byte count, and stored parts that match (status part_tag_digest). Safe to repeat. Every URL returned is a signed secret that expires (expires_at, minutes from now): do not log, store or share it. No file content is ever returned here, and nothing is base64-encoded: fetch or send the bytes with your own HTTP client, straight to storage. A workspace member works the requests of the clients they reach (an owner or admin reaches every client; anyone else through the projects they hold) and reads internal notes; a client's portal contact asks, replies and withdraws on their own company's requests (a contact limited to some projects reaches those projects' requests and the ones they asked) and never reads an internal note or a file on one. A person who is both acts as the workspace unless side=client. Any other request, and any other workspace's, is answered as not found. Requires SVC_CLIENT_REQUESTS_ENABLED and SVC_REQUEST_FILES_ENABLED; while either is off the operation answers 404. Agent writes also need AGENT_API_WRITES_ENABLED, AGENT_API_REQUEST_WRITES_ENABLED and AGENT_API_FILE_WRITES_ENABLED.",
+                "security": [
+                    {
+                        "oauth2": [
+                            "requests:write",
+                            "files:write"
+                        ]
+                    },
+                    {
+                        "apiToken": []
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RequestFileResumeRequest"
+                            }
+                        }
+                    }
+                },
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/WorkspaceId"
+                    },
+                    {
+                        "name": "request",
+                        "in": "path",
+                        "required": true,
+                        "description": "The request's id, or its reference (REQ-0147).",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|REQ-[0-9]{1,8})$"
+                        }
+                    },
+                    {
+                        "name": "side",
+                        "in": "query",
+                        "description": "Act only as the workspace, or only as the client's portal contact. Left out, a workspace member who reaches the client acts as the workspace, and anyone else as the client's contact.",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "client",
+                                "workspace"
+                            ]
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/IdempotencyKey"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Each file as it now stands and how to send what is still open, and the ids that are missing",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/RequestFileResumeResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Not signed in, or the token is missing, expired or revoked.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "The token lacks a scope this operation needs.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "The workspace, client, request or file is not visible to the caller, or the feature is off. Agent writes also answer 404 while their write cutovers are off.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "The Idempotency-Key header is missing, the move or field is not allowed from where the request stands, or a field is invalid (`errors` names it).",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Too many requests (retry after Retry-After).",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "The version is stale, or the Idempotency-Key was already used with a different request, or the first request with it is still being processed.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                },
+                "x-agent-effect": "local_write",
+                "x-agent-idempotent": true,
+                "x-agent-write-safety": {
+                    "idempotency_key": "header_and_argument"
+                },
+                "x-agent-mcp-tool": "requests.files.upload.resume",
+                "x-svc-flags": [
+                    "AGENT_API_WRITES_ENABLED",
+                    "AGENT_API_REQUEST_WRITES_ENABLED",
+                    "AGENT_API_FILE_WRITES_ENABLED",
+                    "SVC_CLIENT_REQUESTS_ENABLED",
+                    "SVC_REQUEST_FILES_ENABLED"
+                ],
+                "x-mcp-tool": "requests.files.upload.resume"
+            }
+        },
         "/workspaces/{workspace}/requests/{request}/uploads/{file}/parts": {
             "post": {
                 "operationId": "requests.files.upload.sign_parts",
@@ -17868,7 +18014,7 @@
         "/workspaces/{workspace}/requests/{request}/uploads/{file}": {
             "get": {
                 "operationId": "requests.files.upload.status",
-                "description": "Where an upload the caller declared stands: its state and, for an open multipart upload, the parts storage already holds (part, ETag, bytes), so a resumed upload signs and sends only the missing parts and completes with the tags listed. Only the uploader may read it. A workspace member works the requests of the clients they reach (an owner or admin reaches every client; anyone else through the projects they hold) and reads internal notes; a client's portal contact asks, replies and withdraws on their own company's requests (a contact limited to some projects reaches those projects' requests and the ones they asked) and never reads an internal note or a file on one. A person who is both acts as the workspace unless side=client. Any other request, and any other workspace's, is answered as not found. Requires SVC_CLIENT_REQUESTS_ENABLED and SVC_REQUEST_FILES_ENABLED; while either is off the operation answers 404.",
+                "description": "Where an upload the caller declared stands: its state and, for an open multipart upload, the parts storage already holds (part, ETag, bytes), so a resumed upload signs and sends only the missing parts and completes with the tags listed. multipart is null for a file still uploading when storage no longer holds its upload: abort it and declare the file again. part_tag_digest md5 means each ETag is the MD5 of that part's bytes, so a stored part can be compared with the file in hand; null means the tags are opaque. Only the uploader may read it. A workspace member works the requests of the clients they reach (an owner or admin reaches every client; anyone else through the projects they hold) and reads internal notes; a client's portal contact asks, replies and withdraws on their own company's requests (a contact limited to some projects reaches those projects' requests and the ones they asked) and never reads an internal note or a file on one. A person who is both acts as the workspace unless side=client. Any other request, and any other workspace's, is answered as not found. Requires SVC_CLIENT_REQUESTS_ENABLED and SVC_REQUEST_FILES_ENABLED; while either is off the operation answers 404.",
                 "security": [
                     {
                         "oauth2": [
@@ -39792,6 +39938,150 @@
                     }
                 }
             },
+            "RequestFileResumeRequest": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "files": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 1000,
+                        "items": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                },
+                "required": [
+                    "files"
+                ]
+            },
+            "RequestFileResumeResponse": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "data"
+                ],
+                "properties": {
+                    "data": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                            "complete_batch_url",
+                            "files",
+                            "missing"
+                        ],
+                        "properties": {
+                            "complete_batch_url": {
+                                "type": "string"
+                            },
+                            "files": {
+                                "type": "array",
+                                "maxItems": 1000,
+                                "items": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                        "id",
+                                        "relative_path",
+                                        "bytes",
+                                        "media_type",
+                                        "state",
+                                        "upload",
+                                        "multipart",
+                                        "complete_url",
+                                        "abort_url",
+                                        "status_url"
+                                    ],
+                                    "properties": {
+                                        "id": {
+                                            "type": "string",
+                                            "format": "uuid"
+                                        },
+                                        "relative_path": {
+                                            "type": "string"
+                                        },
+                                        "bytes": {
+                                            "type": "integer",
+                                            "minimum": 0
+                                        },
+                                        "media_type": {
+                                            "type": "string"
+                                        },
+                                        "state": {
+                                            "type": "string",
+                                            "enum": [
+                                                "pending",
+                                                "uploading",
+                                                "available",
+                                                "failed",
+                                                "deleted"
+                                            ]
+                                        },
+                                        "upload": {
+                                            "oneOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/RequestFileTransfer"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        },
+                                        "multipart": {
+                                            "oneOf": [
+                                                {
+                                                    "type": "object",
+                                                    "additionalProperties": false,
+                                                    "required": [
+                                                        "part_size",
+                                                        "part_count",
+                                                        "parts_url"
+                                                    ],
+                                                    "properties": {
+                                                        "part_size": {
+                                                            "type": "integer",
+                                                            "minimum": 0
+                                                        },
+                                                        "part_count": {
+                                                            "type": "integer",
+                                                            "minimum": 1,
+                                                            "maximum": 10000
+                                                        },
+                                                        "parts_url": {
+                                                            "type": "string"
+                                                        }
+                                                    }
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        },
+                                        "complete_url": {
+                                            "type": "string"
+                                        },
+                                        "abort_url": {
+                                            "type": "string"
+                                        },
+                                        "status_url": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            },
+                            "missing": {
+                                "type": "array",
+                                "maxItems": 1000,
+                                "items": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
             "RequestFileTransfer": {
                 "type": "object",
                 "additionalProperties": false,
@@ -39880,6 +40170,7 @@
                                         "required": [
                                             "part_size",
                                             "part_count",
+                                            "part_tag_digest",
                                             "parts"
                                         ],
                                         "properties": {
@@ -39891,6 +40182,17 @@
                                                 "type": "integer",
                                                 "minimum": 1,
                                                 "maximum": 10000
+                                            },
+                                            "part_tag_digest": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ],
+                                                "enum": [
+                                                    "md5",
+                                                    null
+                                                ],
+                                                "description": "What each part's ETag is of the part's bytes: their MD5, or null when the tag is opaque."
                                             },
                                             "parts": {
                                                 "type": "array",

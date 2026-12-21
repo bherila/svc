@@ -7,6 +7,7 @@ import {
     formatFileBytes,
 } from '@/components/requests/files/file-tree';
 import type { FileTreeFolder } from '@/components/requests/files/file-tree';
+import { InterruptedUploads } from '@/components/requests/files/interrupted-uploads';
 import { RequestFileViewer } from '@/components/requests/files/request-file-viewer';
 import {
     checkSelection,
@@ -19,6 +20,7 @@ import {
 } from '@/components/requests/files/use-uploads';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type {
+    InterruptedUploadsProps,
     RequestFileItem,
     RequestFilesPanelProps,
 } from '@/types/request-files';
@@ -34,14 +36,19 @@ import type {
  * offers them a chooser; the files go up in the background (upload-store.ts)
  * and the tray shows them. The panel also tells the uploader where this
  * request's files go, so files chosen before the request existed start here.
+ * Uploads of the viewer's own that a reload or a closed tab cut off are offered
+ * again above the chooser (InterruptedUploads).
  */
 export function RequestFilesPanel({
     panel,
+    interrupted = null,
     requestId,
     requestLabel,
     navigate,
 }: {
     panel: RequestFilesPanelProps | null;
+    /** The viewer's own unfinished uploads to this request. */
+    interrupted?: InterruptedUploadsProps | null;
     /** The request's public id, as the uploader knows it. */
     requestId: string;
     /** What the upload tray calls the request, e.g. its reference. */
@@ -77,6 +84,12 @@ export function RequestFilesPanel({
                 </div>
             </CardHeader>
             <CardContent className="grid grid-cols-1 gap-2">
+                {target !== null && (
+                    <InterruptedUploads
+                        target={target}
+                        interrupted={interrupted}
+                    />
+                )}
                 {target !== null && (
                     <FileChooser
                         hint="Add files: drop them or a folder here, or"

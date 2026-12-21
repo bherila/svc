@@ -343,6 +343,26 @@ final class AgentClientRequestController extends Controller
         ]]);
     }
 
+    public function resumeUploads(Request $http, Workspace $workspace, string $request): JsonResponse
+    {
+        $mutation = $this->contexts->from($http);
+        [$found, $side] = $this->api->find($mutation->user, $workspace, $request, self::side($http));
+        $audience = RequestFileAudience::fromSide($side);
+        $input = $http->validate([
+            'files' => ['required', 'array', 'min:1', 'max:'.RequestFileLimits::MAX_FILES_PER_DECLARATION],
+            'files.*' => ['required', 'string', 'uuid'],
+        ]);
+        /** @var list<string> $ids */
+        $ids = array_values($input['files']);
+        $resumed = $this->uploads->resume($mutation->user, $found, $audience, $ids);
+
+        return response()->json(['data' => [
+            'complete_batch_url' => RequestFileRoutes::completeBatch($found, $audience),
+            'files' => array_map(fn (DeclaredUpload $upload): array => $this->presentUpload($found, $audience, $upload), $resumed['uploads']),
+            'missing' => $resumed['missing'],
+        ]], 200, ['Cache-Control' => self::NO_STORE]);
+    }
+
     public function uploadStatus(Request $http, Workspace $workspace, string $request, string $file): JsonResponse
     {
         $user = $this->reader($http);
@@ -355,6 +375,7 @@ final class AgentClientRequestController extends Controller
             'multipart' => $status['parts'] === null ? null : [
                 'part_size' => (int) $upload->part_size,
                 'part_count' => RequestFileLimits::fromConfig()->partCountFor($upload->bytes, (int) $upload->part_size),
+                'part_tag_digest' => $status['tagDigest'],
                 'parts' => array_map(static fn (UploadedPart $part): array => $part->toArray(), $status['parts']),
             ],
         ]], 200, ['Cache-Control' => self::NO_STORE]);

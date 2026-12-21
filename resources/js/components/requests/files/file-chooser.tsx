@@ -16,11 +16,18 @@ export function FileChooser({
     onPick,
     disabled = false,
     hint = 'Drop files or a folder here, or',
+    filesLabel = 'Choose files',
+    folderLabel = 'Choose a folder',
+    testId = 'choose',
     className,
 }: {
     onPick: (picked: PickedFile[], truncated: boolean) => void;
     disabled?: boolean;
     hint?: string;
+    /** What the buttons say, for a page with more than one chooser. */
+    filesLabel?: string;
+    folderLabel?: string;
+    testId?: string;
     className?: string;
 }) {
     const filesInput = useRef<HTMLInputElement>(null);
@@ -88,7 +95,7 @@ export function FileChooser({
                 onClick={() => filesInput.current?.click()}
             >
                 <FilePlusIcon aria-hidden="true" />
-                Choose files
+                {filesLabel}
             </Button>
             <Button
                 type="button"
@@ -98,14 +105,14 @@ export function FileChooser({
                 onClick={() => folderInput.current?.click()}
             >
                 <FolderPlusIcon aria-hidden="true" />
-                Choose a folder
+                {folderLabel}
             </Button>
             <input
                 ref={filesInput}
                 type="file"
                 multiple
                 hidden
-                data-testid="choose-files"
+                data-testid={`${testId}-files`}
                 onChange={(event) => fromInput(event.currentTarget)}
             />
             <input
@@ -113,7 +120,7 @@ export function FileChooser({
                 type="file"
                 multiple
                 hidden
-                data-testid="choose-folder"
+                data-testid={`${testId}-folder`}
                 onChange={(event) => fromInput(event.currentTarget)}
             />
         </div>

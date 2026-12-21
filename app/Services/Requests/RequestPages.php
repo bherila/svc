@@ -145,6 +145,7 @@ final class RequestPages
             'timeline' => $this->timeline($request, $viewer),
             'comment_url' => $viewer->commentUrl($request),
             'files' => $files,
+            'interrupted_uploads' => fn (): ?array => $this->files->interruptedUploads($user, $request, RequestFileAudience::Operator),
             'agent' => $this->agentHandoff($request, $files, route('mcp.setup', $workspace, absolute: false)),
             'can_comment_internally' => true,
             'actions' => $this->presenter->actions($request, $company, $viewer),
@@ -235,6 +236,7 @@ final class RequestPages
             'comment_url' => $request->status->isFinished() ? null : $viewer->commentUrl($request),
             'actions' => $this->presenter->actions($request, $company, $viewer),
             'files' => $files,
+            'interrupted_uploads' => fn (): ?array => $this->files->interruptedUploads($user, $request, RequestFileAudience::Portal),
             'agent' => $this->agentHandoff($request, $files, route('portal.mcp.setup', $company, absolute: false)),
             'workspace_name' => (string) $viewer->workspace->name,
         ];

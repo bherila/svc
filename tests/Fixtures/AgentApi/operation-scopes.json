@@ -2281,6 +2281,22 @@
             "mcp.switch:requests.files.upload.declare"
         ]
     },
+    "requests.files.upload.resume": {
+        "scopes": [
+            "requests:write",
+            "files:write"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.requests",
+            "agent.writes.files",
+            "svc.client_requests",
+            "svc.request_files",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:requests.files.upload.resume"
+        ]
+    },
     "requests.files.upload.sign_parts": {
         "scopes": [
             "requests:write",

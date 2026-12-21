@@ -198,6 +198,7 @@ export default function RequestShow({
     can_comment_internally: canCommentInternally,
     actions,
     files,
+    interrupted_uploads: interruptedUploads,
     agent,
     update_url: updateUrl,
     options,
@@ -323,6 +324,7 @@ export default function RequestShow({
                         />
                         <RequestFilesPanel
                             panel={files}
+                            interrupted={interruptedUploads}
                             requestId={request.id}
                             requestLabel={request.reference}
                         />
