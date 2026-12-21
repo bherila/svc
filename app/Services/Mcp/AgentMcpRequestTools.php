@@ -177,6 +177,16 @@ final class AgentMcpRequestTools
     }
 
     /** @return array<string, mixed> */
+    public function resumeUploads(#[Schema(format: 'uuid')] string $workspace_id,
+        #[Schema(pattern: self::REQUEST)] string $request_id,
+        #[Schema(minLength: 1, maxLength: 255)] string $idempotency_key,
+        RequestContext $request,
+        #[Schema(enum: ['client', 'workspace'])] ?string $side = null): array
+    {
+        return $this->write('requests.files.upload.resume', $workspace_id, $request_id, $idempotency_key, $request, $side);
+    }
+
+    /** @return array<string, mixed> */
     public function uploadStatus(#[Schema(format: 'uuid')] string $workspace_id,
         #[Schema(pattern: self::REQUEST)] string $request_id,
         #[Schema(format: 'uuid')] string $file_id,

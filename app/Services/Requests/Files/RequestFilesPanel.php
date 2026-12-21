@@ -7,6 +7,7 @@ use App\Models\ClientRequestComment;
 use App\Models\ClientRequestFile;
 use App\Models\User;
 use App\Support\Http\RateLimits;
+use App\Support\WorkspaceClock;
 
 /**
  * The `files` prop of a request's detail page (resources/js/types/request-files.ts,
@@ -23,7 +24,13 @@ final class RequestFilesPanel
     /** The most files one page carries; a larger request says how many more there are. */
     public const int MAX_LISTED = 2000;
 
-    public function __construct(private readonly RequestFileAccess $access) {}
+    /** The most unfinished uploads one page offers to resume; the rest follow once these are settled. */
+    public const int MAX_INTERRUPTED_LISTED = RequestFileLimits::MAX_FILES_PER_DECLARATION;
+
+    public function __construct(
+        private readonly RequestFileAccess $access,
+        private readonly WorkspaceClock $clock = new WorkspaceClock,
+    ) {}
 
     /** The most attachments the timeline of one page carries, across its comments. */
     public const int MAX_ATTACHMENTS_LISTED = 500;
@@ -42,8 +49,56 @@ final class RequestFilesPanel
             'upload' => $this->access->canUpload($viewer, $request, $audience) ? [
                 'declare_url' => RequestFileRoutes::declareUploads($request, $audience),
                 'complete_batch_url' => RequestFileRoutes::completeBatch($request, $audience),
+                'resume_url' => RequestFileRoutes::resumeUploads($request, $audience),
                 ...(self::uploadLimits() ?? []),
             ] : null,
+        ];
+    }
+
+    /**
+     * The `interrupted_uploads` prop: the viewer's own uploads to this request
+     * that were declared and never finished, oldest first, while they can still
+     * be resumed. A page that was reloaded offers them; one whose uploader is
+     * still sending them recognises them by id and does not. Nobody else's are
+     * ever listed, whoever asks: an unfinished file is its uploader's alone.
+     *
+     * Whether parts are stored is not asked here (that is a call to storage per
+     * file). Its own prop, so refreshing `files` as uploads finish does not
+     * read it again. Null while request files are off or the viewer may not upload.
+     *
+     * @return array{uploads: list<array{id: string, batch_id: string, root_name: string|null, comment_id: string|null, relative_path: string, name: string, bytes: int, sha256: string|null, in_parts: bool, resumable_until: string|null, abort_url: string}>, unlisted_count: int}|null
+     */
+    public function interruptedUploads(User $viewer, ClientRequest $request, RequestFileAudience $audience): ?array
+    {
+        if (! RequestFilesFeature::enabled() || ! $this->access->canUpload($viewer, $request, $audience)) {
+            return null;
+        }
+
+        $open = $this->access->ownUploads($viewer, $request, $audience)
+            ->whereIn('client_request_files.state', ClientRequestFile::OPEN_STATES)
+            ->where('client_request_files.created_at', '>=', ResumableUpload::offeredSince($this->clock->instant()));
+        $files = (clone $open)->with('batch')->orderBy('client_request_files.id')->limit(self::MAX_INTERRUPTED_LISTED)->get();
+        $comments = ClientRequestComment::query()
+            ->where('workspace_id', $request->workspace_id)
+            ->where('client_request_id', $request->id)
+            ->whereIn('id', $files->pluck('client_request_comment_id')->filter()->unique()->values()->all())
+            ->pluck('public_id', 'id');
+
+        $uploads = [];
+        foreach ($files as $file) {
+            $comment = $comments->get((int) $file->client_request_comment_id);
+            $uploads[] = ResumableUpload::item(
+                $file,
+                (string) $file->batch?->public_id,
+                $file->batch?->root_name,
+                is_string($comment) ? $comment : null,
+                RequestFileRoutes::upload($request, $audience, 'abort', $file->public_id),
+            );
+        }
+
+        return [
+            'uploads' => $uploads,
+            'unlisted_count' => count($uploads) < self::MAX_INTERRUPTED_LISTED ? 0 : max(0, (clone $open)->count() - count($uploads)),
         ];
     }
 

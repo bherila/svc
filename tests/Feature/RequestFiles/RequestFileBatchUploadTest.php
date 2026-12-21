@@ -250,6 +250,7 @@ final class RequestFileBatchUploadTest extends TestCase
         self::assertSame([
             'declare_url' => RequestFileRoutes::declareUploads($this->request, RequestFileAudience::Portal),
             'complete_batch_url' => RequestFileRoutes::completeBatch($this->request, RequestFileAudience::Portal),
+            'resume_url' => RequestFileRoutes::resumeUploads($this->request, RequestFileAudience::Portal),
             'max_file_bytes' => (int) config('svc.request_files.max_file_bytes'),
             'max_files_per_declaration' => 1000,
             'max_files_per_completion' => 100,

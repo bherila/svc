@@ -2589,6 +2589,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    '/workspaces/{workspace}/requests/{request}/uploads/resume': {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Take up again uploads the caller declared and never finished, by id, when the declaration's Idempotency-Key is gone: up to 1,000 files at once. Each open file answers as requests.files.upload.declare answered it: a fresh signed PUT for a small file, sent again whole, or a multipart file's part size and count, whose stored parts requests.files.upload.status lists so only the rest are sent. A file that has since been completed, aborted or failed answers with its state and nothing to send. Ids that are not the caller's uploads on this request, or were declared too long ago to finish (48 hours), are listed in missing. Check that you hold the same file before sending: same byte count, and stored parts that match (status part_tag_digest). Safe to repeat. Every URL returned is a signed secret that expires (expires_at, minutes from now): do not log, store or share it. No file content is ever returned here, and nothing is base64-encoded: fetch or send the bytes with your own HTTP client, straight to storage. A workspace member works the requests of the clients they reach (an owner or admin reaches every client; anyone else through the projects they hold) and reads internal notes; a client's portal contact asks, replies and withdraws on their own company's requests (a contact limited to some projects reaches those projects' requests and the ones they asked) and never reads an internal note or a file on one. A person who is both acts as the workspace unless side=client. Any other request, and any other workspace's, is answered as not found. Requires SVC_CLIENT_REQUESTS_ENABLED and SVC_REQUEST_FILES_ENABLED; while either is off the operation answers 404. Agent writes also need AGENT_API_WRITES_ENABLED, AGENT_API_REQUEST_WRITES_ENABLED and AGENT_API_FILE_WRITES_ENABLED. */
+        post: operations['requests.files.upload.resume'];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     '/workspaces/{workspace}/requests/{request}/uploads/{file}/parts': {
         parameters: {
             query?: never;
@@ -2613,7 +2630,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Where an upload the caller declared stands: its state and, for an open multipart upload, the parts storage already holds (part, ETag, bytes), so a resumed upload signs and sends only the missing parts and completes with the tags listed. Only the uploader may read it. A workspace member works the requests of the clients they reach (an owner or admin reaches every client; anyone else through the projects they hold) and reads internal notes; a client's portal contact asks, replies and withdraws on their own company's requests (a contact limited to some projects reaches those projects' requests and the ones they asked) and never reads an internal note or a file on one. A person who is both acts as the workspace unless side=client. Any other request, and any other workspace's, is answered as not found. Requires SVC_CLIENT_REQUESTS_ENABLED and SVC_REQUEST_FILES_ENABLED; while either is off the operation answers 404. */
+        /** @description Where an upload the caller declared stands: its state and, for an open multipart upload, the parts storage already holds (part, ETag, bytes), so a resumed upload signs and sends only the missing parts and completes with the tags listed. multipart is null for a file still uploading when storage no longer holds its upload: abort it and declare the file again. part_tag_digest md5 means each ETag is the MD5 of that part's bytes, so a stored part can be compared with the file in hand; null means the tags are opaque. Only the uploader may read it. A workspace member works the requests of the clients they reach (an owner or admin reaches every client; anyone else through the projects they hold) and reads internal notes; a client's portal contact asks, replies and withdraws on their own company's requests (a contact limited to some projects reaches those projects' requests and the ones they asked) and never reads an internal note or a file on one. A person who is both acts as the workspace unless side=client. Any other request, and any other workspace's, is answered as not found. Requires SVC_CLIENT_REQUESTS_ENABLED and SVC_REQUEST_FILES_ENABLED; while either is off the operation answers 404. */
         get: operations['requests.files.upload.status'];
         put?: never;
         post?: never;
@@ -7340,6 +7357,38 @@ export interface components {
         RequestFileResponse: {
             data: components['schemas']['RequestFile'];
         };
+        RequestFileResumeRequest: {
+            files: string[];
+        };
+        RequestFileResumeResponse: {
+            data: {
+                complete_batch_url: string;
+                files: {
+                    /** Format: uuid */
+                    id: string;
+                    relative_path: string;
+                    bytes: number;
+                    media_type: string;
+                    /** @enum {string} */
+                    state:
+                        | 'pending'
+                        | 'uploading'
+                        | 'available'
+                        | 'failed'
+                        | 'deleted';
+                    upload: components['schemas']['RequestFileTransfer'] | null;
+                    multipart: {
+                        part_size: number;
+                        part_count: number;
+                        parts_url: string;
+                    } | null;
+                    complete_url: string;
+                    abort_url: string;
+                    status_url: string;
+                }[];
+                missing: string[];
+            };
+        };
         RequestFileTransfer: {
             /** @enum {string} */
             method: 'GET' | 'PUT';
@@ -7368,6 +7417,11 @@ export interface components {
                 multipart: {
                     part_size: number;
                     part_count: number;
+                    /**
+                     * @description What each part's ETag is of the part's bytes: their MD5, or null when the tag is opaque.
+                     * @enum {string|null}
+                     */
+                    part_tag_digest: 'md5' | null;
                     parts: {
                         part: number;
                         etag: string;
@@ -19612,6 +19666,94 @@ export interface operations {
                 };
                 content: {
                     'application/json': components['schemas']['RequestFileDeclarationResponse'];
+                };
+            };
+            /** @description Not signed in, or the token is missing, expired or revoked. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description The token lacks a scope this operation needs. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description The workspace, client, request or file is not visible to the caller, or the feature is off. Agent writes also answer 404 while their write cutovers are off. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description The version is stale, or the Idempotency-Key was already used with a different request, or the first request with it is still being processed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description The Idempotency-Key header is missing, the move or field is not allowed from where the request stands, or a field is invalid (`errors` names it). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests (retry after Retry-After). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            default: components['responses']['Error'];
+        };
+    };
+    'requests.files.upload.resume': {
+        parameters: {
+            query?: {
+                /** @description Act only as the workspace, or only as the client's portal contact. Left out, a workspace member who reaches the client acts as the workspace, and anyone else as the client's contact. */
+                side?: 'client' | 'workspace';
+            };
+            header: {
+                'Idempotency-Key': components['parameters']['IdempotencyKey'];
+            };
+            path: {
+                workspace: components['parameters']['WorkspaceId'];
+                /** @description The request's id, or its reference (REQ-0147). */
+                request: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                'application/json': components['schemas']['RequestFileResumeRequest'];
+            };
+        };
+        responses: {
+            /** @description Each file as it now stands and how to send what is still open, and the ids that are missing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['RequestFileResumeResponse'];
                 };
             };
             /** @description Not signed in, or the token is missing, expired or revoked. */

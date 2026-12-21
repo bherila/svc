@@ -3,6 +3,7 @@
 namespace App\Services\AgentApi\Operations;
 
 use App\Services\Requests\ClientRequestApi;
+use App\Services\Requests\Files\DirectTransferStore;
 use App\Services\Requests\Files\RequestFileLimits;
 use App\Services\Requests\Files\RequestFilePreview;
 use App\Services\Requests\Files\RequestFilesPanel;
@@ -61,6 +62,7 @@ final class ClientRequestOperations
         'requests.files.upload.complete' => ['requests.uploads.complete', '/workspaces/{workspace}/requests/{request}/uploads/{file}/complete', [200]],
         'requests.files.upload.abort' => ['requests.uploads.abort', '/workspaces/{workspace}/requests/{request}/uploads/{file}/abort', [200]],
         'requests.files.upload.complete_batch' => ['requests.uploads.complete-batch', '/workspaces/{workspace}/requests/{request}/uploads/complete', [200]],
+        'requests.files.upload.resume' => ['requests.uploads.resume', '/workspaces/{workspace}/requests/{request}/uploads/resume', [200]],
         'requests.files.upload.status' => ['requests.uploads.show', '/workspaces/{workspace}/requests/{request}/uploads/{file}', [200]],
     ];
 
@@ -81,6 +83,7 @@ final class ClientRequestOperations
         'requests.files.upload.complete' => ['completeUpload', 'Complete request file upload', 'POST', 'RequestFileResponse', 'RequestFileCompleteRequest'],
         'requests.files.upload.abort' => ['abortUpload', 'Abort request file upload', 'POST', 'RequestFileResponse', 'RequestFileAbortRequest'],
         'requests.files.upload.complete_batch' => ['completeUploads', 'Complete request file uploads', 'POST', 'RequestFileBatchCompletionResponse', 'RequestFileBatchCompletionRequest'],
+        'requests.files.upload.resume' => ['resumeUploads', 'Resume request file uploads', 'POST', 'RequestFileResumeResponse', 'RequestFileResumeRequest'],
         'requests.files.upload.status' => ['uploadStatus', 'Get request file upload status', 'GET', 'RequestFileUploadStatusResponse', null],
     ];
 
@@ -94,7 +97,7 @@ final class ClientRequestOperations
     public const array FILE_OPERATIONS = [
         'requests.files.download_urls', 'requests.files.upload.declare', 'requests.files.upload.sign_parts',
         'requests.files.upload.complete', 'requests.files.upload.abort', 'requests.files.upload.complete_batch',
-        'requests.files.upload.status',
+        'requests.files.upload.resume', 'requests.files.upload.status',
     ];
 
     /** The list's `assignee` filter: the caller's own, nobody's, or a workspace membership id. */
@@ -122,6 +125,7 @@ final class ClientRequestOperations
         'requests.files.upload.complete' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::FILES_WRITE],
         'requests.files.upload.abort' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::FILES_WRITE],
         'requests.files.upload.complete_batch' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::FILES_WRITE],
+        'requests.files.upload.resume' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::FILES_WRITE],
         // A read, but of the caller's own upload in progress: only an uploader holds one.
         'requests.files.upload.status' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::FILES_WRITE],
     ];
@@ -145,7 +149,8 @@ final class ClientRequestOperations
             'RequestFileDeclarationRequest', 'RequestFileDeclarationResponse',
             'RequestFilePartsRequest', 'RequestFilePartsResponse',
             'RequestFileCompleteRequest', 'RequestFileAbortRequest', 'RequestFileResponse',
-            'RequestFileBatchCompletionRequest', 'RequestFileBatchCompletionResponse', 'RequestFileUploadStatusResponse',
+            'RequestFileBatchCompletionRequest', 'RequestFileBatchCompletionResponse',
+            'RequestFileResumeRequest', 'RequestFileResumeResponse', 'RequestFileUploadStatusResponse',
         ];
     }
 
@@ -175,7 +180,8 @@ final class ClientRequestOperations
             'requests.files.upload.complete' => 'Finish an upload the caller declared: for a multipart upload send every part with its ETag; for a single PUT send nothing. Storage is checked against the declaration: the file becomes available, or, when the byte count is wrong or nothing arrived, the object is removed, the file fails and the call is refused with 422 (declare it again to retry). Completing an available file answers with it. Only the uploader may complete. '.$who.' '.$fileWriteFlag,
             'requests.files.upload.abort' => 'Cancel an upload the caller declared and remove whatever already reached storage. Repeating it answers with the deleted file. Only the uploader may abort. '.$who.' '.$fileWriteFlag,
             'requests.files.upload.complete_batch' => 'Finish up to 100 single-PUT uploads the caller declared, in one call: each file is checked against its declaration as requests.files.upload.complete checks it, and settled on its own. Each answers with its state and error: null when it is available, otherwise why (a wrong byte count or nothing arrived: the file failed, declare it again to retry; a multipart file: complete it on its own). Ids that are not the caller\'s open or available uploads are listed in missing. Completing an available file answers with it. Safe to repeat. '.$who.' '.$fileWriteFlag,
-            'requests.files.upload.status' => 'Where an upload the caller declared stands: its state and, for an open multipart upload, the parts storage already holds (part, ETag, bytes), so a resumed upload signs and sends only the missing parts and completes with the tags listed. Only the uploader may read it. '.$who.' '.$fileFlag,
+            'requests.files.upload.resume' => 'Take up again uploads the caller declared and never finished, by id, when the declaration\'s Idempotency-Key is gone: up to 1,000 files at once. Each open file answers as requests.files.upload.declare answered it: a fresh signed PUT for a small file, sent again whole, or a multipart file\'s part size and count, whose stored parts requests.files.upload.status lists so only the rest are sent. A file that has since been completed, aborted or failed answers with its state and nothing to send. Ids that are not the caller\'s uploads on this request, or were declared too long ago to finish (48 hours), are listed in missing. Check that you hold the same file before sending: same byte count, and stored parts that match (status part_tag_digest). Safe to repeat. '.$secrets.' '.$who.' '.$fileWriteFlag,
+            'requests.files.upload.status' => 'Where an upload the caller declared stands: its state and, for an open multipart upload, the parts storage already holds (part, ETag, bytes), so a resumed upload signs and sends only the missing parts and completes with the tags listed. multipart is null for a file still uploading when storage no longer holds its upload: abort it and declare the file again. part_tag_digest md5 means each ETag is the MD5 of that part\'s bytes, so a stored part can be compared with the file in hand; null means the tags are opaque. Only the uploader may read it. '.$who.' '.$fileFlag,
         ];
         $errors = [
             401 => 'Not signed in, or the token is missing, expired or revoked.',
@@ -217,6 +223,7 @@ final class ClientRequestOperations
             'RequestFileResponse' => 'The file as it now stands',
             'ClientRequestCommentResponse' => 'The request as the caller\'s side sees it, and the new comment',
             'RequestFileBatchCompletionResponse' => 'Each file as it now stands, and the ids that are missing',
+            'RequestFileResumeResponse' => 'Each file as it now stands and how to send what is still open, and the ids that are missing',
             'RequestFileUploadStatusResponse' => 'The upload as it now stands, with the parts storage holds',
         ];
 
@@ -229,7 +236,7 @@ final class ClientRequestOperations
             } elseif ($id !== 'requests.list') {
                 $parameters[] = $requestPath;
             }
-            if (str_starts_with($id, 'requests.files.upload.') && ! in_array($id, ['requests.files.upload.declare', 'requests.files.upload.complete_batch'], true)) {
+            if (str_starts_with($id, 'requests.files.upload.') && ! in_array($id, ['requests.files.upload.declare', 'requests.files.upload.complete_batch', 'requests.files.upload.resume'], true)) {
                 $parameters[] = $filePath;
             }
             if (! in_array($id, ['requests.options', 'requests.work_destinations'], true)) {
@@ -332,6 +339,19 @@ final class ClientRequestOperations
         ], ['part' => ['type' => 'integer', 'minimum' => 1, 'maximum' => RequestFileLimits::MAX_PARTS]]);
         $fileStates = ['type' => 'string', 'enum' => ['pending', 'uploading', 'available', 'failed', 'deleted']];
         $file = self::object(['id' => $uuid, 'relative_path' => $text, 'bytes' => $int, 'media_type' => $text, 'state' => $fileStates]);
+        // A declared file and how to send it: one signed PUT, or a multipart upload's parameters, or neither once it is not open.
+        $sendable = self::object([
+            'id' => $uuid, 'relative_path' => $text, 'bytes' => $int, 'media_type' => $text, 'state' => $fileStates,
+            'upload' => ['oneOf' => [$ref('RequestFileTransfer'), ['type' => 'null']]],
+            'multipart' => ['oneOf' => [self::object([
+                'part_size' => $int,
+                'part_count' => ['type' => 'integer', 'minimum' => 1, 'maximum' => RequestFileLimits::MAX_PARTS],
+                'parts_url' => $text,
+            ]), ['type' => 'null']]],
+            'complete_url' => $text,
+            'abort_url' => $text,
+            'status_url' => $text,
+        ]);
         $partNumber = ['type' => 'integer', 'minimum' => 1, 'maximum' => RequestFileLimits::MAX_PARTS];
 
         return match ($component) {
@@ -485,18 +505,7 @@ final class ClientRequestOperations
             'RequestFileDeclarationResponse' => self::object(['data' => self::object([
                 'batch' => self::object(['id' => $uuid]),
                 'complete_batch_url' => $text,
-                'files' => ['type' => 'array', 'maxItems' => RequestFileLimits::MAX_FILES_PER_DECLARATION, 'items' => self::object([
-                    'id' => $uuid, 'relative_path' => $text, 'bytes' => $int, 'media_type' => $text, 'state' => $fileStates,
-                    'upload' => ['oneOf' => [$ref('RequestFileTransfer'), ['type' => 'null']]],
-                    'multipart' => ['oneOf' => [self::object([
-                        'part_size' => $int,
-                        'part_count' => ['type' => 'integer', 'minimum' => 1, 'maximum' => RequestFileLimits::MAX_PARTS],
-                        'parts_url' => $text,
-                    ]), ['type' => 'null']]],
-                    'complete_url' => $text,
-                    'abort_url' => $text,
-                    'status_url' => $text,
-                ])],
+                'files' => ['type' => 'array', 'maxItems' => RequestFileLimits::MAX_FILES_PER_DECLARATION, 'items' => $sendable],
             ])]),
             'RequestFilePartsRequest' => self::request([
                 'parts' => ['type' => 'array', 'minItems' => 1, 'maxItems' => RequestFileLimits::MAX_PARTS_PER_SIGNING, 'items' => $partNumber],
@@ -522,11 +531,20 @@ final class ClientRequestOperations
                 ])],
                 'missing' => ['type' => 'array', 'maxItems' => RequestFileLimits::MAX_FILES_PER_COMPLETION, 'items' => $uuid],
             ])]),
+            'RequestFileResumeRequest' => self::request([
+                'files' => ['type' => 'array', 'minItems' => 1, 'maxItems' => RequestFileLimits::MAX_FILES_PER_DECLARATION, 'items' => $uuid],
+            ], ['files']),
+            'RequestFileResumeResponse' => self::object(['data' => self::object([
+                'complete_batch_url' => $text,
+                'files' => ['type' => 'array', 'maxItems' => RequestFileLimits::MAX_FILES_PER_DECLARATION, 'items' => $sendable],
+                'missing' => ['type' => 'array', 'maxItems' => RequestFileLimits::MAX_FILES_PER_DECLARATION, 'items' => $uuid],
+            ])]),
             'RequestFileUploadStatusResponse' => self::object(['data' => self::object([
                 'id' => $uuid, 'relative_path' => $text, 'bytes' => $int, 'media_type' => $text, 'state' => $fileStates,
                 'multipart' => ['oneOf' => [self::object([
                     'part_size' => $int,
                     'part_count' => ['type' => 'integer', 'minimum' => 1, 'maximum' => RequestFileLimits::MAX_PARTS],
+                    'part_tag_digest' => ['type' => ['string', 'null'], 'enum' => [DirectTransferStore::TAG_DIGEST_MD5, null], 'description' => 'What each part\'s ETag is of the part\'s bytes: their MD5, or null when the tag is opaque.'],
                     'parts' => ['type' => 'array', 'maxItems' => RequestFileLimits::MAX_PARTS, 'items' => self::object([
                         'part' => $partNumber, 'etag' => $text, 'bytes' => $int,
                     ])],

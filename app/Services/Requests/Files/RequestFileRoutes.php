@@ -3,7 +3,6 @@
 namespace App\Services\Requests\Files;
 
 use App\Models\ClientRequest;
-use App\Models\Workspace;
 
 /**
  * Finished URLs for a request's file operations on the agent API
@@ -30,6 +29,12 @@ final class RequestFileRoutes
         return route('agent-api.v1.requests.uploads.complete-batch', self::parameters($request, $audience), absolute: false);
     }
 
+    /** Taking up unfinished uploads again (requests.files.upload.resume). */
+    public static function resumeUploads(ClientRequest $request, RequestFileAudience $audience): string
+    {
+        return route('agent-api.v1.requests.uploads.resume', self::parameters($request, $audience), absolute: false);
+    }
+
     /**
      * One file's protocol URL: `parts`, `complete`, `abort`, or `show` (its status).
      */
@@ -41,8 +46,11 @@ final class RequestFileRoutes
     /** @return array<string, string> */
     private static function parameters(ClientRequest $request, RequestFileAudience $audience): array
     {
+        // Kept on the request: a page or a declaration names several URLs for each of up to a thousand files.
+        $request->loadMissing('workspace');
+
         return [
-            'workspace' => (string) Workspace::query()->whereKey($request->workspace_id)->value('public_id'),
+            'workspace' => (string) $request->workspace?->public_id,
             'request' => $request->public_id,
             'side' => $audience->side()->value,
         ];
