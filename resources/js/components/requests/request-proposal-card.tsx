@@ -1,5 +1,8 @@
 import { Link } from '@inertiajs/react';
-import { EngagementAction } from '@/components/agreements/engagement-actions';
+import {
+    EngagementAction,
+    WITHDRAW_DESCRIPTION,
+} from '@/components/agreements/engagement-actions';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatDay } from '@/lib/datetime';
@@ -11,8 +14,9 @@ import type { RequestProposalCard as Proposal } from '@/types/requests';
  * The request's proposal, on either side's request page: what it comes to,
  * how it bills, and where to open it. Every link arrives finished from the
  * server: the team's proposal page, or the page the client reviews and signs
- * it on. A manager holding a draft can send it from here; accepting happens
- * where every proposal is accepted.
+ * it on. A manager can send a draft from here, and withdraw a proposal the
+ * client has not answered; accepting and declining happen where every proposal
+ * is answered.
  */
 export function RequestProposalCard({
     proposal,
@@ -72,6 +76,14 @@ export function RequestProposalCard({
                         </div>
                     )}
                 </dl>
+                {proposal.decline_reason !== null && (
+                    <p className="wrap-anywhere whitespace-pre-line">
+                        <span className="text-muted-foreground">
+                            Declined because:
+                        </span>{' '}
+                        {proposal.decline_reason}
+                    </p>
+                )}
                 <div className="flex flex-wrap items-center gap-3">
                     {proposal.url !== null && (
                         <Link
@@ -89,6 +101,14 @@ export function RequestProposalCard({
                             version={proposal.send.version}
                             label="Send proposal"
                             description="The client can then review and accept it from their portal, and this request waits on them."
+                        />
+                    )}
+                    {proposal.withdraw !== null && (
+                        <EngagementAction
+                            href={proposal.withdraw.href}
+                            version={proposal.withdraw.version}
+                            label="Withdraw proposal"
+                            description={WITHDRAW_DESCRIPTION}
                         />
                     )}
                 </div>

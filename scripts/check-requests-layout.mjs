@@ -57,11 +57,26 @@ const SCREENS = [
     { key: 'workspace_filtered', portal: false },
     { key: 'client_index', portal: false },
     { key: 'operator_show', portal: false, approve: true, assign: true },
-    { key: 'operator_proposal', portal: false, proposal: true },
+    {
+        key: 'operator_proposal',
+        portal: false,
+        proposal: true,
+        confirm: 'Withdraw proposal',
+    },
+    { key: 'operator_declined', portal: false, proposal: true },
+    {
+        key: 'operator_proposal_page',
+        portal: false,
+        confirm: 'Withdraw proposal',
+    },
+    { key: 'operator_declined_page', portal: false },
+    { key: 'client_agreements', portal: false },
     { key: 'portal_index', portal: true },
     { key: 'portal_create', portal: true },
     { key: 'portal_show', portal: true },
     { key: 'portal_proposal', portal: true, proposal: true },
+    { key: 'portal_proposal_page', portal: true, confirm: 'Decline proposal' },
+    { key: 'portal_declined_page', portal: true },
 ];
 
 try {
@@ -114,6 +129,8 @@ try {
         SVC_LAYOUT_RUNTIME: runtime,
         SVC_CLIENT_REQUESTS_ENABLED: 'true',
         SVC_REQUEST_FILES_ENABLED: 'true',
+        AGENT_API_WRITES_ENABLED: 'true',
+        AGENT_API_PROPOSAL_WRITES_ENABLED: 'true',
     };
     function run(command, args) {
         const result = spawnSync(command, args, {
@@ -219,6 +236,31 @@ $app->handleRequest(Illuminate\\Http\\Request::capture());
                 await expect(
                     page.getByText('Valid until', { exact: true }),
                 ).toBeVisible();
+            }
+
+            // The act a proposal can fall through by asks before it posts.
+            if (screen.confirm) {
+                await page
+                    .getByRole('button', { name: screen.confirm, exact: true })
+                    .first()
+                    .click();
+                const dialog = page.getByRole('dialog');
+                await expect(dialog).toBeVisible();
+                const reason = dialog.getByRole('textbox');
+
+                if (screen.portal) {
+                    await reason.fill('SyntheticUnbrokenReason'.repeat(40));
+                }
+
+                await shoot(page, {
+                    animations: 'disabled',
+                    path: path.join(
+                        artifacts,
+                        `${screen.key}-confirm-${width}.png`,
+                    ),
+                });
+                await page.keyboard.press('Escape');
+                await expect(dialog).toHaveCount(0);
             }
 
             if (screen.assign) {
