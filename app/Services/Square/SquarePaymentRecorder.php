@@ -37,11 +37,8 @@ final class SquarePaymentRecorder
             if ($active === null) {
                 throw new DomainException('The Square invoice link changed during reconciliation.');
             }
-            $data = ReceivedPaymentData::from([
-                'amount' => $facts->amount, 'currency' => $facts->currency,
-                'received_on' => $facts->receivedAt->setTimezone($workspace->timezone ?? (string) config('app.timezone', 'UTC'))->toDateString(),
-                'method' => 'square',
-            ]);
+            $data = ReceivedPaymentData::fromProvider($facts->amount, $facts->currency,
+                $facts->receivedAt->setTimezone($workspace->timezone ?? (string) config('app.timezone', 'UTC')), 'square');
             $this->received->recordProvider($workspace, $invoice, $data, new ReceivedPaymentProvider('square', $facts->id));
         });
 

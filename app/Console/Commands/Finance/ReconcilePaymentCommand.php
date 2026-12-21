@@ -8,6 +8,7 @@ use App\Services\Finance\FinanceReconciliationOperations;
 use App\Support\Finance\FinanceCaller;
 use App\Support\Finance\ReconciliationAllocation;
 use App\Support\Finance\ReconciliationTarget;
+use App\Support\WorkspaceClock;
 
 /** The console twin of `finance.reconciliations.upsert`; see {@see FinanceCommand}. */
 class ReconcilePaymentCommand extends FinanceMutationCommand
@@ -36,11 +37,12 @@ class ReconcilePaymentCommand extends FinanceMutationCommand
         if ($this->option('reconciled-on') !== null) {
             $input['reconciled_on'] = (string) $this->option('reconciled-on');
         }
+        $target = ReconciliationTarget::of((string) $this->argument('payment'), (string) $this->argument('system'), (string) $this->argument('transaction'));
         $allocation = $operations->upsert(
             $caller,
             $workspace,
-            ReconciliationTarget::of((string) $this->argument('payment'), (string) $this->argument('system'), (string) $this->argument('transaction')),
-            ReconciliationAllocation::fromInput($input),
+            $target,
+            ReconciliationAllocation::fromInput($input, app(WorkspaceClock::class)->today($workspace), storedReconciledOn: $operations->reconciledOn($caller, $workspace, $target)),
         );
 
         return ['created' => $allocation->wasRecentlyCreated, 'data' => (new PaymentReconciliationResource($allocation))->resolve()];

@@ -18,10 +18,6 @@
         "app/Http/Requests/Engagement/StoreProposalRequest.php::valid_until",
         "app/Http/Requests/Engagement/UpdateAgreementRequest.php::ends_on",
         "app/Http/Requests/Engagement/UpdateAgreementRequest.php::starts_on",
-        "app/Services/AgentApi/AgentClientMutationAction.php::ends_on",
-        "app/Services/AgentApi/AgentExpenseMutationAction.php::spent_on",
-        "app/Services/AgentApi/CorrectPaymentAction.php::body.received_on",
-        "app/Support/Billing/ReceivedPaymentData.php::received_on",
-        "app/Support/Finance/ReconciliationAllocation.php::reconciled_on"
+        "app/Services/AgentApi/AgentClientMutationAction.php::ends_on"
     ]
 }

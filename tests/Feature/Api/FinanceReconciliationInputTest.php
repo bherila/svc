@@ -9,6 +9,7 @@ use App\Support\Finance\FinanceDoor;
 use App\Support\Finance\FinancePaymentQuery;
 use App\Support\Finance\ReconciliationAllocation;
 use App\Support\Finance\ReconciliationTarget;
+use Carbon\CarbonImmutable;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\PersonalAccessToken;
 use Laravel\Sanctum\TransientToken;
@@ -92,7 +93,7 @@ final class FinanceReconciliationInputTest extends TestCase
 
     public function test_an_allocation_that_does_not_say_leaves_its_activity_to_the_allocation(): void
     {
-        $allocation = ReconciliationAllocation::fromInput(['allocated_amount' => '2500', 'currency' => 'USD', 'unknown' => 'ignored']);
+        $allocation = ReconciliationAllocation::fromInput(['allocated_amount' => '2500', 'currency' => 'USD', 'unknown' => 'ignored'], CarbonImmutable::parse('2026-08-15'));
 
         $this->assertSame(2500, $allocation->allocatedAmount);
         $this->assertSame('USD', $allocation->currency);
@@ -112,12 +113,12 @@ final class FinanceReconciliationInputTest extends TestCase
     public function test_a_door_that_needs_the_activity_stated_refuses_an_allocation_without_it(): void
     {
         try {
-            ReconciliationAllocation::fromInput(['allocated_amount' => 1, 'currency' => 'USD'], statesActivity: true);
+            ReconciliationAllocation::fromInput(['allocated_amount' => 1, 'currency' => 'USD'], CarbonImmutable::parse('2026-08-15'), statesActivity: true);
             $this->fail('Accepted an allocation without is_active.');
         } catch (ValidationException $exception) {
             $this->assertSame(['is_active'], array_keys($exception->errors()));
         }
-        $this->assertFalse(ReconciliationAllocation::fromInput(['allocated_amount' => 1, 'currency' => 'USD', 'is_active' => false], statesActivity: true)->isActive);
+        $this->assertFalse(ReconciliationAllocation::fromInput(['allocated_amount' => 1, 'currency' => 'USD', 'is_active' => false], CarbonImmutable::parse('2026-08-15'), statesActivity: true)->isActive);
     }
 
     /** @return iterable<string, array{mixed, bool}> */
@@ -134,7 +135,7 @@ final class FinanceReconciliationInputTest extends TestCase
     #[DataProvider('activity')]
     public function test_is_active_takes_the_spellings_the_boolean_rule_admits(mixed $given, bool $active): void
     {
-        $allocation = ReconciliationAllocation::fromInput(['allocated_amount' => 1, 'currency' => 'USD', 'is_active' => $given, 'reconciled_on' => '2026-08-15']);
+        $allocation = ReconciliationAllocation::fromInput(['allocated_amount' => 1, 'currency' => 'USD', 'is_active' => $given, 'reconciled_on' => '2026-08-15'], CarbonImmutable::parse('2026-08-15'));
 
         $this->assertSame($active, $allocation->isActive);
         $this->assertSame('2026-08-15', $allocation->reconciledOn);
@@ -149,6 +150,8 @@ final class FinanceReconciliationInputTest extends TestCase
         yield 'lowercase currency' => [['allocated_amount' => 1, 'currency' => 'usd'], 'currency'];
         yield 'no currency' => [['allocated_amount' => 1], 'currency'];
         yield 'bad date' => [['allocated_amount' => 1, 'currency' => 'USD', 'reconciled_on' => '15/08/2026'], 'reconciled_on'];
+        yield 'before the floor' => [['allocated_amount' => 1, 'currency' => 'USD', 'reconciled_on' => '1999-12-31'], 'reconciled_on'];
+        yield 'after tomorrow' => [['allocated_amount' => 1, 'currency' => 'USD', 'reconciled_on' => '2026-08-17'], 'reconciled_on'];
         yield 'not boolean' => [['allocated_amount' => 1, 'currency' => 'USD', 'is_active' => 'yes'], 'is_active'];
     }
 
@@ -157,11 +160,26 @@ final class FinanceReconciliationInputTest extends TestCase
     public function test_an_invalid_allocation_names_its_field(array $input, string $field): void
     {
         try {
-            ReconciliationAllocation::fromInput($input);
+            ReconciliationAllocation::fromInput($input, CarbonImmutable::parse('2026-08-15'));
             $this->fail('Accepted '.json_encode($input));
         } catch (ValidationException $exception) {
             $this->assertSame([$field], array_keys($exception->errors()));
         }
+    }
+
+    public function test_a_reconciliation_date_reaches_both_ends_of_its_limits_and_a_stored_one_past_them(): void
+    {
+        $parse = static fn (string $day, ?string $stored): ?string => ReconciliationAllocation::fromInput(
+            ['allocated_amount' => 1, 'currency' => 'USD', 'reconciled_on' => $day], CarbonImmutable::parse('2026-08-15'), storedReconciledOn: $stored,
+        )->reconciledOn;
+
+        $this->assertSame('2000-01-01', $parse('2000-01-01', null));
+        $this->assertSame('2026-08-16', $parse('2026-08-16', null));
+        $this->assertSame('2026-09-30', $parse('2026-09-30', '2026-09-30'));
+
+        // Only the stored day itself: a day nearer the limit is still refused.
+        $this->expectException(ValidationException::class);
+        $parse('2026-09-29', '2026-09-30');
     }
 
     /** @return iterable<string, array{string, string, string, string}> */
