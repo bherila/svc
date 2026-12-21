@@ -9,10 +9,12 @@ use App\Models\ClientRequest;
 use App\Models\ClientRequestComment;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Models\WorkspaceMembership;
 use App\Policies\ClientRequestPolicy;
 use App\Services\Requests\Files\RequestFileAudience;
 use App\Services\Requests\Files\RequestFilesPanel;
 use App\Support\AgentApi\AgentApiVersion;
+use App\Support\Requests\RequestInboxFilters;
 use App\Support\Requests\RequestSide;
 use App\Support\Requests\RequestStatus;
 use App\Support\Requests\RequestTransition;
@@ -42,6 +44,9 @@ final class ClientRequestApi
     public const int CURSOR_MAX = RequestPages::CURSOR_MAX;
 
     public const int COMMENT_LIMIT = RequestPages::TIMELINE_LIMIT;
+
+    /** The `assignee` filter for the caller's own requests. */
+    public const string ASSIGNED_TO_ME = 'me';
 
     /** The most companies one contact's list spans in a workspace. */
     private const int CONTACT_COMPANIES = 200;
@@ -103,7 +108,13 @@ final class ClientRequestApi
     /**
      * One page of the requests this caller reaches, newest first.
      *
-     * @param  array{client_id?: string|null, status?: string|null, kind?: string|null, waiting_on?: string|null}  $filters
+     * `assignee` narrows the workspace side to one person's requests: `me` for
+     * the caller's own, {@see RequestInboxFilters::UNASSIGNED} for nobody's, or
+     * a workspace membership id. An id that holds none of the caller's
+     * requests matches nothing, so the filter tells a caller nothing about who
+     * else is in the workspace. The client side has no assignee to filter on.
+     *
+     * @param  array{client_id?: string|null, status?: string|null, kind?: string|null, waiting_on?: string|null, priority?: string|null, assignee?: string|null}  $filters
      * @return array{data: list<array<string, mixed>>, next_cursor: int|null}
      */
     public function list(User $user, Workspace $workspace, ?RequestSide $wanted, array $filters, ?int $cursor, int $limit): array
@@ -117,12 +128,25 @@ final class ClientRequestApi
         $status = $filters['status'] ?? null;
         $kind = $filters['kind'] ?? null;
         $waiting = $filters['waiting_on'] ?? null;
+        $priority = $filters['priority'] ?? null;
+        $assignee = isset($filters['assignee']) ? strtolower((string) $filters['assignee']) : null;
+        if ($assignee !== null && $side !== RequestSide::Workspace) {
+            throw ValidationException::withMessages(['assignee' => 'Only the workspace side filters requests by assignee.']);
+        }
 
         $rows = $scope
             ->when($client !== null, fn (Builder $query) => $query->whereIn('client_requests.client_company_id', ClientCompany::query()
                 ->where('workspace_id', $workspace->id)->where('public_id', strtolower((string) $client))->select('id')))
             ->when($status !== null, fn (Builder $query) => $query->where('client_requests.status', $status))
             ->when($kind !== null, fn (Builder $query) => $query->where('client_requests.kind', $kind))
+            ->when($priority !== null, fn (Builder $query) => $query->where('client_requests.priority', $priority))
+            ->when($assignee === self::ASSIGNED_TO_ME, fn (Builder $query) => $query->where('client_requests.assignee_user_id', $user->id))
+            ->when($assignee === RequestInboxFilters::UNASSIGNED, fn (Builder $query) => $query->whereNull('client_requests.assignee_user_id'))
+            ->when($assignee !== null && ! in_array($assignee, [self::ASSIGNED_TO_ME, RequestInboxFilters::UNASSIGNED], true), fn (Builder $query) => $query
+                ->whereIn('client_requests.assignee_user_id', WorkspaceMembership::query()
+                    ->where('workspace_memberships.workspace_id', $workspace->id)
+                    ->where('workspace_memberships.public_id', $assignee)
+                    ->select('workspace_memberships.user_id')))
             ->when($waiting !== null, fn (Builder $query) => $query->whereIn('client_requests.status', array_map(
                 static fn (RequestStatus $candidate): string => $candidate->value,
                 RequestStatus::waitingOnSide(RequestSide::from((string) $waiting)),
@@ -141,10 +165,11 @@ final class ClientRequestApi
             $next = $last instanceof ClientRequest ? $last->number : null;
         }
 
+        $assignees = $this->assigneeIds($workspace, $rows, $side);
         $data = [];
         foreach ($rows as $row) {
             if ($row->clientCompany instanceof ClientCompany) {
-                $data[] = $this->summary($user, $workspace, $row, $row->clientCompany, $side);
+                $data[] = $this->summary($user, $workspace, $row, $row->clientCompany, $side, $assignees);
             }
         }
 
@@ -178,7 +203,7 @@ final class ClientRequestApi
         $truncated = $comments->count() > self::COMMENT_LIMIT;
 
         return [
-            ...$this->summary($user, $workspace, $request, $company, $side),
+            ...$this->summary($user, $workspace, $request, $company, $side, $this->assigneeIds($workspace, new Collection([$request]), $side)),
             'body' => $request->body,
             'budget_band' => $request->budget_band?->value,
             'decline_reason' => $request->decline_reason,
@@ -200,6 +225,42 @@ final class ClientRequestApi
             'comments_truncated' => $truncated,
             'files' => $withFiles ? $this->files->manifest($user, $request, RequestFileAudience::fromSide($side)) : null,
             'proposal' => $this->proposals->forApi($request, $company, $user, $workspace, $side),
+        ];
+    }
+
+    /**
+     * Who the request may be assigned to and which projects it may be put on,
+     * as the request page's edit form offers them, with the ids
+     * `requests.update` takes. The workspace side only: the caller must
+     * operate the request, as for an edit.
+     *
+     * @return array<string, mixed>
+     */
+    public function options(User $user, Workspace $workspace, ClientRequest $request): array
+    {
+        $company = $request->clientCompany;
+        abort_unless($company instanceof ClientCompany && (int) $company->workspace_id === (int) $workspace->id, 404);
+        $choices = $this->pages->editChoices($user, $workspace, $company);
+        $assigneeId = $request->assignee_user_id === null ? null : $this->assigneeIds($workspace, new Collection([$request]), RequestSide::Workspace)[(int) $request->assignee_user_id] ?? null;
+        $project = $request->client_project_id === null ? null : ClientProject::query()
+            ->where('client_projects.workspace_id', $workspace->id)->whereKey($request->client_project_id)->value('public_id');
+
+        return [
+            'id' => $request->public_id,
+            'reference' => $request->reference(),
+            'version' => AgentApiVersion::for($request),
+            'editable' => ! $request->status->isFinished(),
+            'assignee_id' => $assigneeId,
+            'project_id' => is_string($project) ? $project : null,
+            'assignees' => array_values($choices->assignees->map(static fn (WorkspaceMembership $membership): array => [
+                'id' => (string) $membership->public_id,
+                'name' => (string) $membership->user?->name,
+                'is_you' => (int) $membership->user_id === (int) $user->id,
+            ])->all()),
+            'projects' => array_values($choices->projects->map(static fn (ClientProject $project): array => [
+                'id' => (string) $project->public_id,
+                'name' => (string) $project->name,
+            ])->all()),
         ];
     }
 
@@ -352,8 +413,39 @@ final class ClientRequestApi
         ];
     }
 
-    /** @return array<string, mixed> */
-    private function summary(User $user, Workspace $workspace, ClientRequest $request, ClientCompany $company, RequestSide $side): array
+    /**
+     * The workspace membership id of each assignee among the rows, by user id,
+     * in one read. The client side is given none: a membership id names
+     * someone inside the workspace, and nothing the client side may call takes
+     * one. Someone who has left the workspace keeps their name on the request
+     * and has no id.
+     *
+     * @param  Collection<int, ClientRequest>  $rows
+     * @return array<int, string>
+     */
+    private function assigneeIds(Workspace $workspace, Collection $rows, RequestSide $side): array
+    {
+        $users = $rows->pluck('assignee_user_id')->filter()->map(static fn (mixed $id): int => (int) $id)->unique()->values()->all();
+        if ($side !== RequestSide::Workspace || $users === []) {
+            return [];
+        }
+
+        $ids = [];
+        foreach (WorkspaceMembership::query()
+            ->where('workspace_memberships.workspace_id', $workspace->id)
+            ->whereIn('workspace_memberships.user_id', $users)
+            ->get(['workspace_memberships.user_id', 'workspace_memberships.public_id']) as $membership) {
+            $ids[(int) $membership->user_id] = (string) $membership->public_id;
+        }
+
+        return $ids;
+    }
+
+    /**
+     * @param  array<int, string>  $assignees  membership ids by user id, from {@see assigneeIds()}
+     * @return array<string, mixed>
+     */
+    private function summary(User $user, Workspace $workspace, ClientRequest $request, ClientCompany $company, RequestSide $side, array $assignees): array
     {
         $project = $request->project;
         $viewer = new RequestViewer($user, $side, $workspace);
@@ -374,6 +466,7 @@ final class ClientRequestApi
             'project' => $project instanceof ClientProject && (int) $project->workspace_id === (int) $request->workspace_id
                 ? ['id' => $project->public_id, 'name' => (string) $project->name]
                 : null,
+            'assignee_id' => $request->assignee_user_id === null ? null : ($assignees[(int) $request->assignee_user_id] ?? null),
             'assignee_name' => $request->assignee?->name,
             'requested_by_name' => $request->requested_by_name,
             'comment_count' => (int) ($request->comment_count ?? 0),

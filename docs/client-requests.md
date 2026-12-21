@@ -491,10 +491,11 @@ toolset (not in the core list; `toolsets.enable` lists it). Scopes:
 
 | MCP tool | REST | Notes |
 | --- | --- | --- |
-| `requests.list` | `GET /requests` | filters: status, kind, client_id, waiting_on; cursor paged |
-| `requests.get` | `GET /requests/{id}` | accepts a public id **or** `REQ-0147`; returns body, status, waiting on, transitions, conversation and, with `files:read`, the files manifest (paths, sizes — no URLs) |
+| `requests.list` | `GET /requests` | filters: status, kind, priority, client_id, waiting_on, and on the workspace side assignee (`me`, `unassigned` or a workspace membership id); cursor paged |
+| `requests.get` | `GET /requests/{id}` | accepts a public id **or** `REQ-0147`; returns body, status, waiting on, transitions, conversation, `assignee_id` on the workspace side and, with `files:read`, the files manifest (paths, sizes — no URLs) |
+| `requests.options` | `GET /requests/{id}/options` | workspace side only; the assignees and projects the edit form offers, with the ids `requests.update` takes |
 | `requests.create` | `POST /clients/{client}/requests` | idempotency key required |
-| `requests.update` | `PATCH /requests/{id}` | the details; `expected_version` required, stale → 409 |
+| `requests.update` | `PATCH /requests/{id}` | the details; `expected_version` required, stale → 409; `assignee` and `project` only from `requests.options` |
 | `requests.comment` | `POST /requests/{id}/comments` | `internal` only for workspace members |
 | `requests.transition` | `POST /requests/{id}/transition` | `transition` plus `expected_version`; each checked against the table and the caller's relationship |
 | `requests.assign` | *later slice* | operator only; may grant a subcontractor |
@@ -512,6 +513,23 @@ services, and the MCP tools (`AgentMcpRequestTools`) run their REST operation.
 `SVC_CLIENT_REQUESTS_ENABLED` (and `SVC_REQUEST_FILES_ENABLED` for the file
 operations); while either is off its operations answer 404. Agent writes also
 need `AGENT_API_REQUEST_WRITES_ENABLED`, which the signed-in pages do not.
+
+**Ids an agent can use without guessing.** `requests.options` returns, for a
+request the caller works, the same choices the request page's edit form shows
+(`RequestPages::editChoices`): as assignees, owners and admins and the members
+holding one of the client's projects; as projects, the client's projects the
+caller reaches; each by name with the id `requests.update` takes, up to 200 of
+each. A request's reads carry `assignee_id`, the workspace membership id, beside
+`assignee_name` on the workspace side; the client side never sees a membership
+id. `requests.list` takes `assignee=me`, `assignee=unassigned` or a membership
+id. An id that holds none of the caller's requests matches nothing rather than
+being refused, so the filter is no way to learn who is in a workspace.
+
+**Approving onto a project is two writes.** Approval keeps the request's
+project, so an agent (like the approve dialog) first sets `project` with
+`requests.update`, then approves with `requests.transition` on the version that
+update returned. The version read before the update is stale and refused with
+409. A new engagement is a proposal (`requests.proposal.draft`) instead.
 
 **One route family for both sides.** The caller's side is decided per call
 by their relationship to the request: a member whose role operates the

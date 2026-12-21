@@ -44,6 +44,8 @@ final class RequestIsolationTest extends TestCase
         // The API conceals the other workspace entirely.
         $this->requestApi($otherOwner, 'GET', "/api/v1/workspaces/{$workspace->public_id}/requests")->assertNotFound();
         $this->requestApi($otherOwner, 'GET', $this->requestApiUrl($workspace, $request))->assertNotFound();
+        $this->requestApi($otherOwner, 'GET', $this->requestApiUrl($workspace, $request, '/options'))->assertNotFound();
+        $this->requestApi($otherOwner, 'GET', "/api/v1/workspaces/{$workspace->public_id}/requests?assignee=unassigned")->assertNotFound();
         $this->requestApi($otherOwner, 'PATCH', $this->requestApiUrl($workspace, $request), ['expected_version' => $version, 'title' => 'Hijacked'])->assertNotFound();
         $this->requestApi($otherOwner, 'POST', $this->requestApiUrl($workspace, $request, '/transition'), ['expected_version' => $version, 'transition' => 'decline', 'message' => 'No'])->assertNotFound();
         $this->requestApi($otherOwner, 'POST', $this->requestApiUrl($workspace, $request, '/comments'), ['body' => 'Hello'])->assertNotFound();
@@ -53,6 +55,7 @@ final class RequestIsolationTest extends TestCase
         // their own request, because references are numbered per workspace.
         $id = $request->public_id;
         $this->requestApi($otherOwner, 'GET', $this->requestApiUrl($otherWorkspace, $id))->assertNotFound();
+        $this->requestApi($otherOwner, 'GET', $this->requestApiUrl($otherWorkspace, $id, '/options'))->assertNotFound();
         $this->requestApi($otherOwner, 'PATCH', $this->requestApiUrl($otherWorkspace, $id), ['expected_version' => $version, 'title' => 'Hijacked'])->assertNotFound();
         $this->requestApi($otherOwner, 'POST', $this->requestApiUrl($otherWorkspace, $id, '/transition'), ['expected_version' => $version, 'transition' => 'decline', 'message' => 'No'])->assertNotFound();
         $this->requestApi($otherOwner, 'POST', $this->requestApiUrl($otherWorkspace, $id, '/comments'), ['body' => 'Hello'])->assertNotFound();

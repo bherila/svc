@@ -30,12 +30,14 @@ final class AgentMcpRequestTools
         #[Schema(format: 'uuid')] ?string $client_id = null,
         #[Schema(enum: ['submitted', 'needs_info', 'reviewing', 'proposal_sent', 'approved', 'in_progress', 'delivered', 'closed', 'declined', 'withdrawn'])] ?string $status = null,
         #[Schema(enum: ['proposal', 'feature', 'change', 'implementation', 'support', 'question'])] ?string $kind = null,
+        #[Schema(enum: ['low', 'normal', 'urgent'])] ?string $priority = null,
+        #[Schema(description: 'The workspace side only: me, unassigned, or a workspace membership id.', pattern: ClientRequestOperations::ASSIGNEE_FILTER_PATTERN, maxLength: 36)] ?string $assignee = null,
         #[Schema(enum: ['client', 'workspace'])] ?string $waiting_on = null,
         #[Schema(minimum: 1, maximum: ClientRequestApi::PAGE_SIZE)] int $limit = ClientRequestApi::PAGE_SIZE,
         #[Schema(minimum: 1, maximum: ClientRequestApi::CURSOR_MAX)] ?int $cursor = null): array
     {
         return $this->rest->call('requests.list', ['workspace' => $workspace_id],
-            query: array_filter(compact('side', 'client_id', 'status', 'kind', 'waiting_on', 'limit', 'cursor'), static fn (mixed $value): bool => $value !== null));
+            query: array_filter(compact('side', 'client_id', 'status', 'kind', 'priority', 'assignee', 'waiting_on', 'limit', 'cursor'), static fn (mixed $value): bool => $value !== null));
     }
 
     /** @return array<string, mixed> */
@@ -44,6 +46,13 @@ final class AgentMcpRequestTools
         #[Schema(enum: ['client', 'workspace'])] ?string $side = null): array
     {
         return $this->rest->call('requests.get', ['workspace' => $workspace_id, 'request' => $request_id], query: self::side($side));
+    }
+
+    /** @return array<string, mixed> */
+    public function options(#[Schema(format: 'uuid')] string $workspace_id,
+        #[Schema(pattern: self::REQUEST)] string $request_id): array
+    {
+        return $this->rest->call('requests.options', ['workspace' => $workspace_id, 'request' => $request_id]);
     }
 
     /** @return array<string, mixed> */
