@@ -9,6 +9,7 @@ use App\Services\Engagement\ProposalExpiry;
 use App\Services\Requests\RequestStanding;
 use App\Support\Engagement\ProposalStatus;
 use App\Support\Requests\RequestStatus;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -77,7 +78,7 @@ final class ProposalStandingTest extends TestCase
 
     public function test_the_query_finds_what_the_reader_shows(): void
     {
-        $sql = static fn (ProposalStatus $status): string => str_replace(['"', '`'], '', ClientProposal::query()->whereStanding($status, '2027-03-21')->toRawSql());
+        $sql = static fn (ProposalStatus $status): string => str_replace(['"', '`'], '', ClientProposal::query()->whereStanding($status, CarbonImmutable::parse('2027-03-21'))->toRawSql());
         $from = 'select * from client_proposals where ';
 
         $this->assertSame($from."client_proposals.status = 'sent' and (client_proposals.valid_until is null or client_proposals.valid_until >= '2027-03-21')", $sql(ProposalStatus::Sent));

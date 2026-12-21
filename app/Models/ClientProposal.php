@@ -124,20 +124,20 @@ class ClientProposal extends Model implements WorkspaceOwned
 
     /**
      * Proposals whose {@see standing()} on the workspace's `$today` is this
-     * one. `valid_until` is compared with a date string, as `DateOnly` stores it.
+     * one.
      *
      * @param  Builder<ClientProposal>  $query
      * @return Builder<ClientProposal>
      */
-    public function scopeWhereStanding(Builder $query, ProposalStatus $status, string $today): Builder
+    public function scopeWhereStanding(Builder $query, ProposalStatus $status, CarbonImmutable $today): Builder
     {
         $sent = ProposalStatus::Sent->value;
 
         return match ($status) {
             ProposalStatus::Sent => $query->where('client_proposals.status', $sent)
-                ->where(fn (Builder $open): Builder => $open->whereNull('client_proposals.valid_until')->orWhere('client_proposals.valid_until', '>=', $today)),
+                ->where(fn (Builder $open): Builder => $open->whereNull('client_proposals.valid_until')->orWhere('client_proposals.valid_until', '>=', $today->toDateString())),
             ProposalStatus::Expired => $query->where(fn (Builder $ended): Builder => $ended->where('client_proposals.status', $status->value)
-                ->orWhere(fn (Builder $lapsed): Builder => $lapsed->where('client_proposals.status', $sent)->where('client_proposals.valid_until', '<', $today))),
+                ->orWhere(fn (Builder $lapsed): Builder => $lapsed->where('client_proposals.status', $sent)->where('client_proposals.valid_until', '<', $today->toDateString()))),
             ProposalStatus::Draft, ProposalStatus::Accepted, ProposalStatus::Declined, ProposalStatus::Withdrawn => $query->where('client_proposals.status', $status->value),
         };
     }

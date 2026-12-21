@@ -28,7 +28,7 @@ final class AgentProposalReadService
             $query->whereHas('clientCompany', fn (Builder $company): Builder => $company->where('workspace_id', $workspace->id)->where('public_id', $companyId));
         }
         if ($status !== null) {
-            $query->whereStanding(ProposalStatus::from($status), $this->clock->today($workspace)->toDateString());
+            $query->whereStanding(ProposalStatus::from($status), $this->clock->today($workspace));
         }
         $key = 'proposals|'.json_encode([$companyId, $status], JSON_THROW_ON_ERROR);
         $after = AgentApiCursor::decode($cursor, $workspace->public_id, $key);

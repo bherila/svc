@@ -116,6 +116,6 @@ final class RequestStanding
     private function expired(Builder $proposals, Workspace $workspace): Builder
     {
         return $proposals->where('client_proposals.workspace_id', $workspace->id)
-            ->whereStanding(ProposalStatus::Expired, $this->clock->today($workspace)->toDateString());
+            ->whereStanding(ProposalStatus::Expired, $this->clock->today($workspace));
     }
 }
