@@ -379,6 +379,7 @@ final class AgentMcpContractTest extends TestCase
             'requests.proposal.draft' => ['requests:write', 'requests:read', 'proposals:write'],
             'requests.transition' => ['requests:write', 'requests:read'],
             'requests.update' => ['requests:write', 'requests:read'],
+            'requests.work_destinations' => ['requests:read', 'billing:read'],
             'revenue.clients' => ['revenue:read'],
             'revenue.monthly' => ['revenue:read'],
             'revenue.projection' => ['revenue:read'],

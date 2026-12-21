@@ -70,6 +70,8 @@ final class AgentMcpWorkOnRequestPromptTest extends TestCase
         $this->assertStringContainsString('never guess a person\'s id', $text);
         $this->assertStringContainsString('call requests.options and choose only an assignee id or project id it lists', $text);
         $this->assertStringContainsString('update its project first, then call requests.transition with approve and the version that requests.update returned', $text);
+        $this->assertStringContainsString('call requests.work_destinations to see which agreement would bill the work', $text);
+        $this->assertStringContainsString('when covered is false, suggest a proposal instead of approving', $text);
         $this->assertLessThanOrEqual(4096, strlen($text));
     }
 

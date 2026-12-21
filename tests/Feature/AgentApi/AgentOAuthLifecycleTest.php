@@ -230,7 +230,7 @@ final class AgentOAuthLifecycleTest extends TestCase
         );
     }
 
-    public function test_refresh_resource_survives_access_token_row_purge(): void
+    public function test_refresh_resource_survives_a_purge_and_a_missing_access_token_is_refused(): void
     {
         $user = User::factory()->create();
         $clientId = $this->registerClient();
@@ -247,8 +247,10 @@ final class AgentOAuthLifecycleTest extends TestCase
             'resource_uri' => OAuthResourceIndicator::resource(self::MCP),
         ]);
 
-        Passport::token()->newQuery()->whereKey($accessTokenId)->delete();
-        $this->assertDatabaseMissing('oauth_access_tokens', ['id' => $accessTokenId]);
+        // The purge keeps an expired access token while its refresh token is live.
+        Passport::token()->newQuery()->whereKey($accessTokenId)->update(['expires_at' => now()->subDays(60)]);
+        $this->assertSame(0, Artisan::call('passport:purge --expired --hours=744'));
+        $this->assertDatabaseHas('oauth_access_tokens', ['id' => $accessTokenId]);
 
         $refreshed = $this->refresh($clientId, $tokens['refresh_token'], OAuthResourceIndicator::resource(self::MCP))
             ->assertOk()
@@ -256,6 +258,12 @@ final class AgentOAuthLifecycleTest extends TestCase
         $refreshedClaims = OAuthResourceIndicator::tokenClaims($refreshed['access_token']);
         $this->assertSame(OAuthResourceIndicator::resource(self::MCP), $refreshedClaims['resource'] ?? null);
         $this->assertContains(OAuthResourceIndicator::resource(self::MCP), $refreshedClaims['aud'] ?? []);
+
+        // Passport refuses a refresh token whose access token row is gone.
+        Passport::token()->newQuery()->whereKey($refreshedClaims['jti'])->delete();
+        $this->refresh($clientId, $refreshed['refresh_token'], OAuthResourceIndicator::resource(self::MCP))
+            ->assertBadRequest()
+            ->assertJsonPath('error', 'invalid_grant');
     }
 
     public function test_bound_token_requires_an_explicit_matching_route_resource(): void

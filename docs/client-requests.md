@@ -495,6 +495,7 @@ toolset (not in the core list; `toolsets.enable` lists it). Scopes:
 | `requests.get` | `GET /requests/{id}` | accepts a public id **or** `REQ-0147`; returns body, status, waiting on, transitions, conversation, `assignee_id` on the workspace side and, with `files:read`, the files manifest (paths, sizes — no URLs) |
 | `requests.options` | `GET /requests/{id}/options` | workspace side only; the assignees and projects the edit form offers, with the ids `requests.update` takes |
 | `requests.create` | `POST /clients/{client}/requests` | idempotency key required |
+| `requests.work_destinations` | `GET /requests/{id}/work-destinations` | workspace managers; scopes `requests:read`, `billing:read`; the approve dialog's billing summary and coverage verdict per project, read-only |
 | `requests.update` | `PATCH /requests/{id}` | the details; `expected_version` required, stale → 409; `assignee` and `project` only from `requests.options` |
 | `requests.comment` | `POST /requests/{id}/comments` | `internal` only for workspace members |
 | `requests.transition` | `POST /requests/{id}/transition` | `transition` plus `expected_version`; each checked against the table and the caller's relationship |
@@ -530,6 +531,18 @@ project, so an agent (like the approve dialog) first sets `project` with
 `requests.update`, then approves with `requests.transition` on the version that
 update returned. The version read before the update is stale and refused with
 409. A new engagement is a proposal (`requests.proposal.draft`) instead.
+
+**The approve dialog's billing summary, for agents.** `requests.work_destinations`
+returns what the dialog shows a workspace manager, from the same
+`RequestPages::workDestinations()`: for each project, the agreement in force
+today that would bill the work (chosen by `AgreementBillingRateResolver::preferred()`),
+its terms in words, and the verdict, `covered` with the reason in `not_covered`
+when it is false (no agreement, a fixed fee, a retainer with no hours left this
+month). It also says whether the request is `approvable` now and whether a
+proposal `can_draft_proposal` (false while one is a draft or sent). It needs
+`billing:read` as well as `requests:read`, as the agreement and ledger reads do,
+and only workspace managers are offered it; any other member gets 403, as the
+page shows them nothing.
 
 **One route family for both sides.** The caller's side is decided per call
 by their relationship to the request: a member whose role operates the

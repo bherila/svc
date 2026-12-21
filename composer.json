@@ -20,7 +20,7 @@
         "laravel/tinker": "^3.2",
         "laravel/wayfinder": "^0.1.23",
         "mcp/sdk": "^0.10.0",
-        "stripe/stripe-php": "^24.0",
+        "stripe/stripe-php": "^23.1",
         "symfony/brevo-mailer": "^8.2.0",
         "symfony/http-client": "^8.2"
     },

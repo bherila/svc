@@ -265,6 +265,46 @@ final class ClientRequestApi
     }
 
     /**
+     * Where the request's work would go, as the approve dialog shows it: for
+     * each of the client's projects the caller may put work on, the agreement
+     * that would bill it, its terms and whether it would pay for the work
+     * (the coverage verdict, with the reason when it would not), and whether
+     * a proposal can be drafted instead. Workspace managers only, as on the
+     * page; anyone else who works the request is refused with 403.
+     *
+     * @return array<string, mixed>
+     */
+    public function workDestinations(User $user, Workspace $workspace, ClientRequest $request): array
+    {
+        $company = $request->clientCompany;
+        abort_unless($company instanceof ClientCompany && (int) $company->workspace_id === (int) $workspace->id, 404);
+        abort_unless($this->pages->seesWhereWorkGoes($user, $workspace), 403, 'Only workspace managers see how a request\'s work would be billed.');
+        $projects = $this->pages->projectChoices($user, $workspace, $company);
+        $work = $this->pages->workDestinations($request, $company, $workspace, $projects);
+        $names = [];
+        foreach ($projects as $project) {
+            $names[(string) $project->public_id] = (string) $project->name;
+        }
+
+        return [
+            'id' => $request->public_id,
+            'reference' => $request->reference(),
+            'version' => AgentApiVersion::for($request),
+            'approvable' => RequestTransition::Approve->allowsFrom($request->status),
+            'currency' => $work['currency'],
+            'can_draft_proposal' => ! $work['proposal_outstanding'],
+            'destinations' => array_map(static fn (array $row): array => [
+                'project' => ['id' => $row['project'], 'name' => $names[$row['project']] ?? ''],
+                'agreement' => $row['agreement'],
+                'terms' => $row['terms'],
+                'hourly_rate' => $row['hourly_rate'],
+                'covered' => $row['not_covered'] === null,
+                'not_covered' => $row['not_covered'],
+            ], $work['destinations']),
+        ];
+    }
+
+    /**
      * Submit a request for the company, as its contact or logged by the team.
      *
      * @param  array<string, mixed>  $input  validated

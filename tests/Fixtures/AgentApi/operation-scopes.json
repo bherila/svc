@@ -2362,6 +2362,19 @@
             "mcp.switch:requests.update"
         ]
     },
+    "requests.work_destinations": {
+        "scopes": [
+            "requests:read",
+            "billing:read"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "svc.client_requests",
+            "mcp",
+            "mcp.switch:mcp.read",
+            "mcp.switch:requests.work_destinations"
+        ]
+    },
     "resources.agreement": {
         "scopes": [
             "billing:read"

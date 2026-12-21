@@ -45,6 +45,7 @@ final class RequestIsolationTest extends TestCase
         $this->requestApi($otherOwner, 'GET', "/api/v1/workspaces/{$workspace->public_id}/requests")->assertNotFound();
         $this->requestApi($otherOwner, 'GET', $this->requestApiUrl($workspace, $request))->assertNotFound();
         $this->requestApi($otherOwner, 'GET', $this->requestApiUrl($workspace, $request, '/options'))->assertNotFound();
+        $this->requestApi($otherOwner, 'GET', $this->requestApiUrl($workspace, $request, '/work-destinations'))->assertNotFound();
         $this->requestApi($otherOwner, 'GET', "/api/v1/workspaces/{$workspace->public_id}/requests?assignee=unassigned")->assertNotFound();
         $this->requestApi($otherOwner, 'PATCH', $this->requestApiUrl($workspace, $request), ['expected_version' => $version, 'title' => 'Hijacked'])->assertNotFound();
         $this->requestApi($otherOwner, 'POST', $this->requestApiUrl($workspace, $request, '/transition'), ['expected_version' => $version, 'transition' => 'decline', 'message' => 'No'])->assertNotFound();
@@ -56,6 +57,7 @@ final class RequestIsolationTest extends TestCase
         $id = $request->public_id;
         $this->requestApi($otherOwner, 'GET', $this->requestApiUrl($otherWorkspace, $id))->assertNotFound();
         $this->requestApi($otherOwner, 'GET', $this->requestApiUrl($otherWorkspace, $id, '/options'))->assertNotFound();
+        $this->requestApi($otherOwner, 'GET', $this->requestApiUrl($otherWorkspace, $id, '/work-destinations'))->assertNotFound();
         $this->requestApi($otherOwner, 'PATCH', $this->requestApiUrl($otherWorkspace, $id), ['expected_version' => $version, 'title' => 'Hijacked'])->assertNotFound();
         $this->requestApi($otherOwner, 'POST', $this->requestApiUrl($otherWorkspace, $id, '/transition'), ['expected_version' => $version, 'transition' => 'decline', 'message' => 'No'])->assertNotFound();
         $this->requestApi($otherOwner, 'POST', $this->requestApiUrl($otherWorkspace, $id, '/comments'), ['body' => 'Hello'])->assertNotFound();
