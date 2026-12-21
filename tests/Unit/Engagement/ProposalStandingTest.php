@@ -10,6 +10,8 @@ use App\Services\Requests\RequestStanding;
 use App\Support\Engagement\ProposalStatus;
 use App\Support\Requests\RequestStatus;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Query\Processors\Processor;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -133,6 +135,30 @@ final class ProposalStandingTest extends TestCase
         $this->assertCount(1, $queries);
         $this->assertStringEndsWith('client_proposals.id in (3, 5)', str_replace(['"', '`'], '', $queries[0]['query']));
         $this->assertSame([RequestStatus::ProposalSent, RequestStatus::ProposalSent, RequestStatus::Reviewing], array_column($requests, 'status'));
+    }
+
+    public function test_only_the_requests_whose_own_proposal_has_lapsed_are_shown_back_in_review(): void
+    {
+        $lapsed = (new ClientRequest)->setRawAttributes(['status' => 'proposal_sent', 'client_proposal_id' => 3], true);
+        $open = (new ClientRequest)->setRawAttributes(['status' => 'proposal_sent', 'client_proposal_id' => 5], true);
+        // Stands in for the database, which finds that proposal 3 has lapsed.
+        DB::connection()->setPostProcessor(new class extends Processor
+        {
+            /**
+             * @param  array<mixed>  $results
+             * @return list<object>
+             */
+            public function processSelect(Builder $query, $results): array
+            {
+                return [(object) ['id' => 3]];
+            }
+        });
+
+        DB::pretend(static fn () => (new RequestStanding)->apply([$lapsed, $open], (new Workspace)->forceFill(['id' => 7, 'timezone' => 'UTC'])));
+
+        $this->assertSame([RequestStatus::Reviewing, RequestStatus::ProposalSent], [$lapsed->status, $open->status]);
+        // Shown so, never written.
+        $this->assertFalse($lapsed->isDirty());
     }
 
     private function proposal(string $status, ?string $validUntil, string $timezone): ClientProposal

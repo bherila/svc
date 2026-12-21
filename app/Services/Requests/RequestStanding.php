@@ -82,7 +82,7 @@ final class RequestStanding
         $waiting = [];
         foreach ($requests as $request) {
             if ($request->status === RequestStatus::ProposalSent && $request->client_proposal_id !== null) {
-                $waiting[(int) $request->client_proposal_id][] = $request;
+                $waiting[$request->client_proposal_id][] = $request;
             }
         }
         if ($waiting === []) {
@@ -91,7 +91,7 @@ final class RequestStanding
 
         $lapsed = $this->expired(ClientProposal::query(), $workspace)->whereKey(array_keys($waiting))->pluck('client_proposals.id');
         foreach ($lapsed as $id) {
-            foreach ($waiting[(int) $id] as $request) {
+            foreach ($waiting[$id] as $request) {
                 $request->status = RequestWorkflow::afterProposalFellThrough($request->status);
                 $request->syncOriginalAttribute('status');
             }
