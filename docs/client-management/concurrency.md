@@ -110,6 +110,9 @@ Recorded, not asserted from reading:
 
 ```
 ClientProposal, ClientCompany                                  proposal acceptance
+ClientProposal, ClientRequest, ClientCompany,
+    ClientAgreementRevision, ClientProject,
+    WorkspaceMembership                                        acceptance of a request's new engagement
 ClientAgreement, ClientCompany                                 agreement activation
 ClientBillingSchedule, ClientInvoice, ClientCompany            schedule run, issuing
 ClientInvoicePayment, ClientInvoice                            payment status, refund
@@ -142,13 +145,16 @@ ClientRequestCounter                                           request submissio
 ClientRequest                                                  request edit, transition, comment
 ```
 
-Client requests (docs/client-requests.md) take one lock per transaction today.
+Client requests (docs/client-requests.md) take one lock per transaction, except
+where a proposal is sent or accepted.
 Submitting one upserts and locks its workspace's `client_request_counters`
 row - a key of its own, not the workspace row the agent receipt insert's
 foreign key check share-locks - and every later act locks only the request.
 Both sit after the numbering rows and before `client_tasks`, where a later
-slice reaches them: accepting a request's proposal locks the proposal and then
-the request, and approval may create tasks under the request's lock.
+slice reaches them: approval may create tasks under the request's lock.
+Sending or accepting a request's proposal locks the proposal and then the
+request. Accepting a new engagement goes on to the company, the project it
+creates and its author's staff membership (*Project administration*).
 
 ## The known inversions
 
@@ -292,7 +298,7 @@ gets a follow-up rather than an inline fix.
 | `SubjectBoundAccounts::resolve()` (package), through `App\Auth\OAuthAccounts::lockForUpdate()` — one account per provider subject and per email | Locks the provider subject's row, then the holder of the address about to be written, and refuses with a 409 before any write if that is another account; `users.email` unique behind it |
 | `PackageRequestWorkflow::submit()` — an address has at most `MAX_OPEN_PER_ADDRESS` open sign-up requests in a workspace | The address's lock key, `service_package_request_addresses` on `(workspace_id, email_hash)`: upserted, then locked `FOR UPDATE` before the open requests are counted, so a second submission from the address waits at the upsert until the first has inserted its request and committed, whether or not the key existed. An upsert, not an ignored insert: InnoDB locks a duplicate an upsert meets exclusively, while an ignored insert takes a shared lock two submissions would each hold while waiting to upgrade it (#715). Not the workspace row, which every workspace-scoped insert's foreign key check reads. `LockResource::ServicePackageRequestAddress` sits after `ServicePackageRequest`, because `erase()`, under the request's lock, deletes the key, which holds nothing but the hash. Covered on MariaDB by `PackageRequestAddressConcurrencyTest` (#667) |
 | `ManualClientEmailBudget::admit()` — a workspace addresses at most `svc.client_email.daily_recipients` people by hand in a rolling day (`invoices.send`, manual payment reminders) | The workspace's budget key, `client_email_budget_locks` on `workspace_id`: upserted, then locked `FOR UPDATE` under the invoice lock, before the recent manual deliveries and reminders are counted and in the transaction that inserts the new one, so a second send in the workspace waits for the first to commit. Not the workspace row: the agent API's receipt insert has already share-locked it through its foreign key in both transactions, and two upgrades would deadlock. The count is an ordinary read, and the agent API's snapshot can predate the lock, so the key also carries `admitted_recipients`, a total only admissions add to: read through the snapshot before the upsert and again under the lock, the difference is the recipients of sends the snapshot cannot see, and it is counted on top. `LockResource::ClientEmailBudgetLock` sits after `ClientInvoice` and before the delivery and reminder rows. One admission per workspace per transaction: the snapshot read is only a snapshot read before the transaction first writes the key, and the upsert writes it even on a refusal, so a second `admit()` would read its own write and miss what committed after the snapshot. `admit()` therefore throws on a second call for the same workspace in one application transaction (a savepoint counts as the same one) and on a call outside any transaction, and a caller admits every recipient of a send in one call. A manual reminder is admitted for the recipients it is registered with; `PaymentReminderService::sendRegistered()` claims it later, under the reminder's lock, where taking the budget key would invert the order, so a claim that would reach anyone not in the registered list cancels the reminder instead and the person asks again, which admits the whole list. A claim that reaches fewer still sends, and its admission is not refunded. Not covered: a keyed retry of a failed manual delivery resends without being counted again. Covered by `ManualClientEmailBudgetTest`, `PaymentReminderServiceTest` and, on MariaDB, `ManualClientEmailBudgetConcurrencyTest` |
-| `ProposalWorkflow::accept()` — a proposal is accepted once | The proposal row lock, then the company; `client_agreements.source_proposal_id` unique behind it |
+| `ProposalWorkflow::accept()` — a proposal is accepted once, and a request's new engagement creates one project | The proposal row lock, then the request it answers, then the company; `client_agreements.source_proposal_id` unique behind it. The project is created under all three, so the second of two acceptances finds the proposal accepted and creates nothing. Covered on MariaDB by `EngagementAcceptanceConcurrencyTest` |
 | `WorkspaceExpenses::approve()` / `unapprove()` — only a status the lifecycle allows may move | The expense row lock, taken through the workspace-scoped query so the lock statement itself carries the tenant predicate; the status is then re-read from the **locked** row, never from the model the caller passed in |
 | `WorkspaceExpenses::update()` — only a draft's facts may be rewritten | The same expense row lock and the same re-read. An approved expense is refused, so the amount a manager passed is the amount that is billed |
 | `WorkspaceExpenses::discard()` — an invoiced expense is not withdrawn | The same lock, and `ExpenseStatus::hasBeenInvoicedValue()`, which answers yes to a status it does not recognise |
@@ -654,6 +660,19 @@ concurrent access decision or project edit requires a fresh read. API receipt
 locks still precede these domain locks. These order assertions cover one
 connection; they do not claim a multi-connection race test.
 
+`createForAcceptedProposal` creates the project of a request's new engagement
+inside the acceptance, which holds the proposal, the request and the company.
+It looks for a free project name with a locking read, because the acceptance's
+snapshot can predate a project another transaction committed, and locks the
+proposal author's `workspace_memberships` row before assigning them to the
+project. A request already on a project has that project locked instead, after
+the company, so its status, visibility and existence are current. It does **not** take the workspace access lock, the one assignment
+write that does not: `Workspace` ranks before the request already held. The
+membership lock is what makes the write safe: a removal or role change of the
+author locks the same row, so it either commits first, and the acceptance reads
+the role it left, or waits and then finds the assignment with its own locking
+read. Covered on MariaDB by `EngagementAcceptanceConcurrencyTest`.
+
 Task web and agent mutations share `WorkspaceTaskMutationAction`. Agent updates
 now lock the tenant-owned task before checking `expected_version` and applying
 title, description, status or visibility changes. Both task → project → company
@@ -695,7 +714,9 @@ focused workspace/misc API fixture; SQLite checks ordering, not contention.
 Staff memberships, staff project assignments and portal memberships change only
 through `App\Services\Access\WorkspaceAccess` (and, for one project's
 assignment, `WorkspaceProjectMutationAction::updateAccess`, which shares its
-coordination). Each mutation runs in one transaction that:
+coordination). The exception is `createForAcceptedProposal`, which assigns a
+project it has just created under the assignee's membership lock alone
+(*Project administration*). Every other mutation runs in one transaction that:
 
 1. refuses early from an unlocked read, so an obviously unauthorised call takes
    no lock;
@@ -725,9 +746,15 @@ read named is left alone. Portal changes do the same with the projects their
 limits point at and the projects the caller asked for, so both the audit's
 before state and the check that each project belongs to the company come from
 locked rows. Locking a further project after the memberships happens only when
-an enclosing transaction's snapshot predates the workspace lock, and cannot
-deadlock: every other transaction that locks a project and then a membership
-does so under the workspace access lock. Project assignment changes read the
+an enclosing transaction's snapshot predates the workspace lock. It cannot
+deadlock with another access mutation, because each locks projects and
+memberships under the workspace access lock. A request's new engagement does
+not. While it waits for its author's membership it holds the project it has
+just inserted, which no assignment names yet, and what its search for a free
+name locked: each of the client's projects already using the title or a
+numbered form of it, and the gap where the free name goes. Those rows are taken
+in name order, not id order, so an access mutation locking two of them could in
+principle deadlock with it; the database then rolls one side back whole. Project assignment changes read the
 previous role for their audit event from the locked assignment row.
 
 **Delegated staff writes** (`DelegatedStaffAccess`) change several workspaces in
