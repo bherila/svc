@@ -58,7 +58,7 @@ final class AgentProposalMutationAction
             }
             $rules = ['expected_version' => ['required', 'string', 'size:64']];
             if ($operation === 'proposals.create') {
-                $rules += (new StoreProposalRequest)->rules();
+                $rules += StoreProposalRequest::inWorkspace($workspace)->rules();
                 $rules += ['company_id' => ['required', 'uuid'], 'project_id' => ['sometimes', 'nullable', 'uuid']];
             } else {
                 $rules += ['confirm' => ['required', 'boolean', 'accepted']];

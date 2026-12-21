@@ -22,6 +22,7 @@ use App\Support\Billing\Reminders\PaymentReminderStatus;
 use App\Support\Billing\Reminders\PaymentReminderTrigger;
 use App\Support\Square\SquareInvoiceReference;
 use App\Support\Square\SquareMatchMethod;
+use App\Support\WorkspaceClock;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Date;
@@ -163,7 +164,7 @@ final class PaymentReminderServiceTest extends TestCase
                 $this->connectSquare(null);
             }
             if ($case === 'outside') {
-                app(RecordReceivedPayment::class)->record($workspace, $invoice->refresh(), ReceivedPaymentData::from(['amount' => 1_000, 'currency' => 'USD', 'received_on' => '2030-03-10', 'method' => 'check']));
+                app(RecordReceivedPayment::class)->record($workspace, $invoice->refresh(), ReceivedPaymentData::from(['amount' => 1_000, 'currency' => 'USD', 'received_on' => '2030-03-10', 'method' => 'check'], (new WorkspaceClock)->today()));
             }
         }
 
@@ -198,7 +199,7 @@ final class PaymentReminderServiceTest extends TestCase
         [$workspace, $owner, , $invoice] = $this->reminderFixture();
         $service = app(PaymentReminderService::class);
         $registered = $service->register($workspace, $invoice, $owner, PaymentReminderTrigger::Website);
-        app(RecordReceivedPayment::class)->record($workspace, $invoice->refresh(), ReceivedPaymentData::from(['amount' => 12_345, 'currency' => 'USD', 'received_on' => '2030-03-14', 'method' => 'check']));
+        app(RecordReceivedPayment::class)->record($workspace, $invoice->refresh(), ReceivedPaymentData::from(['amount' => 12_345, 'currency' => 'USD', 'received_on' => '2030-03-14', 'method' => 'check'], (new WorkspaceClock)->today()));
 
         $cancelled = $service->sendRegistered($workspace, $invoice, $registered->public_id);
 
@@ -312,7 +313,7 @@ final class PaymentReminderServiceTest extends TestCase
         $registered = $service->register($workspace, $invoice, $owner, PaymentReminderTrigger::Website);
         InvoiceReminderLog::saved(function (InvoiceReminderLog $reminder) use ($workspace, $invoice): void {
             if ($reminder->status === PaymentReminderStatus::Sending && $reminder->wasChanged('status')) {
-                app(RecordReceivedPayment::class)->record($workspace, $invoice->refresh(), ReceivedPaymentData::from(['amount' => 1_000, 'currency' => 'USD', 'received_on' => '2030-03-15', 'method' => 'check']));
+                app(RecordReceivedPayment::class)->record($workspace, $invoice->refresh(), ReceivedPaymentData::from(['amount' => 1_000, 'currency' => 'USD', 'received_on' => '2030-03-15', 'method' => 'check'], (new WorkspaceClock)->today()));
             }
         });
 

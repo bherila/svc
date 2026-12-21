@@ -2,11 +2,15 @@
 
 namespace App\Http\Requests\Engagement;
 
+use App\Http\Requests\Concerns\ReadsWorkspaceToday;
+use App\Support\BusinessDateLimits;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class StoreProposalRequest extends FormRequest
 {
+    use ReadsWorkspaceToday;
+
     public function authorize(): bool
     {
         return true;
@@ -15,11 +19,13 @@ class StoreProposalRequest extends FormRequest
     /** @return array<string, list<mixed>> */
     public function rules(): array
     {
+        $dates = BusinessDateLimits::planned($this->workspaceToday());
+
         return [
             'title' => ['required', 'string', 'max:200'],
             'summary' => ['nullable', 'string', 'max:10000'],
             'terms' => ['nullable', 'string', 'max:30000'],
-            'valid_until' => ['nullable', 'date_format:Y-m-d'],
+            'valid_until' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:'.$dates->earliest, 'before_or_equal:'.$dates->latest],
             'currency' => ['required', 'string', 'size:3', 'regex:/^[A-Z]{3}$/'],
             'is_visible_to_client' => ['sometimes', 'boolean'],
             'items' => ['sometimes', 'array', 'max:100'],

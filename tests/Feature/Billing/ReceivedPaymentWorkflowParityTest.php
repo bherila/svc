@@ -12,6 +12,7 @@ use App\Services\Billing\RecordReceivedPayment;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\AgentApi\FirstPartySession;
 use App\Support\Billing\ReceivedPaymentData;
+use App\Support\WorkspaceClock;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
@@ -65,7 +66,7 @@ final class ReceivedPaymentWorkflowParityTest extends TestCase
         $invoice = ClientInvoice::query()->create(['workspace_id' => $foreign->id, 'client_company_id' => $company->id, 'invoice_number' => 'SYNTHETIC-FOREIGN-PAYMENT', 'status' => 'issued', 'currency' => 'USD', 'total_amount' => 1200, 'balance_amount' => 1200]);
         $this->expectException(ModelNotFoundException::class);
         try {
-            app(RecordReceivedPayment::class)->record($workspace, $invoice, ReceivedPaymentData::from(['amount' => 1200, 'currency' => 'USD', 'method' => 'Synthetic wire', 'received_on' => now()->toDateString()]));
+            app(RecordReceivedPayment::class)->record($workspace, $invoice, ReceivedPaymentData::from(['amount' => 1200, 'currency' => 'USD', 'method' => 'Synthetic wire', 'received_on' => now()->toDateString()], (new WorkspaceClock)->today()));
         } finally {
             $this->assertDatabaseCount('client_invoice_payments', 0);
             $this->assertSame(1200, $invoice->fresh()->balance_amount);

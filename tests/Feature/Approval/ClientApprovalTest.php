@@ -14,6 +14,7 @@ use App\Models\Workspace;
 use App\Queries\Approval\PortalApprovalQueue;
 use App\Services\Billing\RecordReceivedPayment;
 use App\Support\Billing\ReceivedPaymentData;
+use App\Support\WorkspaceClock;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -511,7 +512,7 @@ final class ClientApprovalTest extends TestCase
         app(RecordReceivedPayment::class)->record(
             $this->workspace,
             $invoice,
-            ReceivedPaymentData::from(['amount' => $amount, 'currency' => 'USD', 'received_on' => '2026-11-06', 'method' => 'bank transfer']),
+            ReceivedPaymentData::from(['amount' => $amount, 'currency' => 'USD', 'received_on' => '2026-11-06', 'method' => 'bank transfer'], (new WorkspaceClock)->today()),
             null,
             null,
             $recordedBy,
@@ -552,7 +553,7 @@ final class ClientApprovalTest extends TestCase
         $entry = $this->hours('2026-10-14');
         $invoice = $this->invoiceWith($entry);
 
-        app(RecordReceivedPayment::class)->record($this->workspace, $invoice->fresh(), ReceivedPaymentData::from(['amount' => 10000, 'currency' => 'USD', 'received_on' => '2026-11-06', 'method' => 'bank transfer', 'status' => 'pending'], includeBookkeeping: true));
+        app(RecordReceivedPayment::class)->record($this->workspace, $invoice->fresh(), ReceivedPaymentData::from(['amount' => 10000, 'currency' => 'USD', 'received_on' => '2026-11-06', 'method' => 'bank transfer', 'status' => 'pending'], (new WorkspaceClock)->today(), includeBookkeeping: true));
 
         $this->assertNull($entry->fresh()->client_approved_at);
     }

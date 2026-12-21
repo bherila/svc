@@ -542,7 +542,7 @@ final class ExpenseSurfaceTest extends TestCase
             ['expected_version' => $stale],
         )->assertConflict();
         $this->assertSame('approved', $expense->fresh()->status);
-        $body = ['entries' => [['company_id' => $this->company->public_id, 'spent_on' => '2030-01-01', 'amount' => 1250, 'currency' => 'USD', 'description' => 'Synthetic retry']]];
+        $body = ['entries' => [['company_id' => $this->company->public_id, 'spent_on' => '2026-01-01', 'amount' => 1250, 'currency' => 'USD', 'description' => 'Synthetic retry']]];
         $url = route('agent-api.v1.expenses.store', $this->workspace);
         $this->withHeader('Idempotency-Key', 'synthetic-browser-retry')->postJson($url, $body)->assertCreated();
         $this->postJson($url, $body)->assertCreated();

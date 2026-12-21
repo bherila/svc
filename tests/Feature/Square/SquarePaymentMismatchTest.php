@@ -10,6 +10,7 @@ use App\Services\Billing\RecordReceivedPayment;
 use App\Services\Square\SquarePaymentMismatchAudit;
 use App\Services\Square\SquarePaymentReconciler;
 use App\Support\Billing\ReceivedPaymentData;
+use App\Support\WorkspaceClock;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -27,7 +28,7 @@ final class SquarePaymentMismatchTest extends TestCase
         $this->paymentInvoice['status'] = 'UNPAID';
         $this->squarePayments['pay_fixture_1']['status'] = 'PENDING';
         app(SquarePaymentReconciler::class)->invoice($workspace, 'inv_fixture_1');
-        app(RecordReceivedPayment::class)->record($workspace, $invoice, ReceivedPaymentData::from(['amount' => 12_345, 'currency' => 'USD', 'received_on' => '2030-02-01', 'method' => 'cash']));
+        app(RecordReceivedPayment::class)->record($workspace, $invoice, ReceivedPaymentData::from(['amount' => 12_345, 'currency' => 'USD', 'received_on' => '2030-02-01', 'method' => 'cash'], (new WorkspaceClock)->today()));
         $url = 'https://squareupsandbox.com/dashboard/invoices/inv_fixture_1';
         $this->assertSame(['code' => 'paid_outside_square', 'dashboard_url' => $url], app(SquarePaymentMismatchAudit::class)->invoice($workspace, $invoice));
         $audit = app(AgentInvoiceReviewReadService::class)->staleAndMissing($owner, $workspace)->toArray()['square_payment_mismatches'];
@@ -45,7 +46,7 @@ final class SquarePaymentMismatchTest extends TestCase
         $this->paymentInvoice['status'] = 'UNPAID';
         $this->squarePayments['pay_fixture_1']['status'] = 'PENDING';
         app(SquarePaymentReconciler::class)->invoice($workspace, 'inv_fixture_1');
-        app(RecordReceivedPayment::class)->record($workspace, $invoice, ReceivedPaymentData::from(['amount' => 12_345, 'currency' => 'USD', 'received_on' => '2030-02-01', 'method' => 'cash']));
+        app(RecordReceivedPayment::class)->record($workspace, $invoice, ReceivedPaymentData::from(['amount' => 12_345, 'currency' => 'USD', 'received_on' => '2030-02-01', 'method' => 'cash'], (new WorkspaceClock)->today()));
         $service = app(SquarePaymentMismatchAudit::class);
         $other = Workspace::query()->create(['name' => 'Synthetic audit other', 'slug' => 'synthetic-audit-other']);
         $this->assertNull($service->invoice($other, $invoice));
