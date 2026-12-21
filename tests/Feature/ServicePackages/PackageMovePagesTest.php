@@ -126,6 +126,24 @@ final class PackageMovePagesTest extends TestCase
 
     }
 
+    /** The chosen date is held to the agreement limits on the workspace's calendar: today is still the 8th in Los Angeles. */
+    #[Requirement('MIG-1')]
+    public function test_the_move_page_takes_a_date_up_to_the_limits_and_refuses_the_next_day_by_name(): void
+    {
+        [$workspace, $owner, $package, $from] = $this->world();
+        $workspace->forceFill(['timezone' => 'America/Los_Angeles'])->save();
+        $this->travelTo(CarbonImmutable::parse('2026-11-09 02:00:00', 'UTC'));
+        $this->actingAs($owner);
+        $page = "/workspaces/{$workspace->public_id}/packages/{$package->public_id}/move?from={$from->public_id}&effective_on=";
+
+        foreach (['2000-01-01', '2076-11-08'] as $inside) {
+            $this->get($page.$inside)->assertOk()->assertInertia(fn (AssertableInertia $inertia) => $inertia->where('preview.effective_on', $inside));
+        }
+        foreach (['1999-12-31', '2076-11-09'] as $outside) {
+            $this->getJson($page.$outside)->assertUnprocessable()->assertJsonValidationErrors('effective_on');
+        }
+    }
+
     #[Requirement('MIG-1', 'X-1')]
     public function test_only_this_workspaces_owners_and_admins_open_the_move_page(): void
     {

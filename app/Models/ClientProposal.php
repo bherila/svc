@@ -129,7 +129,7 @@ class ClientProposal extends Model implements WorkspaceOwned
      * @param  Builder<ClientProposal>  $query
      * @return Builder<ClientProposal>
      */
-    public function scopeWhereStanding(Builder $query, ProposalStatus $status, CarbonImmutable $today): Builder
+    protected function scopeWhereStanding(Builder $query, ProposalStatus $status, CarbonImmutable $today): Builder
     {
         $sent = ProposalStatus::Sent->value;
 

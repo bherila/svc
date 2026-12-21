@@ -504,7 +504,7 @@ app(SquareLinkService::class)->cover($workspace, $squareInvoice->refresh(), $own
     new SquareInvoiceReference('inv_fixture_layout_covered', 'SYNTHETICCOVERED'.str_repeat('X', 120), 'USD', SquareMatchMethod::Manual));
 app(RecordReceivedPayment::class)->record($workspace, $squareInvoice, ReceivedPaymentData::from([
     'amount' => 12_345, 'currency' => 'USD', 'received_on' => $date, 'method' => 'cash',
-]));
+], app(WorkspaceClock::class)->today($workspace)));
 
 if (getenv('SVC_LAYOUT_DISPUTES') === '1') {
     $service->setPaymentDisputed($layoutPayment, 500, $workspace);

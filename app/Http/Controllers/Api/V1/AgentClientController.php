@@ -113,9 +113,9 @@ final class AgentClientController extends Controller
     public function terminate(Request $request, Workspace $workspace, string $agreement): JsonResponse
     {
         $context = $this->contexts->from($request);
-        $data = $request->validate(['expected_version' => ['required', 'string', 'size:64'], 'ends_on' => ['nullable', 'date_format:Y-m-d'], 'confirm' => ['required', 'boolean', 'accepted']]);
+        $data = $request->validate(['expected_version' => ['required', 'string', 'size:64'], 'confirm' => ['required', 'boolean', 'accepted']]);
         abort_unless($request->input('confirm') === true, 422, 'Confirm must be true.');
-        $id = $this->mutations->terminateAgreement($context->user, $workspace, $context->oauthClientId, $context->idempotencyKey, $agreement, $data['ends_on'] ?? null, $data['expected_version']);
+        $id = $this->mutations->terminateAgreement($context->user, $workspace, $context->oauthClientId, $context->idempotencyKey, $agreement, $request->input('ends_on'), $data['expected_version']);
 
         return response()->json(['data' => $this->agreements->get($context->user, $workspace, $id)]);
     }

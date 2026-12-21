@@ -390,7 +390,7 @@ export interface paths {
         /** @description Manager-only bounded billing schedules with opaque current revisions. */
         get: operations['billing_schedules.list'];
         put?: never;
-        /** @description Create a schedule without issuing. next_run_on may not precede the agreement start or fall more than two years before today (422). Refuses a first period overlapping a successor agreement with 422; no automatic proration. expected_version is the parent agreement revision. Workspace managers only. */
+        /** @description Create a schedule without issuing. next_run_on may not precede the agreement start or fall more than two years before today or five years after it (422). Refuses a first period overlapping a successor agreement with 422; no automatic proration. expected_version is the parent agreement revision. Workspace managers only. */
         post: operations['billing_schedules.create'];
         delete?: never;
         options?: never;

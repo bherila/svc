@@ -10,6 +10,8 @@ use App\Services\Billing\InvoiceLifecycleService;
 use App\Support\AgentApi\AgentWriteCutover;
 use App\Support\AgentApi\ExplicitConfirmation;
 use App\Support\Billing\PaymentCorrection;
+use App\Support\BusinessDateLimits;
+use App\Support\WorkspaceClock;
 use Illuminate\Support\Facades\Validator;
 
 /**
@@ -30,6 +32,7 @@ final class CorrectPaymentAction
         private readonly AgentMutationExecutor $mutations,
         private readonly InvoiceLifecycleService $invoices,
         private readonly AgentAccess $access,
+        private readonly WorkspaceClock $clock,
     ) {}
 
     /**
@@ -43,6 +46,9 @@ final class CorrectPaymentAction
         return $this->mutations->run($user, $workspace, $clientId, 'payments.correct', $key, ['payment_id' => $paymentId, 'body' => $payload],
             function () use ($user, $workspace, $paymentId, $payload): array {
                 $this->authorize($user, $workspace);
+                // Not widened for an unchanged date: correctPayment() holds every
+                // date sent to PaymentDateBounds, which is narrower than this.
+                $dates = BusinessDateLimits::moneyMoved($this->clock->today($workspace));
                 $data = Validator::make(['body' => $payload], [
                     'body' => ['required', 'array:expected_version,confirm,reason,method,reference,notes,received_on'],
                     'body.expected_version' => ['required', 'string', 'size:64'],
@@ -51,7 +57,7 @@ final class CorrectPaymentAction
                     'body.method' => ['sometimes', 'required', 'string', 'max:'.ClientInvoicePayment::METHOD_MAX_LENGTH],
                     'body.reference' => ['sometimes', 'nullable', 'string', 'max:'.PaymentCorrection::REFERENCE_MAX_LENGTH],
                     'body.notes' => ['sometimes', 'nullable', 'string', 'max:'.PaymentCorrection::NOTES_MAX_LENGTH],
-                    'body.received_on' => ['sometimes', 'required', 'date_format:Y-m-d'],
+                    'body.received_on' => ['sometimes', 'required', 'date_format:Y-m-d', 'after_or_equal:'.$dates->earliest, 'before_or_equal:'.$dates->latest],
                 ])->validate()['body'];
                 $payment = ClientInvoicePayment::query()
                     ->where('workspace_id', $workspace->id)
