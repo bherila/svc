@@ -29,6 +29,8 @@ When you approve a request, choose the project the work belongs to. The dialog s
 
 Choose **New engagement — send a proposal** when the work needs its own terms: give a price, how it bills and how long the offer is valid. This starts a draft proposal from the request. The proposal's title and summary come from the request. The request's **Proposal** card shows what it comes to; send it from there and the request waits on the client. When the client accepts it, the request is approved and a project named after the proposal is created for the work, with the new agreement on it. A request that is already on a project stays there, and no project is created.
 
+If the client declines the proposal, its valid-until date passes, or you **Withdraw** it from the card, the request goes back to Reviewing and you can draft another. The request's history says which happened, with the client's reason if they gave one. You can withdraw a draft too; the client never sees it.
+
 ## The conversation
 
 Replies are shown to the client, and you can attach files to a reply. Turn on **Internal note** to write something only your team sees. **Edit details** changes the title, description, priority, deadline, budget, project or assignee while the request is open.

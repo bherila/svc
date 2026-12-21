@@ -490,9 +490,12 @@ describe('operator request detail', () => {
                         valid_until: null,
                         sent_at: '2026-12-12T10:00:00Z',
                         accepted_at: '2026-12-13T10:00:00Z',
+                        declined_at: null,
+                        decline_reason: null,
                         billing: [{ label: 'Fixed fee', amount: 1200000 }],
                         url: '/workspaces/workspace-1/clients/company-1/proposals/proposal-1',
                         send: null,
+                        withdraw: null,
                     },
                     where_work_goes: {
                         destinations: [

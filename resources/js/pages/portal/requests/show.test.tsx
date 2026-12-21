@@ -287,9 +287,12 @@ describe('portal request detail', () => {
                         valid_until: null,
                         sent_at: '2026-12-12T10:00:00Z',
                         accepted_at: null,
+                        declined_at: null,
+                        decline_reason: null,
                         billing: [{ label: 'Fixed fee', amount: 1200000 }],
                         url: '/portal/company-1/proposals/proposal-1',
                         send: null,
+                        withdraw: null,
                     },
                 })}
             />,

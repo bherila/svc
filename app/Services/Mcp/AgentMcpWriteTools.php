@@ -4,6 +4,7 @@ namespace App\Services\Mcp;
 
 use App\Models\ClientInvoice;
 use App\Models\ClientInvoicePayment;
+use App\Services\AgentApi\AgentProposalMutationAction;
 use App\Services\Mcp\Context\McpRequestContext;
 use App\Support\AgentApi\ReadView;
 use App\Support\Billing\InvoiceEmailDraft;
@@ -43,6 +44,18 @@ final class AgentMcpWriteTools
     public function proposalsAccept(#[Schema(format: 'uuid')] string $workspace_id, #[Schema(format: 'uuid')] string $proposal_id, #[Schema(minLength: 64, maxLength: 64)] string $expected_version, #[Schema] bool $confirm, #[Schema(minLength: 1, maxLength: 200)] string $signer_name, #[Schema(minLength: 1, maxLength: 255)] string $idempotency_key, #[Schema(maxLength: 200)] ?string $signer_title = null): array
     {
         return $this->rest->call('proposals.accept', ['workspace' => $workspace_id, 'proposal' => $proposal_id], compact('expected_version', 'confirm', 'signer_name', 'signer_title'), $idempotency_key);
+    }
+
+    /** @return array<string,mixed> */
+    public function proposalsDecline(#[Schema(format: 'uuid')] string $workspace_id, #[Schema(format: 'uuid')] string $proposal_id, #[Schema(minLength: 64, maxLength: 64)] string $expected_version, #[Schema] bool $confirm, #[Schema(minLength: 1, maxLength: 255)] string $idempotency_key, #[Schema(maxLength: AgentProposalMutationAction::DECLINE_REASON_MAX)] ?string $reason = null): array
+    {
+        return $this->rest->call('proposals.decline', ['workspace' => $workspace_id, 'proposal' => $proposal_id], compact('expected_version', 'confirm', 'reason'), $idempotency_key);
+    }
+
+    /** @return array<string,mixed> */
+    public function proposalsWithdraw(#[Schema(format: 'uuid')] string $workspace_id, #[Schema(format: 'uuid')] string $proposal_id, #[Schema(minLength: 64, maxLength: 64)] string $expected_version, #[Schema] bool $confirm, #[Schema(minLength: 1, maxLength: 255)] string $idempotency_key): array
+    {
+        return $this->rest->call('proposals.withdraw', ['workspace' => $workspace_id, 'proposal' => $proposal_id], compact('expected_version', 'confirm'), $idempotency_key);
     }
 
     /** @return array<string,mixed> */

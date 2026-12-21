@@ -261,6 +261,17 @@ final class RequestLifecycleTableTest extends TestCase
         $this->assertSame(0, $counts->of(RequestStatus::Delivered));
     }
 
+    public function test_counts_move_rows_between_statuses_and_keep_the_rest(): void
+    {
+        $counts = new RequestCounts(['proposal_sent' => 5, 'reviewing' => 1, 'closed' => 2]);
+        $moved = $counts->withMoved(RequestStatus::ProposalSent, RequestStatus::Reviewing, 2);
+
+        $this->assertSame([3, 3, 2, 8], [$moved->of(RequestStatus::ProposalSent), $moved->of(RequestStatus::Reviewing), $moved->of(RequestStatus::Closed), $moved->total()]);
+        $this->assertSame(5, $counts->of(RequestStatus::ProposalSent));
+        // A status nothing was read in yet starts from none.
+        $this->assertSame(1, (new RequestCounts(['proposal_sent' => 1]))->withMoved(RequestStatus::ProposalSent, RequestStatus::Reviewing, 1)->of(RequestStatus::Reviewing));
+    }
+
     public function test_the_statuses_waiting_on_a_side_are_a_list(): void
     {
         $this->assertSame([RequestStatus::NeedsInfo, RequestStatus::ProposalSent], RequestStatus::waitingOnSide(RequestSide::Client));
@@ -293,6 +304,7 @@ final class RequestLifecycleTableTest extends TestCase
             [
                 'submitted' => false, 'transitioned' => false, 'returned' => false, 'assigned' => true, 'unassigned' => true, 'updated' => false,
                 'proposal_drafted' => true, 'proposal_sent' => false, 'proposal_accepted' => false,
+                'proposal_declined' => false, 'proposal_withdrawn' => false, 'proposal_discarded' => true, 'proposal_expired' => false,
             ],
             $internal,
         );

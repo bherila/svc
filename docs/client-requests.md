@@ -51,9 +51,9 @@ submitted ─▶ reviewing ─▶ proposal_sent ─▶ approved ─▶ in_progre
   `client_requests.client_proposal_id` (the current proposal; composite FK
   `creq_ws_proposal_fk`, unique per workspace). Accepting it through the
   existing proposal acceptance (portal signing or `proposals.accept`) moves the
-  request to `approved` in the same transaction. Declining the proposal returns
-  the request to `reviewing` - once a proposal can be declined; today nothing
-  writes `declined` or `expired`. No second pricing model.
+  request to `approved` in the same transaction. A proposal that falls through -
+  declined, withdrawn or expired - returns the request to `reviewing`, where
+  another can be drafted. No second pricing model.
 - **Start on retainer** approves without a proposal when the company has an
   active agreement with capacity; the event records which agreement.
 - **Approval → work.** Approval may create tasks in the linked project
@@ -121,15 +121,40 @@ So triage asks one question, *Where does this work go?*, with two answers:
   acceptance reaches, and moves anything before approval to `approved`, on the
   proposal's project when it names one, and otherwise on the engagement's own
   (*Accepting a new engagement*, below). The event's actor is the signer.
+- **Falling through.** Three things end a proposal without an agreement, and
+  each locks the proposal, then the request, moves a request still at
+  `proposal_sent` to `reviewing` and frees it for another draft. A request
+  anywhere else, finished ones included, only records the event. The proposal
+  stays linked (and on the card) until the next draft replaces it.
+  - **Declined** (`proposals.decline`): the client's act, by a contact who could
+    accept it, on a `sent` proposal, with an optional reason of up to 1,000
+    characters. The proposal keeps the reason in full; the event carries it on
+    one line, cut to 255 characters. A workspace manager may record a
+    decline given offline, and the event then carries the workspace's side.
+  - **Withdrawn** (`proposals.withdraw`): a workspace manager's act on a `sent`
+    or a `draft` proposal. The client never saw a draft, so withdrawing one
+    records an internal `proposal_discarded` event and moves nothing. A client
+    gets 404 for a withdrawn proposal.
+  - **Expired**: the workspace's day has passed the proposal's valid-until day.
+    No worker or scheduler runs here, so expiry is *read* and then *settled*.
+    Reads derive it (`ProposalStatus::asOf`, `RequestStanding` for a request's
+    status, filters and counts): the proposal shows as expired and its request
+    as Reviewing, and a GET writes nothing. The next write that touches either
+    stores it before doing its own work: any `RequestWorkflow` verb, drafting a
+    replacement, or accepting, declining or withdrawing. Those last three are
+    refused with 422, and the expiry is stored after the refusal's rollback, in
+    a transaction of its own. Settling moves the lock version, so a caller who
+    read the row before then gets a 409 and re-reads. The `proposal_expired`
+    event names the workspace; nobody acted. A draft past its day cannot be
+    sent.
 - **The proposal card** shows status (`statusLabel`), each billing cadence's
   amount and the total. The team gets its proposal page and, for a manager
   holding a draft, Send; a client contact sees the card only once the proposal
   is sent, visible to the client and within the projects they reach, with the
   portal page they accept it on. URLs arrive finished, or `null`.
 
-Not yet: declining or withdrawing a proposal (no proposal operation does
-either, so nothing returns the request to `reviewing`), an editor for a
-draft's terms beyond what the draft operation takes, and "Start on retainer".
+Not yet: an editor for a draft's terms beyond what the draft operation takes,
+and "Start on retainer".
 
 ### Accepting a new engagement
 
@@ -555,7 +580,7 @@ toolset (not in the core list; `toolsets.enable` lists it). Scopes:
 | `requests.comment` | `POST /requests/{id}/comments` | `internal` only for workspace members |
 | `requests.transition` | `POST /requests/{id}/transition` | `transition` plus `expected_version`; each checked against the table and the caller's relationship |
 | `requests.assign` | *later slice* | operator only; may grant a subcontractor |
-| `requests.proposal.draft` | `POST /requests/{id}/proposal` | workspace managers; scopes `requests:write`, `requests:read`, `proposals:write`; idempotency key and `expected_version` required; creates a linked draft proposal prefilled from the request; sending it is `proposals.send`, and accepting one with no project creates it |
+| `requests.proposal.draft` | `POST /requests/{id}/proposal` | workspace managers; scopes `requests:write`, `requests:read`, `proposals:write`; idempotency key and `expected_version` required; creates a linked draft proposal prefilled from the request; sending it is `proposals.send`, accepting one with no project creates it, and `proposals.decline` / `proposals.withdraw` end it and return the request to `reviewing` |
 | `requests.files.download_urls` | `POST /requests/{id}/files/download-urls` | signed GET URLs, see *Downloads* |
 | `requests.files.upload.declare` | `POST /requests/{id}/uploads` | idempotency key required; see *Upload protocol* |
 | `requests.files.upload.sign_parts` / `.complete` / `.abort` | `POST /requests/{id}/uploads/{file}/parts` / `/complete` / `/abort` | only the uploader; an agent can attach build output or a log bundle |

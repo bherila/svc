@@ -126,7 +126,9 @@ class EngagementWorkflowTest extends TestCase
             ['signer_name' => 'Synthetic Signer'],
         )->assertUnprocessable()->assertJsonPath('message', 'This proposal has expired.');
 
-        $this->assertSame('sent', $proposal->fresh()->status);
+        // The refusal rolled back; the expiry it found is stored all the same.
+        $this->assertSame('expired', $proposal->fresh()->status);
+        $this->assertNotNull($proposal->fresh()->expired_at);
         $this->assertDatabaseCount('client_agreements', 0);
     }
 

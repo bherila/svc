@@ -82,15 +82,15 @@ final class SharedReadProjectionTest extends TestCase
         DB::enableQueryLog();
         DB::flushQueryLog();
 
-        $this->assertSame(['id' => 'synthetic-proposal-id', 'title' => 'Synthetic fractional proposal', 'status' => 'sent', 'total_amount' => 2813, 'currency' => 'USD'], AgentProposalPresenter::summary($proposal));
-        $this->assertSame(['summary' => 'Synthetic scope', 'terms' => 'Synthetic terms', 'valid_until' => '2026-11-15'], array_intersect_key(AgentProposalPresenter::details($proposal), array_flip(['summary', 'terms', 'valid_until'])));
+        $this->assertSame(['id' => 'synthetic-proposal-id', 'title' => 'Synthetic fractional proposal', 'status' => 'sent', 'total_amount' => 2813, 'currency' => 'USD'], AgentProposalPresenter::summary($proposal, '2026-11-15'));
+        $this->assertSame(['summary' => 'Synthetic scope', 'terms' => 'Synthetic terms', 'valid_until' => '2026-11-15'], array_intersect_key(AgentProposalPresenter::details($proposal, '2026-11-15'), array_flip(['summary', 'terms', 'valid_until'])));
         $this->assertSame(['id' => 'synthetic-item-id', 'description' => 'Synthetic fractional work', 'quantity' => '1.125', 'unit_amount' => 2500, 'cadence' => 'one_time'], AgentProposalPresenter::item($item));
         $this->assertSame('1.125', AgentProposalPresenter::item($item)['quantity']);
         $this->assertArrayNotHasKey('sort_order', AgentProposalPresenter::item($item));
-        $this->assertSame('2026-10-28T09:10:11.000000Z', AgentProposalPresenter::details($proposal)['sent_at']);
-        $this->assertSame('2026-10-28T09:10:11+00:00', AgentProposalPresenter::details($proposal, iso8601Timestamps: true)['sent_at']);
-        $this->assertSame('2026-10-28T10:11:12.000000Z', AgentProposalPresenter::details($proposal)['accepted_at']);
-        $this->assertSame('2026-10-28T10:11:12+00:00', AgentProposalPresenter::details($proposal, iso8601Timestamps: true)['accepted_at']);
+        $this->assertSame('2026-10-28T09:10:11.000000Z', AgentProposalPresenter::details($proposal, '2026-11-15')['sent_at']);
+        $this->assertSame('2026-10-28T09:10:11+00:00', AgentProposalPresenter::details($proposal, '2026-11-15', iso8601Timestamps: true)['sent_at']);
+        $this->assertSame('2026-10-28T10:11:12.000000Z', AgentProposalPresenter::details($proposal, '2026-11-15')['accepted_at']);
+        $this->assertSame('2026-10-28T10:11:12+00:00', AgentProposalPresenter::details($proposal, '2026-11-15', iso8601Timestamps: true)['accepted_at']);
         $this->assertSame([], DB::getQueryLog());
     }
 
@@ -99,11 +99,34 @@ final class SharedReadProjectionTest extends TestCase
         $proposal = new ClientProposal(['title' => 'Synthetic unsent proposal', 'status' => 'draft', 'currency' => 'USD']);
         $proposal->setRelation('items', new Collection);
         foreach ([false, true] as $iso) {
-            $details = AgentProposalPresenter::details($proposal, iso8601Timestamps: $iso);
+            $details = AgentProposalPresenter::details($proposal, '2026-11-15', iso8601Timestamps: $iso);
             $this->assertNull($details['sent_at']);
             $this->assertNull($details['accepted_at']);
             $this->assertNull($details['valid_until']);
+            $this->assertNull($details['declined_at']);
+            $this->assertNull($details['decline_reason']);
+            $this->assertNull($details['withdrawn_at']);
+            $this->assertNull($details['expired_at']);
         }
+    }
+
+    public function test_a_proposal_reads_as_it_stands_that_day_and_says_how_it_ended(): void
+    {
+        $proposal = new ClientProposal(['title' => 'Synthetic lapsed proposal', 'status' => 'sent', 'currency' => 'USD', 'valid_until' => '2026-11-15']);
+        $proposal->setRelation('items', new Collection);
+        $this->assertSame('sent', AgentProposalPresenter::identity($proposal, '2026-11-15')['status']);
+        $this->assertSame('expired', AgentProposalPresenter::identity($proposal, '2026-11-16')['status']);
+        $lapsed = AgentProposalPresenter::details($proposal, '2026-11-16');
+        $this->assertSame(['expired', null], [$lapsed['status'], $lapsed['expired_at']]);
+        $proposal->forceFill(['status' => 'expired', 'expired_at' => '2026-11-17 08:09:10']);
+        $this->assertSame('2026-11-17T08:09:10.000000Z', AgentProposalPresenter::details($proposal, '2026-11-20')['expired_at']);
+        $this->assertSame('2026-11-17T08:09:10+00:00', AgentProposalPresenter::details($proposal, '2026-11-20', iso8601Timestamps: true)['expired_at']);
+
+        $proposal->forceFill(['status' => 'declined', 'declined_at' => '2026-10-28 10:11:12', 'decline_reason' => 'Synthetic reason', 'withdrawn_at' => '2026-10-29 10:11:12']);
+        $this->assertSame(['declined_at' => '2026-10-28T10:11:12.000000Z', 'decline_reason' => 'Synthetic reason', 'withdrawn_at' => '2026-10-29T10:11:12.000000Z'],
+            array_intersect_key(AgentProposalPresenter::details($proposal, '2026-11-16'), array_flip(['declined_at', 'decline_reason', 'withdrawn_at'])));
+        $iso = AgentProposalPresenter::details($proposal, '2026-11-16', iso8601Timestamps: true);
+        $this->assertSame(['2026-10-28T10:11:12+00:00', '2026-10-29T10:11:12+00:00'], [$iso['declined_at'], $iso['withdrawn_at']]);
     }
 
     public function test_access_summaries_expose_only_public_identity_and_never_a_bearer_link(): void
@@ -141,6 +164,6 @@ final class SharedReadProjectionTest extends TestCase
     {
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('Load the scoped proposal items before presenting a proposal.');
-        AgentProposalPresenter::summary(new ClientProposal);
+        AgentProposalPresenter::summary(new ClientProposal, '2026-11-15');
     }
 }

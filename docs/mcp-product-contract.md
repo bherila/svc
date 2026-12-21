@@ -225,7 +225,8 @@ exceptions cover credential issuance, revocation and connected-client management
 management redirect, three provider/email webhooks, the Stripe payment hand-off,
 and interactive agreement/proposal signing. The portal recipient's proposal
 signature remains a browser act; authorized REST/MCP clients can separately
-record confirmed offline acceptance with `proposals.accept`. Inertia resource
+record confirmed offline acceptance with `proposals.accept`. Declining and
+withdrawing a proposal are the shared REST operations on the signed-in session. Inertia resource
 props use the same pure resource presenters as API responses, with explicit
 safe field selections and page navigation/capability extras.
 
@@ -375,14 +376,15 @@ project operation can read its revision under the granted scopes.
 ## Proposal parity (#386)
 
 The shared `ProposalMutationAction` backs web creation/send/portal acceptance and
-REST/MCP operations `proposals.create`, `proposals.send`, `proposals.accept`.
+REST/MCP operations `proposals.create`, `proposals.send`, `proposals.accept`,
+`proposals.decline` and `proposals.withdraw`.
 `proposals.list`/`proposals.get` expose authorized facts and current versions.
 The proposal scopes separate reading commercial terms, manager drafting/publishing,
-and accepting a legally effective agreement. Existing billing/client scopes grant
+and answering for the client: accepting a legally effective agreement, or declining it. Existing billing/client scopes grant
 none of these actions. Portal acceptance obeys the same company and project scope
 as portal reads. Confirmed sends publish to the portal; they do not email.
 
-Proposal creation also requires `clients:read` to obtain the parent version; send and acceptance require `proposals:read` to obtain the current proposal version.
+Proposal creation also requires `clients:read` to obtain the parent version; send, acceptance, decline and withdrawal require `proposals:read` to obtain the current proposal version.
 
 ## Workspace creation, search and generic files (#386)
 

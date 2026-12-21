@@ -8,13 +8,16 @@ use App\Models\ClientRequest;
 use App\Models\ClientRequestComment;
 use App\Models\ClientRequestEvent;
 use App\Models\User;
+use App\Services\Engagement\ProposalExpiry;
 use App\Support\Concurrency\Locks;
+use App\Support\Engagement\ProposalStatus;
 use App\Support\Requests\RequestEventType;
 use App\Support\Requests\RequestSide;
 use App\Support\Requests\RequestStatus;
 use App\Support\Requests\RequestTransition;
 use App\Support\WorkspaceClock;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -25,6 +28,10 @@ use Illuminate\Validation\ValidationException;
  * caller is acting on what they last saw, refuses a move the transition table
  * does not allow for the actor's side, and records what happened as a
  * `ClientRequestEvent` in the same transaction.
+ *
+ * Every verb on an existing request also settles its proposal when the offer
+ * has lapsed ({@see lock()}), so the verb acts on the request as readers
+ * already see it ({@see RequestStanding}).
  *
  * Authorization is the caller's: by the time a method here runs, the actor has
  * been shown to reach the request through the route family that built the
@@ -39,7 +46,10 @@ final class RequestWorkflow
 {
     private const string COUNTERS = 'client_request_counters';
 
-    public function __construct(private readonly WorkspaceClock $clock = new WorkspaceClock) {}
+    public function __construct(
+        private readonly WorkspaceClock $clock = new WorkspaceClock,
+        private readonly ProposalExpiry $expiry = new ProposalExpiry,
+    ) {}
 
     /** A new request for the company, numbered in its workspace's sequence. */
     public function submit(ClientCompany $company, RequestActor $actor, RequestDetails $details): ClientRequest
@@ -79,7 +89,7 @@ final class RequestWorkflow
         $this->assertProjectBelongs($request->workspace_id, $request->client_company_id, $details);
 
         return DB::transaction(function () use ($request, $actor, $version, $details, $assignment): ClientRequest {
-            $locked = $this->lock($request, $version);
+            [$locked] = $this->lock($request, $version);
 
             if ($locked->status->isFinished()) {
                 throw ValidationException::withMessages(['request' => 'A finished request cannot be edited. Reopen it first.']);
@@ -132,7 +142,7 @@ final class RequestWorkflow
         }
 
         return DB::transaction(function () use ($request, $actor, $transition, $version, $message): ClientRequest {
-            $locked = $this->lock($request, $version);
+            [$locked] = $this->lock($request, $version);
             $from = $locked->status;
 
             if (! $transition->allowsFrom($from)) {
@@ -187,7 +197,7 @@ final class RequestWorkflow
         }
 
         return DB::transaction(function () use ($request, $actor, $body, $internal): ClientRequestComment {
-            $locked = $this->lock($request, null);
+            [$locked] = $this->lock($request, null);
 
             if ($actor->side === RequestSide::Client && $locked->status->isFinished()) {
                 throw ValidationException::withMessages(['body' => 'This request is finished. Start a new request instead.']);
@@ -210,7 +220,8 @@ final class RequestWorkflow
      * work goes"): `$draft` writes the proposal, under the request's lock, and
      * the request links it as its current proposal. The request does not move:
      * it reaches `proposal_sent` when the proposal is sent, and `approved` when
-     * it is accepted. One proposal is out at a time.
+     * it is accepted. One proposal is out at a time; one declined, withdrawn or
+     * expired is replaced.
      *
      * @param  \Closure(ClientRequest): ClientProposal  $draft
      */
@@ -221,18 +232,17 @@ final class RequestWorkflow
         }
 
         return DB::transaction(function () use ($request, $actor, $version, $draft): ClientProposal {
-            $locked = $this->lock($request, $version);
+            [$locked, $current] = $this->lock($request, $version);
 
             if ($locked->status->isFinished()) {
                 throw ValidationException::withMessages(['request' => 'A finished request cannot be proposed for. Reopen it first.']);
             }
-            $current = $locked->client_proposal_id === null ? null : ClientProposal::query()
-                ->where('workspace_id', $locked->workspace_id)
-                ->where('client_company_id', $locked->client_company_id)
-                ->whereKey($locked->client_proposal_id)
-                ->value('status');
-            if (in_array($current, ['draft', 'sent'], true)) {
-                throw ValidationException::withMessages(['proposal' => 'This request already has a proposal out. Send or settle that one first.']);
+            // The link moved since the caller loaded the request, so what it names now is not what was locked.
+            if ($locked->client_proposal_id !== null && $current === null) {
+                throw self::stale();
+            }
+            if ($current !== null && ProposalStatus::from($current->status)->isOutstanding()) {
+                throw ValidationException::withMessages(['proposal' => 'This request already has a proposal out. Withdraw it, or wait for the client to answer it, first.']);
             }
 
             $proposal = $draft($locked);
@@ -250,7 +260,7 @@ final class RequestWorkflow
 
     /**
      * The request a proposal answers, locked, or null for a proposal no
-     * request links. Taken by proposal sending and acceptance right after the
+     * request links. Taken by every act on a proposal right after the
      * proposal's own lock and before anything later in the registry (the
      * company acceptance reaches), so the request is never locked out of order.
      */
@@ -315,6 +325,50 @@ final class RequestWorkflow
             RequestEventType::ProposalAccepted, $to === $from ? null : $from, $to === $from ? null : $to, $proposal->title);
     }
 
+    /**
+     * The client turned the request's proposal down, inside the transaction
+     * that recorded it, with the request already locked. The timeline carries
+     * the reason on one line and shortened; the proposal keeps it whole.
+     */
+    public function proposalDeclined(ClientRequest $locked, User $decliner, RequestSide $side, ?string $reason): void
+    {
+        $this->proposalFellThrough($locked, $decliner, $decliner->name, $side, RequestEventType::ProposalDeclined, $reason === null ? null : Str::squish($reason));
+    }
+
+    /**
+     * The team took the request's proposal back, inside the transaction that
+     * recorded it, with the request already locked. The client is told only of
+     * one it had been sent.
+     */
+    public function proposalWithdrawn(ClientRequest $locked, ClientProposal $proposal, User $manager, bool $wasSent): void
+    {
+        $this->proposalFellThrough($locked, $manager, $manager->name, RequestSide::Workspace,
+            $wasSent ? RequestEventType::ProposalWithdrawn : RequestEventType::ProposalDiscarded, $proposal->title);
+    }
+
+    /**
+     * The request's proposal lapsed unanswered, inside the transaction that
+     * stored it, with the request already locked. Nobody did it, so the event
+     * names no person: it carries the workspace's name, whose offer it was.
+     */
+    public function proposalExpired(ClientRequest $locked, ClientProposal $proposal): void
+    {
+        $this->proposalFellThrough($locked, null, $locked->workspace->name, RequestSide::Workspace, RequestEventType::ProposalExpired, $proposal->title);
+    }
+
+    /** A request waiting on the proposal goes back to review; one past it, or finished, only records what happened. */
+    private function proposalFellThrough(ClientRequest $locked, ?User $actor, string $name, RequestSide $side, RequestEventType $type, ?string $detail): void
+    {
+        $from = $locked->status;
+        $to = self::afterProposalFellThrough($from);
+        if ($to !== $from) {
+            $locked->status = $to;
+            $locked->save();
+        }
+
+        $this->recordAs($locked, $actor, $name, $side, $type, $to === $from ? null : $from, $to === $from ? null : $to, $detail);
+    }
+
     /** Where sending the request's proposal leaves it: triage waits on the client, anything else stays. */
     public static function afterProposalSent(RequestStatus $status): RequestStatus
     {
@@ -336,12 +390,41 @@ final class RequestWorkflow
     }
 
     /**
+     * Where a proposal that was declined, withdrawn or left to expire leaves
+     * its request: one waiting on that proposal is back in review, anything
+     * else stays, so a finished request is never reopened by it.
+     */
+    public static function afterProposalFellThrough(RequestStatus $status): RequestStatus
+    {
+        return match ($status) {
+            RequestStatus::ProposalSent => RequestStatus::Reviewing,
+            RequestStatus::Submitted, RequestStatus::NeedsInfo, RequestStatus::Reviewing,
+            RequestStatus::Approved, RequestStatus::InProgress, RequestStatus::Delivered,
+            RequestStatus::Closed, RequestStatus::Declined, RequestStatus::Withdrawn => $status,
+        };
+    }
+
+    /**
      * Lock the request and, when the caller acted on a version, refuse an
      * older one. The row is re-read under the lock, so every decision after
      * this sees what is committed, never the transaction's snapshot.
+     *
+     * Its proposal is locked first, as `LockResource` ranks them, and settled
+     * here if its offer has lapsed: there is no scheduler to have done it. The
+     * version is checked before that, since the caller cannot have seen the
+     * settlement. The proposal is the one the caller's copy of the request
+     * named, and null when the request has moved to another since.
+     *
+     * @return array{0: ClientRequest, 1: ClientProposal|null}
      */
-    private function lock(ClientRequest $request, ?int $version): ClientRequest
+    private function lock(ClientRequest $request, ?int $version): array
     {
+        $proposal = $request->client_proposal_id === null ? null : ClientProposal::query()
+            ->where('workspace_id', $request->workspace_id)
+            ->where('client_company_id', $request->client_company_id)
+            ->whereKey($request->client_proposal_id)
+            ->tap(Locks::forUpdate())
+            ->first();
         $locked = ClientRequest::query()
             ->where('workspace_id', $request->workspace_id)
             ->where('client_company_id', $request->client_company_id)
@@ -350,10 +433,21 @@ final class RequestWorkflow
             ->firstOrFail();
 
         if ($version !== null && $locked->lock_version !== $version) {
-            throw ValidationException::withMessages(['version' => 'This request changed since you opened it. Reload it and try again.']);
+            throw self::stale();
+        }
+        if ($proposal !== null && (int) $proposal->id !== (int) $locked->client_proposal_id) {
+            $proposal = null;
+        }
+        if ($proposal !== null && $this->expiry->settle($proposal)) {
+            $this->proposalExpired($locked, $proposal);
         }
 
-        return $locked;
+        return [$locked, $proposal];
+    }
+
+    private static function stale(): ValidationException
+    {
+        return ValidationException::withMessages(['version' => 'This request changed since you opened it. Reload it and try again.']);
     }
 
     /**
@@ -413,7 +507,7 @@ final class RequestWorkflow
             'actor_user_id' => $user?->id,
             'actor_name' => mb_substr($name, 0, 255),
             'actor_side' => $side->value,
-            'detail' => $detail === null ? null : mb_substr($detail, 0, 255),
+            'detail' => $detail === null ? null : Str::limit($detail, RequestEventType::DETAIL_MAX - 1, '…'),
             'is_internal' => $type->isInternal(),
         ]);
     }
