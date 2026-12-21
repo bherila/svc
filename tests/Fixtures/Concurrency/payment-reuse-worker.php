@@ -24,23 +24,28 @@ foreach (['started', 'ready', 'release'] as $key) {
         exit(2);
     }
 }
+// Renamed into place, so the test never sees the file before its contents.
+$publish = static function (string $path, array $contents): void {
+    $json = json_encode($contents, JSON_THROW_ON_ERROR);
+    if (file_put_contents($path.'.tmp', $json) !== strlen($json) || ! rename($path.'.tmp', $path)) {
+        throw new RuntimeException('Could not publish a payment reuse barrier.');
+    }
+};
 config(['database.connections.payment_reuse_worker' => $input['connection'], 'database.default' => 'payment_reuse_worker']);
 DB::purge('payment_reuse_worker');
 DB::statement('SET SESSION innodb_lock_wait_timeout = 15');
 $workspace = Workspace::query()->findOrFail($input['target']);
 $actor = User::query()->findOrFail($input['actor']);
 $session = (int) DB::selectOne('SELECT CONNECTION_ID() AS id')->id;
-file_put_contents($input['started'], json_encode(['connection_id' => $session], JSON_THROW_ON_ERROR));
+$publish($input['started'], ['connection_id' => $session]);
 $observed = false;
-DB::listen(function (QueryExecuted $query) use ($input, $session, &$observed): void {
+DB::listen(function (QueryExecuted $query) use ($input, $session, $publish, &$observed): void {
     $sql = strtolower($query->sql);
     if ($observed || ! str_contains($sql, 'workspace_payment_connections') || ! str_contains($sql, 'for update')) {
         return;
     }
     $observed = true;
-    if (! file_put_contents($input['ready'], json_encode(['connection_id' => $session, 'sql' => $sql], JSON_THROW_ON_ERROR))) {
-        throw new RuntimeException('Could not publish the payment reuse lock barrier.');
-    }
+    $publish($input['ready'], ['connection_id' => $session, 'sql' => $sql]);
     if ($input['pause']) {
         $deadline = microtime(true) + 30;
         while (! is_file($input['release']) && microtime(true) < $deadline) {
