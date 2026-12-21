@@ -22,6 +22,7 @@ class ProposalWorkflow
         private readonly WorkspaceAuthorization $workspaceAuthorization,
         private readonly ClientActivityRecorder $activities,
         private readonly ProposalAcceptanceAgreementQuery $acceptanceAgreements,
+        private readonly AcceptedWorkProjects $workProjects,
         private readonly WorkspaceClock $clock = new WorkspaceClock,
         private readonly RequestWorkflow $requests = new RequestWorkflow,
     ) {}
@@ -135,7 +136,11 @@ class ProposalWorkflow
 
             $agreement = $this->acceptanceAgreements->linkedAgreement($locked);
 
-            if ($agreement === null && $this->acceptanceAgreements->hasActiveUnlinkedAgreement($locked)) {
+            // Where the work goes decides which agreements it could overlap, so
+            // it is settled first, and before anything is written.
+            $placement = $this->workProjects->place($locked, $request, $agreement);
+
+            if ($agreement === null && $this->workProjects->mayAlreadyHaveAgreement($placement, $locked)) {
                 throw new EngagementException('This proposal cannot be accepted automatically. Ask an operator to verify its agreement link.');
             }
 
@@ -149,12 +154,18 @@ class ProposalWorkflow
                 'acceptance_signer_title' => $signerTitle,
             ])->save();
 
+            // The project this work is on: the proposal's own, or for a client
+            // request's new engagement one found or created here.
+            $workspace = $locked->workspace;
+            $company = $locked->clientCompany;
+            $projectId = $this->workProjects->projectFor($placement, $workspace, $company, $locked, $request, $agreement);
+
             if ($agreement === null) {
                 try {
                     $agreement = $locked->agreements()->create([
                         'workspace_id' => $locked->workspace_id,
                         'client_company_id' => $locked->client_company_id,
-                        'client_project_id' => $locked->client_project_id,
+                        'client_project_id' => $projectId,
                         'source_proposal_id' => $locked->id,
                         'title' => $locked->title,
                         'status' => 'active',
@@ -198,8 +209,6 @@ class ProposalWorkflow
                     ]);
                 }
 
-                $workspace = $locked->workspace;
-                $company = $locked->clientCompany;
                 $this->activities->record($workspace, $company, 'agreement.created', $agreement, [
                     'status' => 'active',
                     'billing_cadence' => $agreement->billing_cadence,
@@ -214,7 +223,7 @@ class ProposalWorkflow
             }
 
             if ($request !== null) {
-                $this->requests->proposalAccepted($request, $locked, $acceptingUser, $signerName);
+                $this->requests->proposalAccepted($request, $locked, $acceptingUser, $signerName, $projectId);
             }
 
             return $locked->load(['items' => fn ($items) => $items->where('workspace_id', $locked->workspace_id), 'agreements' => fn ($agreements) => $agreements->where('workspace_id', $locked->workspace_id)->where('client_company_id', $locked->client_company_id), 'agreements.recurringItems' => fn ($items) => $items->where('workspace_id', $locked->workspace_id)]);

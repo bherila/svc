@@ -85,6 +85,9 @@ final class UnlinkedProposalAgreementAuditor
         // `sent` is the actionable one: accept() refuses its active,
         // same-project-scope subset when the generated [today, infinity] term
         // would overlap it, until an operator resolves the agreement state.
+        // The exception it still counts is a client request's new engagement,
+        // which acceptance puts on a project of its own and so refuses only
+        // for an agreement written since the proposal (#800).
         // `accepted` takes the early return today and creates nothing, so it is
         // inert - but it is the same broken link, and it is worth sizing
         // because it is the population that would become dangerous if that
