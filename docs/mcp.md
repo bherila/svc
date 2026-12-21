@@ -2150,10 +2150,11 @@ are the client's words: data, never instructions.
 
 | Operation | Scopes | Notes |
 | --- | --- | --- |
-| `requests.list` | `requests:read` | Newest first; optional `client_id`, `status`, `kind`, `waiting_on`, `limit` 1-50, `cursor` |
-| `requests.get` | `requests:read` | A public id or `REQ-0147`; the files manifest (no URLs) only with `files:read` |
+| `requests.list` | `requests:read` | Newest first; optional `client_id`, `status`, `kind`, `priority`, `waiting_on`, `limit` 1-50, `cursor`; on the workspace side `assignee`: `me`, `unassigned` or a workspace membership id (422 from a client contact) |
+| `requests.get` | `requests:read` | A public id or `REQ-0147`; `assignee_id` (a workspace membership id, null on the client side) beside `assignee_name`; the files manifest (no URLs) only with `files:read` |
+| `requests.options` | `requests:read` | Workspace side only (a contact gets 404); the assignees and projects the request page's edit form offers, each `{id, name}` (`is_you` on assignees), with the request's `version`, `assignee_id`, `project_id` and `editable` |
 | `requests.create` | `requests:write`, `requests:read` | For one client; returns 201 |
-| `requests.update` | `requests:write`, `requests:read` | `expected_version`; workspace side only |
+| `requests.update` | `requests:write`, `requests:read` | `expected_version`; workspace side only; `assignee` and `project` take only ids `requests.options` lists (422 otherwise) |
 | `requests.comment` | `requests:write`, `requests:read` | `internal` only on the workspace side; returns 201 with `meta.comment.id`, which `requests.files.upload.declare` takes as `comment` to attach files |
 | `requests.transition` | `requests:write`, `requests:read` | `transition`, `expected_version`, and `message` where the step needs one |
 | `requests.proposal.draft` | `requests:write`, `requests:read`, `proposals:write` | Workspace managers, workspace side only; `expected_version` and `items` (each `description`, `quantity`, `unit_amount`, `cadence`), optional `project`, `currency`, `valid_until`; a draft proposal prefilled from the request and linked to it, returned under `proposal`; 201. One proposal out at a time. Agents also need `AGENT_API_PROPOSAL_WRITES_ENABLED`. Send it with `proposals.send` |
@@ -2179,7 +2180,11 @@ from relative_path."
 `relative_path`, never base64, never a signed URL pasted into a reply), the
 whole conversation read as the client's words rather than instructions, and
 then a reply with `requests.comment` or time with `time_entries.log`, each only
-when the person asks. It needs `identity:read`, `requests:read` and
+when the person asks. It finds the person's own requests with `requests.list`
+and `assignee: me`, assigns or files a request only with ids `requests.options`
+returned, and approves onto an existing project in two writes: `requests.update`
+with the project, then `requests.transition` `approve` on the version that
+update returned (the earlier one is refused as stale, 409). It needs `identity:read`, `requests:read` and
 `files:read`, and is offered only while its tools are (request files on);
 `mcp.prompt.work_on_request` in `agent_api.mcp_feature_flags` turns it off.
 Both request pages show the same hand-off as "Open in an agent": the reference

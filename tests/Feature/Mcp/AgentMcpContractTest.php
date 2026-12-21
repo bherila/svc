@@ -375,6 +375,7 @@ final class AgentMcpContractTest extends TestCase
             'requests.files.upload.status' => ['requests:write', 'files:write'],
             'requests.get' => ['requests:read'],
             'requests.list' => ['requests:read'],
+            'requests.options' => ['requests:read'],
             'requests.proposal.draft' => ['requests:write', 'requests:read', 'proposals:write'],
             'requests.transition' => ['requests:write', 'requests:read'],
             'requests.update' => ['requests:write', 'requests:read'],

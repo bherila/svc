@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\AgentApi\AgentMutationContextFactory;
 use App\Services\AgentApi\AgentMutationExecutor;
+use App\Services\AgentApi\Operations\ClientRequestOperations;
 use App\Services\Requests\ClientRequestApi;
 use App\Services\Requests\Files\DeclaredBatch;
 use App\Services\Requests\Files\DeclaredUpload;
@@ -67,6 +68,8 @@ final class AgentClientRequestController extends Controller
             'client_id' => ['sometimes', 'uuid'],
             'status' => ['sometimes', Rule::in(RequestStatus::values())],
             'kind' => ['sometimes', Rule::in(RequestKind::values())],
+            'priority' => ['sometimes', Rule::in(RequestPriority::values())],
+            'assignee' => ['sometimes', 'string', 'max:36', 'regex:/'.ClientRequestOperations::ASSIGNEE_FILTER_PATTERN.'/'],
             'waiting_on' => ['sometimes', Rule::enum(RequestSide::class)],
             'limit' => ['sometimes', 'integer', 'min:1', 'max:'.ClientRequestApi::PAGE_SIZE],
             'cursor' => ['sometimes', 'integer', 'min:1', 'max:'.ClientRequestApi::CURSOR_MAX],
@@ -76,7 +79,7 @@ final class AgentClientRequestController extends Controller
             $this->reader($http),
             $workspace,
             self::side($http),
-            array_intersect_key($input, array_flip(['client_id', 'status', 'kind', 'waiting_on'])),
+            array_intersect_key($input, array_flip(['client_id', 'status', 'kind', 'priority', 'assignee', 'waiting_on'])),
             isset($input['cursor']) ? (int) $input['cursor'] : null,
             (int) ($input['limit'] ?? ClientRequestApi::PAGE_SIZE),
         ));
@@ -88,6 +91,19 @@ final class AgentClientRequestController extends Controller
         [$found, $side] = $this->api->find($user, $workspace, $request, self::side($http));
 
         return $this->detail($http, $user, $workspace, $found, $side);
+    }
+
+    /**
+     * `requests.options`: who the request may be assigned to and which projects
+     * it may go on, for a member who works it. A client contact reaches it
+     * through no door, so is answered 404 as for any request they cannot see.
+     */
+    public function options(Request $http, Workspace $workspace, string $request): JsonResponse
+    {
+        $user = $this->reader($http);
+        [$found] = $this->api->find($user, $workspace, $request, RequestSide::Workspace);
+
+        return response()->json(['data' => $this->api->options($user, $workspace, $found)])->header('Cache-Control', self::NO_STORE);
     }
 
     public function store(Request $http, Workspace $workspace, string $client): JsonResponse

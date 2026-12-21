@@ -2307,6 +2307,17 @@
             "mcp.switch:requests.list"
         ]
     },
+    "requests.options": {
+        "scopes": [
+            "requests:read"
+        ],
+        "flags": [
+            "svc.client_requests",
+            "mcp",
+            "mcp.switch:mcp.read",
+            "mcp.switch:requests.options"
+        ]
+    },
     "requests.proposal.draft": {
         "scopes": [
             "requests:write",

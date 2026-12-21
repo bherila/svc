@@ -6,7 +6,9 @@ use App\Services\AgentApi\Operations\AgentDeploymentFlags;
 use App\Services\AgentApi\Operations\AgentOperationCatalog;
 use App\Services\AgentApi\Operations\ClientRequestOperations;
 use App\Services\Mcp\AgentMcpRequestTools;
+use App\Services\Requests\RequestPages;
 use App\Support\AgentApi\AgentApiResponseSchemaCatalog;
+use App\Support\Requests\RequestPriority;
 use App\Support\Requests\RequestSide;
 use App\Support\Requests\RequestStatus;
 use App\Support\Requests\RequestTransition;
@@ -20,7 +22,7 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * The client request operations' declarations, pinned against the checked
- * OpenAPI document and the registry: two reads, four request writes behind the
+ * OpenAPI document and the registry: three reads, four request writes behind the
  * request cutover, and the file operations behind request files as well, each
  * reached by an MCP tool of the same name in the `requests` toolset.
  */
@@ -30,6 +32,7 @@ final class ClientRequestOperationContractTest extends TestCase
     private const array OPERATIONS = [
         'requests.list' => ['GET', '/workspaces/{workspace}/requests', 200, false, ['requests:read'], false],
         'requests.get' => ['GET', '/workspaces/{workspace}/requests/{request}', 200, false, ['requests:read'], false],
+        'requests.options' => ['GET', '/workspaces/{workspace}/requests/{request}/options', 200, false, ['requests:read'], false],
         'requests.create' => ['POST', '/workspaces/{workspace}/clients/{client}/requests', 201, true, ['requests:write', 'requests:read'], false],
         'requests.update' => ['PATCH', '/workspaces/{workspace}/requests/{request}', 200, true, ['requests:write', 'requests:read'], false],
         'requests.comment' => ['POST', '/workspaces/{workspace}/requests/{request}/comments', 201, true, ['requests:write', 'requests:read'], false],
@@ -152,7 +155,8 @@ final class ClientRequestOperationContractTest extends TestCase
             $names = array_map(static fn (string|array $parameter): string => is_string($parameter) ? $parameter : $parameter['name'], $documented['parameters']);
             $this->assertSame($write, in_array('IdempotencyKey', $names, true), $id);
             $this->assertContains('WorkspaceId', $names, $id);
-            $this->assertContains('side', $names, $id);
+            // The options read is the workspace side's alone, so it offers no side to choose.
+            $this->assertSame($id !== 'requests.options', in_array('side', $names, true), $id);
             foreach (array_keys($documented['errors']) as $code) {
                 $this->assertSame($documented['errors'][$code], $published['responses'][$code]['description'], "$id $code");
             }
@@ -165,6 +169,60 @@ final class ClientRequestOperationContractTest extends TestCase
         foreach (['requests.files.download_urls', 'requests.files.upload.declare', 'requests.files.upload.sign_parts'] as $id) {
             $this->assertMatchesRegularExpression('/secret/i', $documentation[$id]['description'], $id);
         }
+    }
+
+    /**
+     * An agent learns from the contract alone which ids an edit takes, where
+     * they come from, how to list its own requests, and that approving onto a
+     * project is two writes, the second on the version the first returned.
+     */
+    public function test_the_contract_names_the_ids_an_edit_takes_and_the_approve_workflow(): void
+    {
+        $update = ClientRequestOperations::schema('ClientRequestUpdateRequest')['properties'];
+        $this->assertStringContainsString('workspace membership id from requests.options', $update['assignee']['description']);
+        $this->assertStringContainsString('never a user id', $update['assignee']['description']);
+        $this->assertStringContainsString('project id from requests.options', $update['project']['description']);
+        $this->assertSame(['string', 'null'], $update['assignee']['type']);
+        $this->assertSame(['string', 'null'], $update['project']['type']);
+
+        $summary = ClientRequestOperations::schema('ClientRequestSummary');
+        $this->assertContains('assignee_id', $summary['required']);
+        $this->assertSame(['type' => ['string', 'null'], 'format' => 'uuid'], array_intersect_key($summary['properties']['assignee_id'], array_flip(['type', 'format'])));
+        $this->assertLessThan(array_search('assignee_name', array_keys($summary['properties']), true), array_search('assignee_id', array_keys($summary['properties']), true));
+
+        $options = ClientRequestOperations::schema('ClientRequestOptions');
+        $this->assertSame(['id', 'reference', 'version', 'editable', 'assignee_id', 'project_id', 'assignees', 'projects'], $options['required']);
+        $this->assertSame(['id', 'name', 'is_you'], $options['properties']['assignees']['items']['required']);
+        $this->assertSame(['id', 'name'], $options['properties']['projects']['items']['required']);
+        $this->assertSame(RequestPages::OPTION_LIMIT, $options['properties']['assignees']['maxItems']);
+        $this->assertSame(RequestPages::OPTION_LIMIT, $options['properties']['projects']['maxItems']);
+        $this->assertSame(['data' => ['$ref' => '#/components/schemas/ClientRequestOptions']], ClientRequestOperations::schema('ClientRequestOptionsResponse')['properties']);
+
+        $documentation = ClientRequestOperations::documentation();
+        $list = [];
+        foreach ($documentation['requests.list']['parameters'] as $parameter) {
+            if (is_array($parameter)) {
+                $list[$parameter['name']] = $parameter['schema'];
+            }
+        }
+        $this->assertSame(['type' => 'string', 'enum' => RequestPriority::values()], $list['priority']);
+        $this->assertSame(36, $list['assignee']['maxLength']);
+        $this->assertSame(ClientRequestOperations::ASSIGNEE_FILTER_PATTERN, $list['assignee']['pattern']);
+        foreach (['me', 'unassigned', '0e1f2a3b-4c5d-6e7f-8091-a2b3c4d5e6f7', '0E1F2A3B-4C5D-6E7F-8091-A2B3C4D5E6F7'] as $accepted) {
+            $this->assertMatchesRegularExpression('/'.ClientRequestOperations::ASSIGNEE_FILTER_PATTERN.'/', $accepted);
+        }
+        foreach (['', 'mine', 'xme', 'unassignedx', '42', '0e1f2a3b-4c5d-6e7f-8091-a2b3c4d5e6f', '0e1f2a3b-4c5d-6e7f-8091-a2b3c4d5e6f7a'] as $refused) {
+            $this->assertDoesNotMatchRegularExpression('/'.ClientRequestOperations::ASSIGNEE_FILTER_PATTERN.'/', $refused);
+        }
+        $this->assertStringContainsString('assignee narrows the list', $documentation['requests.list']['description']);
+        $this->assertStringContainsString('me for the caller', $documentation['requests.list']['description']);
+
+        $this->assertStringContainsString('update its project first, then call requests.transition with approve and the version this update returned', $documentation['requests.update']['description']);
+        $this->assertStringContainsString('set project with requests.update first and send the version that update returned', $documentation['requests.transition']['description']);
+        $this->assertStringContainsString('requests.options', $documentation['requests.update']['description']);
+        $this->assertStringContainsString('A client contact is answered 404', $documentation['requests.options']['description']);
+        $this->assertStringContainsString((string) RequestPages::OPTION_LIMIT, $documentation['requests.options']['description']);
+        $this->assertFalse(ClientRequestOperations::writes('requests.options'));
     }
 
     public function test_each_operation_is_a_rest_operation_its_mcp_tool_reaches(): void

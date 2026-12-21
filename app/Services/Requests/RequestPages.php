@@ -130,13 +130,14 @@ final class RequestPages
         $viewer = $this->operatorViewer($user, $workspace);
         $request = $this->load($request, $workspace, $viewer);
         $open = ! $request->status->isFinished();
-        $assignees = $this->assigneeMemberships($workspace, $company);
+        $choices = $this->editChoices($user, $workspace, $company);
+        $assignees = $choices->assignees;
         $assignee = $request->assignee_user_id === null ? null : $assignees->first(
             fn (WorkspaceMembership $membership): bool => (int) $membership->user_id === (int) $request->assignee_user_id,
         );
         $project = $request->project;
         $files = $this->files->present($user, $request, RequestFileAudience::Operator);
-        $projectOptions = $this->projectOptions($this->visibility->operatorProjects($user, $workspace, $company));
+        $projectOptions = $choices->projects;
 
         return [
             'request' => $this->presenter->detail($request, $company, $viewer),
@@ -281,6 +282,18 @@ final class RequestPages
             project: $project,
             neededBy: $neededBy,
             budgetBand: $budget,
+        );
+    }
+
+    /**
+     * The people and projects a member editing one of this client's requests
+     * may choose from: the same lists the request page's form offers.
+     */
+    public function editChoices(User $user, Workspace $workspace, ClientCompany $company): RequestEditChoices
+    {
+        return new RequestEditChoices(
+            $this->assigneeMemberships($workspace, $company),
+            $this->projectOptions($this->visibility->operatorProjects($user, $workspace, $company)),
         );
     }
 
