@@ -100,7 +100,11 @@ function searches() {
 async function open(user: ReturnType<typeof userEvent.setup>) {
     await user.keyboard('{Meta>}k{/Meta}');
 
-    return screen.findByPlaceholderText(/search clients/i);
+    const input = await screen.findByPlaceholderText(/search clients/i);
+    // The dialog moves focus after it renders; a key pressed before then goes to the page.
+    await waitFor(() => expect(input).toHaveFocus());
+
+    return input;
 }
 
 describe('command palette', () => {
