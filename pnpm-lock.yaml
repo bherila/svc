@@ -370,9 +370,6 @@ importers:
       '@laravel/multiplex':
         specifier: ^0.4.5
         version: 0.4.5(@types/react@19.3.4)
-      '@rollup/rollup-linux-x64-gnu':
-        specifier: 4.71.1
-        version: 4.71.1
       '@tailwindcss/oxide-linux-x64-gnu':
         specifier: ^4.3.5
         version: 4.3.5
@@ -1141,12 +1138,6 @@ packages:
 
   '@rolldown/pluginutils@1.1.2':
     resolution: {integrity: sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA==}
-
-  '@rollup/rollup-linux-x64-gnu@4.71.1':
-    resolution: {integrity: sha512-fY3Xg/5OXMbBVGsVkXfHE5qrVeKOFX02+VXhrU0mYXO2583c4cXYaXYpFLuhNFmuXt2xjff074Vwptb3SrojVg==}
-    cpu: [x64]
-    os: [linux]
-    libc: [glibc]
 
   '@rtsao/scc@1.1.0':
     resolution: {integrity: sha512-zt6OdqaDoOnJ1ZYsCYGt9YmWzDXl4vQdKTyJev62gFhRGKdx7mcT54V9KIjg+d2wi9EXsPvAPKe7i7WjfVWB8g==}
@@ -4221,9 +4212,6 @@ snapshots:
       vite: 8.4.4(@types/node@26.6.12)(jiti@2.7.0)
 
   '@rolldown/pluginutils@1.1.2': {}
-
-  '@rollup/rollup-linux-x64-gnu@4.71.1':
-    optional: true
 
   '@rtsao/scc@1.1.0': {}
 
