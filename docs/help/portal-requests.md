@@ -27,3 +27,5 @@ Reply at the bottom of a request's page, with files attached if you need them. W
 The **Files** card lists what has been attached to the request, with folders kept as they were uploaded. Images, PDFs, video, audio and plain text open in a viewer; anything else downloads.
 
 Drop files or a whole folder onto the card, or use **Choose files** or **Choose a folder**. Large files upload in parts, and the uploads tray shows each file's progress.
+
+If the page is reloaded or closed before a file has finished, the upload stops. For about two days the **Files** card lists it under **Unfinished uploads**, to you alone. Choose the same file again, or the same folder for everything in it, and it carries on: a large file sends only what is missing, and a small one is sent again. SVC first compares the file's name, its size and the part already sent, and refuses it if any of them differ. **Discard** removes what was sent. If you changed the file in the meantime, discard the unfinished upload and add the new version. Leave an upload that is still going in another window or on another device.

@@ -254,6 +254,9 @@ interface DirectTransferStore
     public function abortMultipart(string $key, string $uploadId): void;
     public function presignGet(string $key, string $downloadName, CarbonImmutable $expires): SignedTransfer;
     public function head(string $key): ?ObjectFacts;                                       // bytes, etag
+    /** @return list<UploadedPart>|null  null: storage no longer holds the upload */
+    public function listParts(string $key, string $uploadId): ?array;
+    public function partTagDigest(): ?string;                                              // 'md5', or null when a part's tag proves nothing
 }
 ```
 
@@ -334,7 +337,12 @@ Batch-friendly additions (slice 2, what the browser uploader uses):
   answers the file's state and, for an open multipart upload, the whole parts
   storage holds (`{part, etag, bytes}`; the local store reads its part tags, an
   S3 store would call `ListParts`). The uploader sends only the parts missing
-  or short, then completes with the listed tags.
+  or short, then completes with the listed tags. `part_tag_digest` says what a
+  tag proves (`md5` of the part's bytes, or null for nothing); `multipart` is
+  null for a file still `uploading` when storage no longer holds its upload,
+  which can then only be aborted and declared again.
+- **Resume.** `POST requests/{request}/uploads/resume` with `files: [id]`
+  (1–1,000): see *Resuming after a reload*.
 - **Attach to a reply.** `requests.comment` answers `meta.comment.id`; a
   declaration may carry `comment` (that id), accepted only for a comment the
   uploader posted on this request from the same side. Files on an internal
@@ -343,6 +351,65 @@ Batch-friendly additions (slice 2, what the browser uploader uses):
   same body answers the same files with fresh PUT URLs for those still pending.
 - Each declared file now carries `status_url`, and the declaration
   `complete_batch_url`.
+
+### Resuming after a reload
+
+A `File` does not survive a page load; the declaration does, on the server. So
+a request's page lists the viewer's **own** uploads still `pending` or
+`uploading` (the `interrupted_uploads` prop,
+`RequestFilesPanel::interruptedUploads`), and the Files card offers to resume
+or discard each. Nobody else's are ever listed, whoever asks, and a file on an
+internal note is not listed through the portal. At most 1,000 are listed,
+oldest first, with a count of the rest, which follow once those are settled.
+An upload is offered for 47 h after its declaration, an hour short of the
+repair cutoff; repair itself is unchanged, and still abandons an upload 48 h
+after its declaration even while it is being resumed.
+
+To resume, the person picks the file again. A single file, several, or a whole
+folder at once: files are paired with uploads by relative path, or by name
+when a file is picked on its own. What a picked file must pass, in order:
+
+1. **Name and exact byte size.** Checked before any request is made.
+2. **The sha256 it was declared with**, when it was (an agent may declare one;
+   the browser uploader does not), over the whole file.
+3. **Every whole part storage already holds**, compared by MD5 with the same
+   bytes of the picked file.
+
+One difference and the file is refused, nothing of it is sent, and the upload
+stays on offer. The files are read 4 MiB at a time, one file at a time, in a
+Web Worker (`file-check.worker.ts`; on the page's own thread, still in chunks,
+only when a worker cannot be loaded).
+
+**What that guarantees:** the finished file is byte for byte the file picked
+last, never a mix of two. **What it does not:** a file of the same name and
+size that differs only in bytes that were never sent cannot be told apart, and
+is finished as the file picked. A small file is sent in one piece, so it is
+sent again whole, and only its name, size and any sha256 are checked.
+
+A store whose tags prove nothing (`partTagDigest()` null) resumes with the
+stored parts only when a declared sha256 matched; otherwise every part is sent
+again.
+
+`requests.files.upload.resume` then answers each id as a replayed declaration
+would: a fresh PUT for a small file, multipart parameters for a large one, the
+state alone for one finished or aborted since, and `missing` for one that is
+not the caller's or has expired. It exists because the page no longer has the
+declaration's idempotency key, a signed URL never goes in a page prop, and
+`status` answers one file a call. From there a resumed upload takes the
+uploader's ordinary path, with the original part size: `status` for what is
+stored, then only the parts missing.
+
+- **An upload that is over** (aborted, expired, or dropped by storage) becomes
+  a failed row in the tray; **Retry** declares the file again. One that
+  finished meanwhile says so, and the list of files is refreshed.
+- **Two tabs.** A Web Lock per upload means one tab of a browser sends it; the
+  others show "Uploading in another tab". Another browser, device or agent
+  cannot be seen, so the prompt says to leave what may still be going. If two
+  do send the same upload, a part counts for a sender only when it sent or
+  compared those bytes, it looks at storage once more before finishing, and the
+  local store refuses to join a part whose bytes are not its tag's.
+- **Still going in this tab.** The uploader outlives Inertia visits, so what it
+  is sending is never offered as unfinished.
 
 **Pacing a 1,000-file folder.** Browser API calls share the per-person agent
 API throttle (`RateLimits::AGENT_API_THROTTLE`, 60/min); the local store's
@@ -474,8 +541,10 @@ As built:
   visits do not stop it; a tray on the request pages shows each file
   (queued, uploading %, paused, finishing, uploaded, failed with its reason)
   with pause, resume, retry and cancel, and asks before the tab closes while
-  anything is going. A full page reload loses files not yet sent: a `File`
-  does not survive it.
+  anything is going. A full page reload stops them, since a `File` does not
+  survive it; the Files card then offers each unfinished upload to be resumed
+  or discarded (*Resuming after a reload*). Files chosen on a new-request form
+  and not yet declared are lost, as nothing of them has reached SVC.
 - **Open in an agent.** Both request pages show the reference with a copy
   button, what to ask an agent ("Get request REQ-0147 from SVC and download its
   files", the files half only when there are files), and a link to the viewer's
@@ -506,6 +575,7 @@ toolset (not in the core list; `toolsets.enable` lists it). Scopes:
 | `requests.files.upload.sign_parts` / `.complete` / `.abort` | `POST /requests/{id}/uploads/{file}/parts` / `/complete` / `/abort` | only the uploader; an agent can attach build output or a log bundle |
 | `requests.files.upload.complete_batch` | `POST /requests/{id}/uploads/complete` | up to 100 single-PUT files at once, each with its own outcome; only the uploader's |
 | `requests.files.upload.status` | `GET /requests/{id}/uploads/{file}` | state and stored parts of an open upload, to resume; only the uploader |
+| `requests.files.upload.resume` | `POST /requests/{id}/uploads/resume` | fresh PUTs or multipart parameters for up to 1,000 unfinished files, without the declaration's idempotency key; only the uploader's |
 
 Slice 1 as built: the operations live in `ClientRequestOperations`, served by
 `AgentClientRequestController` over `ClientRequestApi` and the request file
