@@ -11,17 +11,21 @@ use App\Models\WorkspaceMembership;
 use App\Services\Access\AccessAuditLog;
 use App\Services\Access\AccessCoordinator;
 use App\Services\Authorization\ProjectAccess;
+use App\Services\Engagement\EngagementException;
 use App\Support\Access\AccessAuditAction;
 use App\Support\Access\AccessMutationContext;
+use App\Support\Access\StaffRole;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\AgentApi\ProjectRole;
 use App\Support\Concurrency\Locks;
+use App\Support\Projects\ProjectName;
 use App\Support\RepositoryReference;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 /** The workspace-manager project workflow shared by browser and API callers. */
 final class WorkspaceProjectMutationAction
@@ -43,14 +47,66 @@ final class WorkspaceProjectMutationAction
                 abort_unless(AgentApiVersion::matches($lockedCompany, $expectedVersion), 409, 'The client company has changed; read it and retry.');
             }
 
-            return $lockedCompany->projects()->create([
-                'workspace_id' => $workspace->id,
-                'name' => $attributes['name'],
-                'description' => $attributes['description'] ?? null,
-                'repository' => RepositoryReference::normalize($attributes['repository'] ?? null),
-                'is_visible_to_client' => $attributes['is_visible_to_client'] ?? true,
-            ]);
+            return $this->insert($workspace, $lockedCompany, $attributes);
         });
+    }
+
+    /**
+     * The project of a new engagement, created by the client's acceptance of
+     * its proposal (docs/client-requests.md, "Accepting a new engagement").
+     *
+     * No manager is acting, so none is required: a manager wrote and sent the
+     * proposal, and the acceptance has been authorized. The caller holds the
+     * company lock, as {@see create()} takes it, in its own transaction. The
+     * client's project names are unique and nobody is here to choose another,
+     * so a taken title is numbered.
+     *
+     * Workspace owners and admins hold every project without an assignment.
+     * An author who is now a plain member is assigned, or they would lose the
+     * engagement they proposed; one who has left the workspace is not. The
+     * author's membership is locked before the assignment is written, so a
+     * concurrent removal either finds the assignment or prevents it. The
+     * workspace access lock is not taken: it ranks before the request the
+     * acceptance already holds (docs/client-management/concurrency.md).
+     */
+    public function createForAcceptedProposal(Workspace $workspace, ClientCompany $lockedCompany, string $title, bool $visibleToClient, ?int $authorId): ClientProject
+    {
+        return $this->writeProject(function () use ($workspace, $lockedCompany, $title, $visibleToClient, $authorId): ClientProject {
+            $project = $this->insert($workspace, $lockedCompany, [
+                'name' => $this->availableName($workspace, $lockedCompany, $title),
+                'is_visible_to_client' => $visibleToClient,
+            ]);
+
+            $membership = $authorId === null ? null : ($this->coordinator->staff($workspace, [$authorId], lock: true)[$authorId] ?? null);
+            $role = self::authorAssignment($membership === null ? null : StaffRole::tryFrom($membership->role));
+            if ($membership !== null && $role !== null) {
+                ClientProjectMembership::query()->create(['workspace_id' => $workspace->id, 'client_project_id' => $project->id, 'user_id' => $membership->user_id, 'role' => $role->value]);
+                // The system's act: the client who accepted decided the work, not who on the team holds it.
+                $this->audit->record(
+                    AccessMutationContext::system(),
+                    $workspace,
+                    AccessAuditAction::ProjectAssignmentChanged,
+                    $membership->user()->firstOrFail(),
+                    ['project' => $project->public_id, 'role' => 'none'],
+                    ['project' => $project->public_id, 'role' => $role->value],
+                );
+            }
+
+            return $project;
+        }, static fn (UniqueConstraintViolationException $collision): Throwable => new EngagementException(
+            // The client accepting names no project, so is not told of a field: accepting again finds the next free name.
+            'This proposal could not be accepted just now. Try again.',
+            previous: $collision,
+        ));
+    }
+
+    /** The assignment a proposal's author needs to hold its project, given their staff role now; null when they need or may have none. */
+    public static function authorAssignment(?StaffRole $role): ?ProjectRole
+    {
+        return match ($role) {
+            StaffRole::Member => ProjectRole::Owner,
+            StaffRole::Owner, StaffRole::Admin, null => null,
+        };
     }
 
     /** @param array<string, mixed> $attributes */
@@ -136,8 +192,41 @@ final class WorkspaceProjectMutationAction
         abort_unless($this->access->isWorkspaceManager($actor, $workspace), 403);
     }
 
-    /** @param Closure(): ClientProject $callback */
-    private function writeProject(Closure $callback): ClientProject
+    /** @param array<string, mixed> $attributes */
+    private function insert(Workspace $workspace, ClientCompany $lockedCompany, array $attributes): ClientProject
+    {
+        return $lockedCompany->projects()->create([
+            'workspace_id' => $workspace->id,
+            'name' => $attributes['name'],
+            'description' => $attributes['description'] ?? null,
+            'repository' => RepositoryReference::normalize($attributes['repository'] ?? null),
+            'is_visible_to_client' => $attributes['is_visible_to_client'] ?? true,
+        ]);
+    }
+
+    /**
+     * The first free name for a title among the client's projects. Asked of
+     * the database one name at a time, so its collation decides what counts as
+     * the same name, as its unique key does; and with a locking read, because
+     * the caller's snapshot can predate a project committed since.
+     */
+    private function availableName(Workspace $workspace, ClientCompany $lockedCompany, string $title): string
+    {
+        $attempt = 1;
+        while (ClientProject::query()->where('workspace_id', $workspace->id)->where('client_company_id', $lockedCompany->id)
+            ->where('name', ProjectName::candidate($title, $attempt))
+            ->tap(Locks::forUpdate())->first() instanceof ClientProject) {
+            $attempt++;
+        }
+
+        return ProjectName::candidate($title, $attempt);
+    }
+
+    /**
+     * @param  Closure(): ClientProject  $callback
+     * @param  (Closure(UniqueConstraintViolationException): Throwable)|null  $nameTaken  what a name collision becomes for this caller
+     */
+    private function writeProject(Closure $callback, ?Closure $nameTaken = null): ClientProject
     {
         try {
             // Roll back this boundary's savepoint before translating a failed
@@ -149,7 +238,7 @@ final class WorkspaceProjectMutationAction
                 throw $collision;
             }
 
-            throw ValidationException::withMessages(['name' => 'This client already has a project with this name.']);
+            throw $nameTaken === null ? ValidationException::withMessages(['name' => 'This client already has a project with this name.']) : $nameTaken($collision);
         }
     }
 

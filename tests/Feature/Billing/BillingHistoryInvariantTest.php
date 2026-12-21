@@ -12,6 +12,7 @@ use App\Models\ClientCompanyMembership;
 use App\Models\ClientInvoice;
 use App\Models\ClientInvoiceLine;
 use App\Models\ClientProject;
+use App\Models\ClientProposal;
 use App\Models\ClientTimeEntry;
 use App\Models\ServicePackage;
 use App\Models\ServicePackageMigrationTarget;
@@ -25,12 +26,16 @@ use App\Services\Billing\DeferredBacklogReader;
 use App\Services\Billing\InvoiceLifecycleService;
 use App\Services\Engagement\AgreementCancellations;
 use App\Services\Engagement\AgreementWorkflow;
+use App\Services\Engagement\ProposalWorkflow;
 use App\Services\Packages\PackageAgreementTerms;
 use App\Services\Packages\PackageEnrollmentWorkflow;
 use App\Services\Packages\PackageMigrationPlanner;
 use App\Services\Packages\PackageMigrationRecords;
 use App\Services\Packages\PackageMigrationWorkflow;
 use App\Services\Packages\ServicePackageWorkflow;
+use App\Services\Requests\RequestActor;
+use App\Services\Requests\RequestDetails;
+use App\Services\Requests\RequestWorkflow;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Approval\DisputeSettlement;
 use App\Support\Billing\InterimLedgerChanged;
@@ -40,6 +45,8 @@ use App\Support\Billing\PricingBasisChanged;
 use App\Support\Billing\PricingBasisMissing;
 use App\Support\Billing\TimeChangedDuringBilling;
 use App\Support\Packages\Migration\ContinuedRecurrence;
+use App\Support\Requests\RequestKind;
+use App\Support\Requests\RequestPriority;
 use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -488,6 +495,87 @@ final class BillingHistoryInvariantTest extends TestCase
         $this->assertGreaterThanOrEqual(2, count($totals['together']['first']));
         $this->assertSame($totals['first alone']['first'], $totals['together']['first']);
         $this->assertSame($totals['second alone']['second'], $totals['together']['second']);
+    }
+
+    /** @return iterable<string, array{string, string, list<string>}> */
+    public static function engagementWorlds(): iterable
+    {
+        $monthly = ['2026-03-10', '2026-04-01', '2026-05-01', '2026-06-01', '2026-07-01', '2026-08-01', '2026-09-01'];
+        yield 'monthly, beside a project retainer' => ['project', 'monthly', $monthly];
+        // The overlap guard refuses a project's cadence invoice for dates a
+        // company-wide agreement has invoiced, so nothing is billed twice; it
+        // refuses, naming the invoice in the way, for any project agreement.
+        yield 'monthly, beside a company-wide retainer' => ['company', 'monthly', []];
+        // Billed by hand: no cadence generates a fixed fee.
+        yield 'a fixed fee, beside a company-wide retainer' => ['company', 'one_time', []];
+        // The same retainer written by hand, which no proposal claims.
+        yield 'monthly, beside a hand-written retainer' => ['by hand', 'monthly', []];
+        yield 'a fixed fee, beside a hand-written retainer' => ['by hand', 'one_time', []];
+    }
+
+    /**
+     * A client request's new engagement accepted while a retainer runs (#800).
+     * Acceptance puts the engagement's agreement on a project of its own, so
+     * it succeeds nobody: the retainer, company-wide or on another project,
+     * bills every period exactly as if the engagement had never been offered,
+     * and the engagement sells its item once a period from its own start.
+     *
+     * @param  list<string>  $sold  the dates of the engagement's own charges
+     */
+    #[DataProvider('engagementWorlds')]
+    public function test_an_accepted_engagement_changes_nothing_a_running_retainer_bills(string $scope, string $cadence, array $sold): void
+    {
+        $retained = [];
+        foreach (['accepted', 'never offered'] as $world) {
+            $this->travelTo(CarbonImmutable::parse('2026-03-10 12:00:00'));
+            [$workspace, $company, $project, $owner] = $this->world('engagement-'.str_replace(' ', '-', $world));
+            $offer = $scope === 'by hand' ? null : ClientProposal::query()->create(['workspace_id' => $workspace->id, 'client_company_id' => $company->id, 'title' => 'Synthetic retainer offer', 'currency' => 'USD', 'status' => 'accepted']);
+            $retainer = $this->agreement($workspace, $company, [
+                'retainer_minutes' => 600, 'rollover_months' => 1, 'source_proposal_id' => $offer?->id, 'client_project_id' => $scope === 'project' ? $project->id : null,
+            ]);
+            foreach ([['2026-01-12', 300], ['2026-02-09', 900], ['2026-04-14', 700], ['2026-06-09', 200]] as [$day, $minutes]) {
+                $this->hours($workspace, $company, $project, $owner, $day, $minutes);
+            }
+            $this->travel(1)->hours();
+            $engagement = $world === 'accepted' ? $this->acceptedEngagement($workspace, $company, $owner, $cadence) : null;
+
+            $this->travelTo(CarbonImmutable::parse('2026-08-10 12:00:00'));
+            $results = app(ClientInvoicingService::class)->generateAllInvoices($company->refresh());
+            $this->assertInvariants($company, $world.', generated in bulk');
+            $this->issueEveryDraft($company, $workspace);
+            $this->assertInvariants($company, $world.', everything issued');
+
+            $retained[$world] = ClientInvoice::query()->where('workspace_id', $workspace->id)->where('client_agreement_id', $retainer->id)->orderBy('cycle_start')->orderBy('id')->get()
+                ->map(fn (ClientInvoice $invoice): array => [$invoice->invoice_kind, $invoice->cycle_start?->toDateString(), $invoice->status, (int) $invoice->total_amount, $this->shape($invoice)])->all();
+            if ($engagement !== null) {
+                $this->assertSame($sold, DB::table('client_invoice_lines as line')->join('client_invoices as invoice', 'invoice.id', '=', 'line.client_invoice_id')
+                    ->where('invoice.workspace_id', $workspace->id)->where('invoice.client_agreement_id', $engagement->id)
+                    ->where('line.type', InvoiceLineType::RecurringItem->value)->orderBy('line.line_date')->pluck('line.line_date')
+                    ->map(static fn (mixed $date): string => Carbon::parse((string) $date)->toDateString())->all());
+                $refused = $this->refusals($results);
+                $this->assertSame($scope !== 'project' && $cadence === 'monthly', $refused !== [], (string) json_encode($refused));
+            }
+        }
+
+        $this->assertGreaterThanOrEqual(8, count($retained['accepted']));
+        $this->assertSame($retained['never offered'], $retained['accepted']);
+    }
+
+    /** A request's proposal, naming no project, sent and accepted today. */
+    private function acceptedEngagement(Workspace $workspace, ClientCompany $company, User $owner, string $cadence): ClientAgreement
+    {
+        $requests = app(RequestWorkflow::class);
+        $proposals = app(ProposalWorkflow::class);
+        $request = $requests->submit($company, RequestActor::workspace($owner), new RequestDetails(RequestKind::Feature, 'Synthetic engagement', 'Synthetic body', RequestPriority::Normal, null, null, null));
+        $proposal = $requests->draftProposal($request, RequestActor::workspace($owner), $request->lock_version, fn (): ClientProposal => $proposals->create($workspace, $company, null, $owner, [
+            'title' => 'Synthetic engagement', 'currency' => 'USD',
+            'items' => [['description' => 'Synthetic engagement charge', 'quantity' => 1, 'unit_amount' => 250000, 'cadence' => $cadence]],
+        ]));
+        $proposals->accept($proposals->send($proposal, $owner), null, 'Synthetic Signer', null);
+        $agreement = ClientAgreement::query()->where('source_proposal_id', $proposal->id)->sole();
+        $this->assertNotNull($agreement->client_project_id);
+
+        return $agreement;
     }
 
     /** @return iterable<string, array{array<string, mixed>, string}> */

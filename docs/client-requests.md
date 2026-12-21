@@ -119,7 +119,8 @@ So triage asks one question, *Where does this work go?*, with two answers:
   (anything later only records `proposal_sent`).
 - **Accepting** locks the request after the proposal and before the company
   acceptance reaches, and moves anything before approval to `approved`, on the
-  proposal's project when it names one. The event's actor is the signer.
+  proposal's project when it names one, and otherwise on the engagement's own
+  (*Accepting a new engagement*, below). The event's actor is the signer.
 - **Falling through.** Three things end a proposal without an agreement, and
   each locks the proposal, then the request, moves a request still at
   `proposal_sent` to `reviewing` and frees it for another draft. A request
@@ -152,9 +153,64 @@ So triage asks one question, *Where does this work go?*, with two answers:
   is sent, visible to the client and within the projects they reach, with the
   portal page they accept it on. URLs arrive finished, or `null`.
 
-Not yet: creating the project on accepting a new engagement (acceptance creates
-the agreement only, on the proposal's project if any), an editor for a draft's
-terms beyond what the draft operation takes, and "Start on retainer".
+Not yet: an editor for a draft's terms beyond what the draft operation takes,
+and "Start on retainer".
+
+### Accepting a new engagement
+
+A proposal that names no project and answers a client request is a new
+engagement. Accepting it - in the portal, by a manager recording an offline
+signature, or by `proposals.accept` - creates a client project, writes the
+agreement on it and puts the request on it, all in the acceptance's
+transaction: a failure anywhere leaves none of them, and a repeated or
+concurrent acceptance finds the proposal accepted and creates nothing. A
+proposal no request links, or one that names a project, is accepted as it
+always was.
+
+`AcceptedWorkPlacement` decides, database-free, and `AcceptedWorkProjects`
+carries it out:
+
+| When the client accepts | The agreement | The request's project |
+| --- | --- | --- |
+| The request has no project | on a new project | the new project |
+| The request is already on a project that can take the agreement | on that project | unchanged |
+| The request is already on a project that cannot | company-wide, as the proposal said | unchanged |
+| An agreement is already linked to the proposal | that agreement, untouched | the agreement's project, when the request has none |
+| The request is closed, declined or withdrawn | company-wide, as the proposal said | unchanged |
+
+- **Never a second project.** A request put on a project while its proposal was
+  out keeps it. The project can take the agreement when it is active, visible
+  to the client (who must be able to read what they signed) and billed by no
+  agreement in force: a later agreement with the same scope succeeds the
+  earlier one and stops its billing
+  (`AgreementSelector::successorAgreementForGeneration`). "In force" is active,
+  paused, or terminated or expired with an end date today or later.
+- **Beside another agreement.** Where the agreement stays company-wide, an
+  active company-wide agreement no proposal claims refuses the acceptance, as
+  for any proposal. On a project of its own the engagement overlaps nothing, so
+  a client's running retainer does not stop it. What is still refused is a
+  company-wide agreement written by hand since the proposal was: it may be this
+  engagement's, and accepting would bill the work twice. An operator links it
+  to the proposal, or ends it.
+- **A project that is not this client's** on the request or the linked
+  agreement refuses the acceptance rather than quietly dropping the project.
+- **Status.** Only a request before approval moves, to `approved`. One already
+  approved, in progress or delivered keeps its status, and still gets the
+  project when it has none.
+- **The project** is named after the proposal (after the request, should the
+  proposal's title be blank), numbered "Title (2)" when the client already has
+  a project of that name, active, and visible to the client if the proposal
+  was. The proposal itself still names no project: it records what was signed.
+- **Who holds it.** As with a project created by hand, workspace owners and
+  admins hold it without being assigned. A proposal's author who has since
+  become a plain member is assigned as project owner, with an access audit
+  event; one who has left the workspace is not, and the acceptance goes
+  through.
+- **The client's access** does not change. Contacts who reach the whole client
+  see the project as they see any visible one. A contact limited to certain
+  projects does not gain the new one by signing: they still read their request,
+  the project's name on it included, but not the project or its agreement until
+  someone grants it.
 
 ## Data model
 
@@ -524,7 +580,7 @@ toolset (not in the core list; `toolsets.enable` lists it). Scopes:
 | `requests.comment` | `POST /requests/{id}/comments` | `internal` only for workspace members |
 | `requests.transition` | `POST /requests/{id}/transition` | `transition` plus `expected_version`; each checked against the table and the caller's relationship |
 | `requests.assign` | *later slice* | operator only; may grant a subcontractor |
-| `requests.proposal.draft` | `POST /requests/{id}/proposal` | workspace managers; scopes `requests:write`, `requests:read`, `proposals:write`; idempotency key and `expected_version` required; creates a linked draft proposal prefilled from the request; sending it is `proposals.send`, and `proposals.decline` / `proposals.withdraw` end it and return the request to `reviewing` |
+| `requests.proposal.draft` | `POST /requests/{id}/proposal` | workspace managers; scopes `requests:write`, `requests:read`, `proposals:write`; idempotency key and `expected_version` required; creates a linked draft proposal prefilled from the request; sending it is `proposals.send`, accepting one with no project creates it, and `proposals.decline` / `proposals.withdraw` end it and return the request to `reviewing` |
 | `requests.files.download_urls` | `POST /requests/{id}/files/download-urls` | signed GET URLs, see *Downloads* |
 | `requests.files.upload.declare` | `POST /requests/{id}/uploads` | idempotency key required; see *Upload protocol* |
 | `requests.files.upload.sign_parts` / `.complete` / `.abort` | `POST /requests/{id}/uploads/{file}/parts` / `/complete` / `/abort` | only the uploader; an agent can attach build output or a log bundle |
@@ -554,7 +610,8 @@ being refused, so the filter is no way to learn who is in a workspace.
 project, so an agent (like the approve dialog) first sets `project` with
 `requests.update`, then approves with `requests.transition` on the version that
 update returned. The version read before the update is stale and refused with
-409. A new engagement is a proposal (`requests.proposal.draft`) instead.
+409. A new engagement is a proposal (`requests.proposal.draft`) instead, and
+the client accepting it creates the project.
 
 **The approve dialog's billing summary, for agents.** `requests.work_destinations`
 returns what the dialog shows a workspace manager, from the same

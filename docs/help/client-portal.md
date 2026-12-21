@@ -36,7 +36,7 @@ Your agreement shows the hours included each period and what has been used.
 
 ## Proposals
 
-A proposal waits for your signature. Accepting it creates the agreement. **Decline** turns it down, with a reason if you want to give one. Once its valid-until date passes it can no longer be accepted.
+A proposal waits for your signature. Accepting it creates the agreement, and a project for the work when the proposal answers a request that has none. **Decline** turns it down, with a reason if you want to give one. Once its valid-until date passes it can no longer be accepted.
 
 ## Billing and autopay
 

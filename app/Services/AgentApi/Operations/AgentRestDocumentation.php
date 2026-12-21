@@ -1497,7 +1497,7 @@ final class AgentRestDocumentation
             'proposals.accept' => [
                 'method' => 'POST',
                 'scopes' => ['proposals:accept', 'proposals:read'],
-                'description' => 'Explicit confirmation, signer identity and current proposal version required. Authorized company portal recipient within project grants, or workspace manager recording offline acceptance. Signs and activates the resulting agreement. Both workflow and proposal write cutovers required.',
+                'description' => 'Explicit confirmation, signer identity and current proposal version required. Authorized company portal recipient within project grants, or workspace manager recording offline acceptance. Signs and activates the resulting agreement. When the proposal answers an open client request, approves that request; if neither names a project, also creates a client project for the work and puts the agreement and the request on it. Both workflow and proposal write cutovers required.',
                 'parameters' => ['WorkspaceId', self::uuidPath('proposal'), 'IdempotencyKey'],
                 'request' => 'ProposalAcceptRequest',
                 'response' => 'ProposalResponse',
