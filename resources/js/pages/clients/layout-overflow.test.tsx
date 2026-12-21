@@ -13,6 +13,7 @@ import ClientTasks from '@/pages/clients/tasks';
 import Dashboard from '@/pages/workspaces/dashboard';
 import { horizontalOverflowRisks } from '@/test/horizontal-overflow';
 import { documentFixture } from '@/test/invoice-document-fixtures';
+import { mixedTotals } from '@/test/proposal-fixtures';
 import { dashboardRevenue } from '@/test/revenue-fixtures';
 import { sharedPageProps } from '@/test/shared-page-props';
 import { clientOption, workspaceNavigation } from '@/test/workspace-navigation';
@@ -265,7 +266,7 @@ describe('client screens under data that does not fit', () => {
                     declined_at: '2026-12-13T10:00:00Z',
                     decline_reason: 'SyntheticReason'.repeat(20),
                     withdrawn_at: null,
-                    total_amount: 10000,
+                    totals_by_cadence: mixedTotals(),
                 }}
                 items={[
                     {

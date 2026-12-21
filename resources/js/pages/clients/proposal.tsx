@@ -4,6 +4,7 @@ import {
     WITHDRAW_DESCRIPTION,
 } from '@/components/agreements/engagement-actions';
 import AttachmentSharingPanel from '@/components/files/attachment-sharing-panel';
+import { ProposalTotals } from '@/components/proposals/proposal-totals';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -24,6 +25,7 @@ import { SHELL_CONTAINER } from '@/lib/layout';
 import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import type { AttachmentPanel } from '@/types/files';
+import type { ProposalCadenceTotal } from '@/types/proposals';
 
 /**
  * One proposal, and - for the client it was sent to - the decision on it.
@@ -76,7 +78,8 @@ export default function ClientProposalDetail({
         declined_at: string | null;
         decline_reason: string | null;
         withdrawn_at: string | null;
-        total_amount: number;
+        /** What it comes to for each cadence; never one sum of them. */
+        totals_by_cadence: ProposalCadenceTotal[];
     };
     items: ProposalItem[];
     accept_href: string | null;
@@ -134,7 +137,9 @@ export default function ClientProposalDetail({
                                             {item.description}
                                         </TableCell>
                                         <TableCell>
-                                            {item.cadence ?? 'One time'}
+                                            {statusLabel(
+                                                item.cadence ?? 'one_time',
+                                            )}
                                         </TableCell>
                                         <TableCell className="tabular-nums">
                                             {item.quantity}
@@ -150,21 +155,30 @@ export default function ClientProposalDetail({
                             </TableBody>
                         </Table>
                     </div>
-                    <p className="mt-3 text-sm">
-                        Total{' '}
-                        <span className="font-medium tabular-nums">
-                            {formatMoney(
-                                proposal.total_amount,
-                                proposal.currency,
-                            )}
-                        </span>
-                        {proposal.valid_until !== null && (
-                            <span className="text-muted-foreground">
-                                {' '}
-                                · valid until {proposal.valid_until}
-                            </span>
+                    <div className="mt-3 grid grid-cols-1 gap-1 text-sm">
+                        {proposal.totals_by_cadence.length > 1 ? (
+                            <>
+                                <h3 className="font-medium">Price</h3>
+                                <ProposalTotals
+                                    totals={proposal.totals_by_cadence}
+                                    currency={proposal.currency}
+                                />
+                            </>
+                        ) : (
+                            <p>
+                                Total{' '}
+                                <ProposalTotals
+                                    totals={proposal.totals_by_cadence}
+                                    currency={proposal.currency}
+                                />
+                            </p>
                         )}
-                    </p>
+                        {proposal.valid_until !== null && (
+                            <p className="text-muted-foreground">
+                                Valid until {proposal.valid_until}
+                            </p>
+                        )}
+                    </div>
                 </section>
 
                 {proposal.terms !== null && (

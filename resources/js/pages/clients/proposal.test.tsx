@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentProps, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ClientProposalDetail from '@/pages/clients/proposal';
+import { mixedTotals } from '@/test/proposal-fixtures';
 
 const { apiRequest, formErrors } = vi.hoisted(() => ({
     apiRequest: vi.fn(),
@@ -58,7 +59,9 @@ function page(
                 declined_at: null,
                 decline_reason: null,
                 withdrawn_at: null,
-                total_amount: 10000,
+                totals_by_cadence: [
+                    { cadence: 'one_time', label: 'one-time', amount: 10000 },
+                ],
                 ...proposal,
             }}
             items={[]}
@@ -88,6 +91,43 @@ describe('client proposal detail', () => {
         expect(screen.getByRole('alert')).toHaveTextContent(
             'This proposal cannot be accepted automatically. Ask an operator to verify its agreement link.',
         );
+    });
+
+    it('totals each cadence apart, and one cadence as a phrase', () => {
+        const items = [
+            {
+                id: 'item-1',
+                description: 'Synthetic support',
+                quantity: '1.000',
+                unit_amount: 55000,
+                cadence: 'semi_annual',
+            },
+        ];
+        const { unmount } = page(
+            { totals_by_cadence: mixedTotals(), valid_until: '2027-01-31' },
+            { items },
+        );
+        expect(
+            screen.getAllByRole('listitem').map((row) => row.textContent),
+        ).toEqual(['$12,000.00 one-time', '$550.00 per month']);
+        expect(document.body).not.toHaveTextContent('12,550');
+        expect(screen.queryByText(/^Total/)).toBeNull();
+        expect(screen.getByText('Valid until 2027-01-31')).toBeInTheDocument();
+        // The stored enum is never printed.
+        expect(
+            screen.getByRole('cell', { name: 'Semi annual' }),
+        ).toBeInTheDocument();
+        unmount();
+
+        const single = page({ totals_by_cadence: mixedTotals().slice(1) });
+        expect(screen.getByText(/^Total/)).toHaveTextContent(
+            /^Total \$550\.00 per month$/,
+        );
+        expect(screen.queryByRole('listitem')).toBeNull();
+        single.unmount();
+
+        page({ totals_by_cadence: [] });
+        expect(screen.getByText(/^Total/)).toHaveTextContent(/^Total \$0\.00$/);
     });
 
     it.each([
