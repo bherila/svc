@@ -42,6 +42,7 @@ function UploadRow({
     const engine = requestUploads();
     const label = uploadStateLabel(upload.state, upload.percent);
     const showBar =
+        upload.state === 'checking' ||
         upload.state === 'uploading' ||
         upload.state === 'paused' ||
         upload.state === 'completing';
@@ -130,7 +131,11 @@ function UploadRow({
             {showBar && (
                 <div
                     role="progressbar"
-                    aria-label={`${upload.relativePath} upload`}
+                    aria-label={
+                        upload.state === 'checking'
+                            ? `${upload.relativePath} check`
+                            : `${upload.relativePath} upload`
+                    }
                     aria-valuemin={0}
                     aria-valuemax={100}
                     aria-valuenow={upload.percent}

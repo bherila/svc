@@ -310,6 +310,7 @@ export class RateBudget {
 export type UploadState =
     | 'waiting'
     | 'queued'
+    | 'checking'
     | 'uploading'
     | 'paused'
     | 'completing'
@@ -324,6 +325,8 @@ export function uploadStateLabel(state: UploadState, percent: number): string {
             return 'Waiting for the request';
         case 'queued':
             return 'Queued';
+        case 'checking':
+            return `Checking the file ${percent}%`;
         case 'uploading':
             return `Uploading ${percent}%`;
         case 'paused':
@@ -353,6 +356,7 @@ export function isActive(state: UploadState): boolean {
     return (
         state === 'waiting' ||
         state === 'queued' ||
+        state === 'checking' ||
         state === 'uploading' ||
         state === 'completing'
     );

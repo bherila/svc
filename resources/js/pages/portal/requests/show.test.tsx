@@ -39,6 +39,7 @@ function props(
         comment_url: COMMENTS,
         actions: [action()],
         files: null,
+        interrupted_uploads: null,
         agent: null,
         workspace_name: 'Synthetic Studio',
         proposal: null,
