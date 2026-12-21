@@ -183,7 +183,7 @@ final class PortalClientHomeQuery
             ->orderByDesc('id')
             ->first();
 
-        $today = $this->clock->today($company->workspace)->toDateString();
+        $today = $this->clock->today($company->workspace);
         $proposal = ClientProposal::query()
             ->where('workspace_id', $company->workspace_id)
             ->where('client_company_id', $company->id)
@@ -198,7 +198,7 @@ final class PortalClientHomeQuery
             ->first();
 
         $agreementFacts = $agreement === null ? null : AgreementReadPresenter::summary($agreement);
-        $proposalFacts = $proposal === null ? null : AgentProposalPresenter::identity($proposal, $today);
+        $proposalFacts = $proposal === null ? null : AgentProposalPresenter::identity($proposal, $today->toDateString());
 
         return new EngagementSummary(
             agreementTitle: $agreementFacts['title'] ?? null,

@@ -176,7 +176,7 @@ final class OperatorClientHomeQuery
             $workspace,
         )->orderByDesc('starts_on')->orderByDesc('id')->first();
 
-        $today = $this->clock->today($workspace)->toDateString();
+        $today = $this->clock->today($workspace);
 
         // Only a proposal that is waiting on someone. An accepted one is
         // history, and history belongs in the module rather than in the banner
@@ -190,7 +190,7 @@ final class OperatorClientHomeQuery
             ->first();
 
         $agreementFacts = $agreement === null ? null : AgreementReadPresenter::summary($agreement);
-        $proposalFacts = $proposal === null ? null : AgentProposalPresenter::identity($proposal, $today);
+        $proposalFacts = $proposal === null ? null : AgentProposalPresenter::identity($proposal, $today->toDateString());
 
         return new EngagementSummary(
             agreementTitle: $agreementFacts['title'] ?? null,

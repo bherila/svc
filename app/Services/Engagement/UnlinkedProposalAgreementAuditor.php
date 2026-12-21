@@ -97,7 +97,7 @@ final class UnlinkedProposalAgreementAuditor
         $sent = $this->onEachWorkspacesDay(
             $unlinked($this->proposals($workspace)->where('status', ProposalStatus::Sent->value)),
             $workspace,
-            fn (Builder $proposals, CarbonImmutable $today): Builder => $proposals->whereStanding(ProposalStatus::Sent, $today->toDateString()),
+            fn (Builder $proposals, CarbonImmutable $today): Builder => $proposals->whereStanding(ProposalStatus::Sent, $today),
         );
         $accepted = $unlinked($this->proposals($workspace)->where('status', 'accepted'));
 

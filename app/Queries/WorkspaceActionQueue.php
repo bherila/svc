@@ -84,7 +84,7 @@ final class WorkspaceActionQueue
             ->limit(self::LIMIT)->get();
         $proposals = ClientProposal::query()
             ->where('workspace_id', $workspace->id)
-            ->whereStanding(ProposalStatus::Sent, $today->toDateString())
+            ->whereStanding(ProposalStatus::Sent, $today)
             ->orderBy('sent_at')->orderBy('id')
             ->limit(self::LIMIT)->get();
         $time = ClientTimeEntry::query()
