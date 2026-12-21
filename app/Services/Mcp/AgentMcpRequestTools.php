@@ -56,6 +56,13 @@ final class AgentMcpRequestTools
     }
 
     /** @return array<string, mixed> */
+    public function workDestinations(#[Schema(format: 'uuid')] string $workspace_id,
+        #[Schema(pattern: self::REQUEST)] string $request_id): array
+    {
+        return $this->rest->call('requests.work_destinations', ['workspace' => $workspace_id, 'request' => $request_id]);
+    }
+
+    /** @return array<string, mixed> */
     public function create(#[Schema(format: 'uuid')] string $workspace_id,
         #[Schema(format: 'uuid')] string $client_id,
         #[Schema(minLength: 1, maxLength: 255)] string $idempotency_key,

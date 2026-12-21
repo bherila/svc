@@ -49,6 +49,7 @@ final class ClientRequestOperations
         'requests.list' => ['requests.index', '/workspaces/{workspace}/requests', [200]],
         'requests.get' => ['requests.show', '/workspaces/{workspace}/requests/{request}', [200]],
         'requests.options' => ['requests.options', '/workspaces/{workspace}/requests/{request}/options', [200]],
+        'requests.work_destinations' => ['requests.work-destinations', '/workspaces/{workspace}/requests/{request}/work-destinations', [200]],
         'requests.create' => ['requests.store', '/workspaces/{workspace}/clients/{client}/requests', [201]],
         'requests.update' => ['requests.update', '/workspaces/{workspace}/requests/{request}', [200]],
         'requests.comment' => ['requests.comments.store', '/workspaces/{workspace}/requests/{request}/comments', [201]],
@@ -68,6 +69,7 @@ final class ClientRequestOperations
         'requests.list' => ['list', 'List client requests', 'GET', 'ClientRequestListResponse', null],
         'requests.get' => ['get', 'Get client request', 'GET', 'ClientRequestResponse', null],
         'requests.options' => ['options', 'List client request assignees and projects', 'GET', 'ClientRequestOptionsResponse', null],
+        'requests.work_destinations' => ['workDestinations', 'Where client request work would be billed', 'GET', 'ClientRequestWorkDestinationsResponse', null],
         'requests.create' => ['create', 'Submit client request', 'POST', 'ClientRequestResponse', 'ClientRequestCreateRequest'],
         'requests.update' => ['update', 'Edit client request', 'PATCH', 'ClientRequestResponse', 'ClientRequestUpdateRequest'],
         'requests.comment' => ['comment', 'Comment on client request', 'POST', 'ClientRequestCommentResponse', 'ClientRequestCommentRequest'],
@@ -84,6 +86,9 @@ final class ClientRequestOperations
 
     /** The operations that write a proposal: workspace managers only, behind the proposal write cutover as well. */
     public const array PROPOSAL_OPERATIONS = ['requests.proposal.draft'];
+
+    /** The operations only workspace managers are offered (the proposal writes, and the billing read that leads to one). */
+    public const array MANAGER_OPERATIONS = ['requests.proposal.draft', 'requests.work_destinations'];
 
     /** The file operations: request files must be on as well, and they read or write files. */
     public const array FILE_OPERATIONS = [
@@ -103,6 +108,8 @@ final class ClientRequestOperations
         'requests.list' => [AgentApiScopes::REQUESTS_READ],
         'requests.get' => [AgentApiScopes::REQUESTS_READ],
         'requests.options' => [AgentApiScopes::REQUESTS_READ],
+        // Agreement terms, rates and a retainer's remaining hours: billing, as agreements.get and capacity_ledger.get are.
+        'requests.work_destinations' => [AgentApiScopes::REQUESTS_READ, AgentApiScopes::BILLING_READ],
         'requests.create' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::REQUESTS_READ],
         'requests.update' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::REQUESTS_READ],
         'requests.comment' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::REQUESTS_READ],
@@ -122,7 +129,7 @@ final class ClientRequestOperations
     /** Whether the operation changes something (everything but the reads, the download URLs and an upload's status). */
     public static function writes(string $id): bool
     {
-        return ! in_array($id, ['requests.list', 'requests.get', 'requests.options', 'requests.files.download_urls', 'requests.files.upload.status'], true);
+        return ! in_array($id, ['requests.list', 'requests.get', 'requests.options', 'requests.work_destinations', 'requests.files.download_urls', 'requests.files.upload.status'], true);
     }
 
     /** @return list<string> every component this family adds to the contract */
@@ -130,7 +137,7 @@ final class ClientRequestOperations
     {
         return [
             'ClientRequestSummary', 'ClientRequestComment', 'ClientRequestFiles', 'ClientRequest',
-            'ClientRequestOptions', 'ClientRequestOptionsResponse', 'ClientRequestResponse', 'ClientRequestCommentResponse', 'ClientRequestListResponse',
+            'ClientRequestOptions', 'ClientRequestOptionsResponse', 'ClientRequestWorkDestinations', 'ClientRequestWorkDestinationsResponse', 'ClientRequestResponse', 'ClientRequestCommentResponse', 'ClientRequestListResponse',
             'ClientRequestCreateRequest', 'ClientRequestUpdateRequest', 'ClientRequestCommentRequest', 'ClientRequestTransitionRequest',
             'ClientRequestProposal', 'ClientRequestProposalDraftRequest',
             'RequestFileTransfer', 'RequestFile',
@@ -160,6 +167,7 @@ final class ClientRequestOperations
             'requests.comment' => 'Add a comment to a request\'s conversation. internal: true keeps it among the workspace (the workspace side only; a client contact sending it is refused). A client contact\'s reply to a request waiting on them (needs_info) returns it to review. A client contact cannot comment on a finished request. Answers with the request, and the new comment\'s id in meta.comment.id: pass it as comment to requests.files.upload.declare to attach files to it. '.$untrusted.' '.$who.' '.$writeFlag,
             'requests.transition' => 'Move a request along one transition the caller\'s side may take from its status, using its current version: the workspace reviews, asks (message: the question, which the client answers), approves, starts, delivers, closes, declines (message: the reason the client reads) and reopens; a client contact withdraws, any time before approval. Approving keeps the request\'s project: to approve it onto an existing project, set project with requests.update first and send the version that update returned; for a new engagement, draft a proposal with requests.proposal.draft instead. Any other message is posted as an ordinary comment. A move the table does not allow is refused with 422; a stale version with 409. Answers with the request. '.$who.' '.$writeFlag,
             'requests.options' => 'The workspace side only: the people this request may be assigned to (owners and admins, and members holding one of the client\'s projects) and the client\'s projects the caller reaches, by name, each with the id requests.update takes as assignee or project, and is_you marking the caller. Also the request\'s current assignee_id, project_id and version, and whether it is editable (open). These are the choices the request page\'s edit form offers, up to '.RequestPages::OPTION_LIMIT.' of each. A client contact is answered 404. '.$who.' '.$flag,
+            'requests.work_destinations' => 'The workspace side only, and workspace managers only: where the request\'s work would go, as the web approve dialog shows it. For each of the client\'s projects the caller may put work on (up to '.RequestPages::OPTION_LIMIT.'), the agreement in force today that would bill work added to it, chosen by the rule that prices the project\'s time, and its terms in words (an hourly rate, the hours a retainer has left this month, or a fixed fee); covered says whether that agreement would pay for the work, and when it would not, not_covered says why (no agreement, a fixed fee, a retainer with no hours left) so a proposal is the way to agree it. Also whether the request may be approved now (approvable), the currency a proposal would be in, and whether one can be drafted (can_draft_proposal is false while the request\'s proposal is a draft or sent). To approve onto a covered project, set it with requests.update, then approve with requests.transition on the version that update returned; otherwise draft a proposal with requests.proposal.draft. Read-only: nothing is billed or changed. A member who is not a manager is refused with 403 and a client contact answered 404. '.$who.' '.$flag,
             'requests.proposal.draft' => 'The workspace side only, and workspace managers only: start a draft proposal for the request\'s client, prefilled from the request (its title; a summary of its body, needed_by and budget_band), with the billing terms in items (each a description, quantity, unit_amount in minor units and cadence: one_time for a fixed fee, or monthly, quarterly, semi_annual or annual), an optional currency (the client\'s, else the workspace\'s) and valid_until. project, one of the client\'s projects the caller holds, proposes extra work on that project; left out, it is a new engagement. The request links the draft as its proposal, using its current version, and does not move yet: sending the proposal with proposals.send moves a request in triage to proposal_sent, and accepting it (proposals.accept, or the client signing it in the portal) approves the request, on the proposal\'s project when it names one. One proposal is out at a time: a request whose proposal is still a draft or sent is refused with 422. Answers with the request, whose proposal.web_url is the proposal\'s page. The proposal itself is read and sent with the proposal tools. '.$who.' '.$writeFlag.' Agent writes also need AGENT_API_PROPOSAL_WRITES_ENABLED.',
             'requests.files.download_urls' => 'Signed GET URLs for up to 500 of a request\'s available files, named by id (from requests.get), each with its relative_path, bytes, sha256 when declared, media type and expires_at; ids the caller may not see, or not yet available, are listed in missing. Download each URL directly (curl -o "$relative_path" "$url") and recreate folders from relative_path. disposition inline asks for a browser view where the file type allows it; everything else is an attachment. '.$secrets.' '.$who.' '.$fileFlag,
             'requests.files.upload.declare' => 'Declare up to 1,000 files (a folder is files with relative paths; a larger one declares in pages) before sending any bytes: each relative_path (normalised; no .., no control characters; duplicates refused), its exact byte count and optional media type and sha256. comment attaches them to a comment the caller posted on this request (meta.comment.id of requests.comment). Checked against the size limit and the workspace\'s storage allowance. Each file answers with either upload, one signed PUT to send the whole file to (with exactly its headers), or multipart, its part size and count, whose part URLs requests.files.upload.sign_parts signs. Then finish the single-PUT files up to 100 at a time with requests.files.upload.complete_batch (complete_batch_url), and each multipart file with requests.files.upload.complete. Repeating the call with the same Idempotency-Key and body answers with the same files and fresh URLs for those still pending, which is how to refresh an expired PUT URL. '.$secrets.' '.$who.' '.$fileWriteFlag,
@@ -202,6 +210,7 @@ final class ClientRequestOperations
             'ClientRequestListResponse' => 'The requests the caller reaches',
             'ClientRequestResponse' => 'The request as the caller\'s side sees it',
             'ClientRequestOptionsResponse' => 'The assignees and projects the request may be given',
+            'ClientRequestWorkDestinationsResponse' => 'Each project the work could go on, the agreement that would bill it and whether it would pay',
             'RequestFileDownloadUrlsResponse' => 'Signed download URLs, and the ids that are missing',
             'RequestFileDeclarationResponse' => 'The declared files and how to send each',
             'RequestFilePartsResponse' => 'Signed part URLs',
@@ -223,7 +232,7 @@ final class ClientRequestOperations
             if (str_starts_with($id, 'requests.files.upload.') && ! in_array($id, ['requests.files.upload.declare', 'requests.files.upload.complete_batch'], true)) {
                 $parameters[] = $filePath;
             }
-            if ($id !== 'requests.options') {
+            if (! in_array($id, ['requests.options', 'requests.work_destinations'], true)) {
                 $parameters[] = $side;
             }
             if ($id === 'requests.list') {
@@ -395,6 +404,23 @@ final class ClientRequestOperations
                 ])],
             ]),
             'ClientRequestOptionsResponse' => self::object(['data' => $ref('ClientRequestOptions')]),
+            'ClientRequestWorkDestinations' => self::object([
+                'id' => $uuid,
+                'reference' => ['type' => 'string', 'pattern' => '^REQ-[0-9]+$'],
+                'version' => $version,
+                'approvable' => ['type' => 'boolean'],
+                'currency' => ['type' => 'string', 'pattern' => '^[A-Z]{3}$'],
+                'can_draft_proposal' => ['type' => 'boolean'],
+                'destinations' => ['type' => 'array', 'maxItems' => RequestPages::OPTION_LIMIT, 'items' => self::object([
+                    'project' => $named,
+                    'agreement' => ['type' => ['string', 'null'], 'description' => 'The title of the agreement that would bill the work; null when none would.'],
+                    'terms' => $nullableText,
+                    'hourly_rate' => ['oneOf' => [self::object(['amount' => $int, 'currency' => ['type' => 'string', 'pattern' => '^[A-Z]{3}$']]), ['type' => 'null']], 'description' => 'Minor units per hour, for an hourly agreement.'],
+                    'covered' => ['type' => 'boolean'],
+                    'not_covered' => ['type' => ['string', 'null'], 'description' => 'Why the agreement would not pay for this work; null when it would.'],
+                ])],
+            ]),
+            'ClientRequestWorkDestinationsResponse' => self::object(['data' => $ref('ClientRequestWorkDestinations')]),
             'ClientRequestResponse' => self::object(['data' => $ref('ClientRequest')]),
             'ClientRequestCommentResponse' => self::object([
                 'data' => $ref('ClientRequest'),

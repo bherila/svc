@@ -2709,6 +2709,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    '/workspaces/{workspace}/requests/{request}/work-destinations': {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The workspace side only, and workspace managers only: where the request's work would go, as the web approve dialog shows it. For each of the client's projects the caller may put work on (up to 200), the agreement in force today that would bill work added to it, chosen by the rule that prices the project's time, and its terms in words (an hourly rate, the hours a retainer has left this month, or a fixed fee); covered says whether that agreement would pay for the work, and when it would not, not_covered says why (no agreement, a fixed fee, a retainer with no hours left) so a proposal is the way to agree it. Also whether the request may be approved now (approvable), the currency a proposal would be in, and whether one can be drafted (can_draft_proposal is false while the request's proposal is a draft or sent). To approve onto a covered project, set it with requests.update, then approve with requests.transition on the version that update returned; otherwise draft a proposal with requests.proposal.draft. Read-only: nothing is billed or changed. A member who is not a manager is refused with 403 and a client contact answered 404. A workspace member works the requests of the clients they reach (an owner or admin reaches every client; anyone else through the projects they hold) and reads internal notes; a client's portal contact asks, replies and withdraws on their own company's requests (a contact limited to some projects reaches those projects' requests and the ones they asked) and never reads an internal note or a file on one. A person who is both acts as the workspace unless side=client. Any other request, and any other workspace's, is answered as not found. Requires SVC_CLIENT_REQUESTS_ENABLED; while it is off the operation answers 404. */
+        get: operations['requests.work_destinations'];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     '/workspaces/{workspace}/revenue/clients': {
         parameters: {
             query?: never;
@@ -4624,6 +4641,36 @@ export interface components {
              * @description A workspace membership id from requests.options assignees (also a request's assignee_id), never a user id. null leaves the request with nobody.
              */
             assignee?: string | null;
+        };
+        ClientRequestWorkDestinations: {
+            /** Format: uuid */
+            id: string;
+            reference: string;
+            version: components['schemas']['Version'];
+            approvable: boolean;
+            currency: string;
+            can_draft_proposal: boolean;
+            destinations: {
+                project: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
+                /** @description The title of the agreement that would bill the work; null when none would. */
+                agreement: string | null;
+                terms: string | null;
+                /** @description Minor units per hour, for an hourly agreement. */
+                hourly_rate: {
+                    amount: number;
+                    currency: string;
+                } | null;
+                covered: boolean;
+                /** @description Why the agreement would not pay for this work; null when it would. */
+                not_covered: string | null;
+            }[];
+        };
+        ClientRequestWorkDestinationsResponse: {
+            data: components['schemas']['ClientRequestWorkDestinations'];
         };
         /** @description Where the row stands with the client: their decision, whether a dispute holds it out of billing, and how the provider settled the last dispute. */
         ClientReview: {
@@ -20270,6 +20317,76 @@ export interface operations {
                 };
             };
             /** @description The Idempotency-Key header is missing, the move or field is not allowed from where the request stands, or a field is invalid (`errors` names it). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description Too many requests (retry after Retry-After). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            default: components['responses']['Error'];
+        };
+    };
+    'requests.work_destinations': {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: components['parameters']['WorkspaceId'];
+                /** @description The request's id, or its reference (REQ-0147). */
+                request: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Each project the work could go on, the agreement that would bill it and whether it would pay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['ClientRequestWorkDestinationsResponse'];
+                };
+            };
+            /** @description Not signed in, or the token is missing, expired or revoked. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description The token lacks a scope this operation needs. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description The workspace, client, request or file is not visible to the caller, or the feature is off. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['Error'];
+                };
+            };
+            /** @description A field or query parameter is invalid (`errors` names it). */
             422: {
                 headers: {
                     [name: string]: unknown;
