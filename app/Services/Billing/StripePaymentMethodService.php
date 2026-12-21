@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Activity\ClientActivityRecorder;
 use App\Services\Billing\Autopay\AutopayConsentService;
+use App\Services\Payments\StripeEventRoute;
 use App\Support\Billing\PaymentMethods\SavedMethodType;
 use App\Support\Billing\StripeDefaultBasis;
 use App\Support\Billing\StripeEventMustBeRetried;
@@ -33,7 +34,7 @@ final class StripePaymentMethodService
      *
      * @param  array<string, mixed>  $object
      */
-    public function attach(array $object, string $occurrence, int $providerCreatedAt): ?ClientStripePaymentMethod
+    public function attach(array $object, string $occurrence, int $providerCreatedAt, ?StripeEventRoute $route = null): ?ClientStripePaymentMethod
     {
         $providerId = $this->string($object['id'] ?? null);
         $providerCustomerId = $this->string($object['customer'] ?? null);
@@ -46,6 +47,9 @@ final class StripePaymentMethodService
             return null;
         }
 
+        // Even an ignored method can update its ordering state. Check the old and
+        // resolved workspaces inside the transaction before writing either one.
+        $route?->assertConnected($state->workspaceId);
         $tenant = $this->tenant($providerCustomerId);
         if ($tenant === null) {
             $this->updateState($state, 'attached', $providerCreatedAt, $occurrence);
@@ -53,6 +57,7 @@ final class StripePaymentMethodService
             return null;
         }
         [$workspace, $company, $customer] = $tenant;
+        $route?->assertConnected($workspace->id);
         $type = $this->string($object['type'] ?? null) ?? 'unknown';
         if (SavedMethodType::tryFrom($type) === null) {
             $this->updateState($state, 'attached', $providerCreatedAt, $occurrence, $workspace->id, $company->id, $customer->id);

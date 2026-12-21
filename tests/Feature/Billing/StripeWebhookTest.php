@@ -12,7 +12,9 @@ use App\Models\ClientStripePaymentMethod;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Billing\InvoiceLifecycleService;
+use App\Services\Billing\StripeWebhookService;
 use App\Services\Finance\PaymentReconciliationService;
+use App\Services\Payments\StripeEventRoute;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Billing\PaymentVersionChanged;
 use App\Support\Finance\ReconciliationReviewReason;
@@ -23,6 +25,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Stripe\ApiRequestor;
+use Stripe\Event;
 use Stripe\HttpClient\ClientInterface;
 use Stripe\HttpClient\CurlClient;
 use Tests\TestCase;
@@ -614,6 +617,35 @@ class StripeWebhookTest extends TestCase
         $restored = ClientStripePaymentMethod::query()->sole();
         $this->assertSame($method->public_id, $restored->public_id);
         $this->assertSame(2, ClientCompanyActivity::query()->where('action', 'payment_method.added')->count());
+    }
+
+    public function test_ignored_methods_cannot_write_state_outside_the_receiving_stripe_connection(): void
+    {
+        [, $receiving] = $this->tenant('receiving');
+        [, $workspace, $company] = $this->tenant('other');
+        ClientStripeCustomer::query()->create([
+            'workspace_id' => $workspace->id,
+            'client_company_id' => $company->id,
+            'stripe_customer_id' => 'cus_other',
+        ]);
+        $route = new StripeEventRoute(null, [$receiving->id]);
+        $method = ['id' => 'pm_other', 'customer' => 'cus_other', 'type' => 'sepa_debit'];
+        $payloads = [
+            $this->eventPayload('evt_other_attached', 'payment_method.attached', $method, 100),
+            $this->eventPayload('evt_other_setup', 'setup_intent.succeeded', ['id' => 'seti_other', 'payment_method' => $method], 101),
+        ];
+
+        foreach ($payloads as $payload) {
+            $event = Event::constructFrom(json_decode($payload, true, flags: JSON_THROW_ON_ERROR));
+            $this->assertTrue(app(StripeWebhookService::class)->process($event, $payload, $route));
+            $this->assertDatabaseCount('stripe_payment_method_states', 0);
+            $this->assertDatabaseHas('client_stripe_events', [
+                'stripe_event_id' => $event->id,
+                'workspace_id' => null,
+                'status' => 'processed',
+                'error_summary' => 'Ignored: the record belongs to a workspace not connected to this Stripe account.',
+            ]);
+        }
     }
 
     /** A provider can attach any type in the Stripe Dashboard; SVC saves the ones autopay understands. */
