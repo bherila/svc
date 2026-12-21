@@ -2088,7 +2088,7 @@ final class AgentOperationCatalog
             $operations[] = $this->tool($id, $title, self::documented($id), [AgentMcpRequestTools::class, $handler],
                 $write ? Effect::LocalWrite : Effect::Read, true, $write ? 'mcp.write' : 'mcp.read',
                 cutovers: $write ? [AgentDeploymentFlags::REQUESTS, ...($files ? [AgentDeploymentFlags::FILES] : []), ...($proposes ? [AgentDeploymentFlags::PROPOSALS] : [])] : [],
-                manager: $proposes,
+                manager: in_array($id, ClientRequestOperations::MANAGER_OPERATIONS, true),
                 input: $request !== null ? SchemaRef::openApi($request) : null,
                 output: SchemaRef::openApi($response),
                 availability: [AgentDeploymentFlags::CLIENT_REQUESTS, ...($files ? [AgentDeploymentFlags::REQUEST_FILES] : [])]);

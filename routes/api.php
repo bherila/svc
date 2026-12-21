@@ -120,6 +120,7 @@ Route::prefix('v1')
         $workspaceOperation('requests.list', [AgentClientRequestController::class, 'index']);
         $workspaceOperation('requests.get', [AgentClientRequestController::class, 'show'])->where('request', $requestRef);
         $workspaceOperation('requests.options', [AgentClientRequestController::class, 'options'])->where('request', $requestRef);
+        $workspaceOperation('requests.work_destinations', [AgentClientRequestController::class, 'workDestinations'])->where('request', $requestRef);
         $workspaceOperation('requests.create', [AgentClientRequestController::class, 'store'])->whereUuid('client');
         $workspaceOperation('requests.update', [AgentClientRequestController::class, 'update'])->where('request', $requestRef);
         $workspaceOperation('requests.comment', [AgentClientRequestController::class, 'comment'])->where('request', $requestRef);

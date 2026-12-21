@@ -22,7 +22,7 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * The client request operations' declarations, pinned against the checked
- * OpenAPI document and the registry: three reads, four request writes behind the
+ * OpenAPI document and the registry: four reads, four request writes behind the
  * request cutover, and the file operations behind request files as well, each
  * reached by an MCP tool of the same name in the `requests` toolset.
  */
@@ -33,6 +33,7 @@ final class ClientRequestOperationContractTest extends TestCase
         'requests.list' => ['GET', '/workspaces/{workspace}/requests', 200, false, ['requests:read'], false],
         'requests.get' => ['GET', '/workspaces/{workspace}/requests/{request}', 200, false, ['requests:read'], false],
         'requests.options' => ['GET', '/workspaces/{workspace}/requests/{request}/options', 200, false, ['requests:read'], false],
+        'requests.work_destinations' => ['GET', '/workspaces/{workspace}/requests/{request}/work-destinations', 200, false, ['requests:read', 'billing:read'], false],
         'requests.create' => ['POST', '/workspaces/{workspace}/clients/{client}/requests', 201, true, ['requests:write', 'requests:read'], false],
         'requests.update' => ['PATCH', '/workspaces/{workspace}/requests/{request}', 200, true, ['requests:write', 'requests:read'], false],
         'requests.comment' => ['POST', '/workspaces/{workspace}/requests/{request}/comments', 201, true, ['requests:write', 'requests:read'], false],
@@ -155,8 +156,8 @@ final class ClientRequestOperationContractTest extends TestCase
             $names = array_map(static fn (string|array $parameter): string => is_string($parameter) ? $parameter : $parameter['name'], $documented['parameters']);
             $this->assertSame($write, in_array('IdempotencyKey', $names, true), $id);
             $this->assertContains('WorkspaceId', $names, $id);
-            // The options read is the workspace side's alone, so it offers no side to choose.
-            $this->assertSame($id !== 'requests.options', in_array('side', $names, true), $id);
+            // The options and billing reads are the workspace side's alone, so they offer no side to choose.
+            $this->assertSame(! in_array($id, ['requests.options', 'requests.work_destinations'], true), in_array('side', $names, true), $id);
             foreach (array_keys($documented['errors']) as $code) {
                 $this->assertSame($documented['errors'][$code], $published['responses'][$code]['description'], "$id $code");
             }
@@ -225,6 +226,26 @@ final class ClientRequestOperationContractTest extends TestCase
         $this->assertFalse(ClientRequestOperations::writes('requests.options'));
     }
 
+    /** The billing read publishes the dialog's verdict as a flag beside its reason, for managers with billing:read. */
+    public function test_the_work_destinations_contract(): void
+    {
+        $schema = ClientRequestOperations::schema('ClientRequestWorkDestinations');
+        $this->assertSame(['id', 'reference', 'version', 'approvable', 'currency', 'can_draft_proposal', 'destinations'], $schema['required']);
+        $row = $schema['properties']['destinations']['items'];
+        $this->assertSame(['project', 'agreement', 'terms', 'hourly_rate', 'covered', 'not_covered'], $row['required']);
+        $this->assertSame(['type' => 'boolean'], $row['properties']['covered']);
+        $this->assertSame(['id', 'name'], $row['properties']['project']['required']);
+        $this->assertSame(RequestPages::OPTION_LIMIT, $schema['properties']['destinations']['maxItems']);
+        $this->assertSame(['data' => ['$ref' => '#/components/schemas/ClientRequestWorkDestinations']], ClientRequestOperations::schema('ClientRequestWorkDestinationsResponse')['properties']);
+        $this->assertFalse(ClientRequestOperations::writes('requests.work_destinations'));
+        $this->assertSame(['requests.proposal.draft', 'requests.work_destinations'], ClientRequestOperations::MANAGER_OPERATIONS);
+
+        $description = ClientRequestOperations::documentation()['requests.work_destinations']['description'];
+        foreach (['workspace managers only', 'as the web approve dialog shows it', 'covered says whether', 'not_covered says why', 'can_draft_proposal', 'refused with 403', 'client contact answered 404', 'Read-only'] as $phrase) {
+            $this->assertStringContainsString($phrase, $description);
+        }
+    }
+
     public function test_each_operation_is_a_rest_operation_its_mcp_tool_reaches(): void
     {
         $previous = Container::getInstance();
@@ -237,9 +258,10 @@ final class ClientRequestOperationContractTest extends TestCase
                 $this->assertNotNull($operation, $id);
                 $this->assertSame($write ? Effect::LocalWrite : Effect::Read, $operation->effect, $id);
                 $this->assertTrue($operation->isIdempotent(), $id);
-                // Drafting a proposal sets terms on the client's behalf: a manager's act, as proposals.create is.
+                // Drafting a proposal sets terms on the client's behalf: a manager's act, as proposals.create is;
+                // and how the work would be billed is what leads to one, so it is a manager's read.
                 $proposes = in_array($id, ClientRequestOperations::PROPOSAL_OPERATIONS, true);
-                $this->assertSame($proposes, $catalog->isManagerOnly($id), $id);
+                $this->assertSame(in_array($id, ['requests.proposal.draft', 'requests.work_destinations'], true), $catalog->isManagerOnly($id), $id);
                 $this->assertSame($proposes, in_array(AgentDeploymentFlags::PROPOSALS, $operation->requirement->flags, true), $id);
                 $this->assertSame($scopes, $operation->requirement->scopes, $id);
                 $flags = $operation->requirement->flags;

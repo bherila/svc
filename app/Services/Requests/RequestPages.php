@@ -291,10 +291,18 @@ final class RequestPages
      */
     public function editChoices(User $user, Workspace $workspace, ClientCompany $company): RequestEditChoices
     {
-        return new RequestEditChoices(
-            $this->assigneeMemberships($workspace, $company),
-            $this->projectOptions($this->visibility->operatorProjects($user, $workspace, $company)),
-        );
+        return new RequestEditChoices($this->assigneeMemberships($workspace, $company), $this->projectChoices($user, $workspace, $company));
+    }
+
+    /**
+     * The client's projects this member may put work on, by name: the edit
+     * form's choices and the approve dialog's destinations.
+     *
+     * @return Collection<int, ClientProject>
+     */
+    public function projectChoices(User $user, Workspace $workspace, ClientCompany $company): Collection
+    {
+        return $this->projectOptions($this->visibility->operatorProjects($user, $workspace, $company));
     }
 
     /**
@@ -350,9 +358,39 @@ final class RequestPages
      */
     private function whereWorkGoes(ClientRequest $request, ClientCompany $company, RequestViewer $viewer, Collection $projects): ?array
     {
-        if (! RequestTransition::Approve->allowsFrom($request->status) || ! $this->access->isWorkspaceManager($viewer->user, $viewer->workspace)) {
+        if (! RequestTransition::Approve->allowsFrom($request->status) || ! $this->seesWhereWorkGoes($viewer->user, $viewer->workspace)) {
             return null;
         }
+        $work = $this->workDestinations($request, $company, $viewer->workspace, $projects);
+
+        return [
+            'destinations' => $work['destinations'],
+            'proposal_url' => $work['proposal_outstanding'] ? null : $viewer->proposalDraftUrl($request),
+            'currency' => $work['currency'],
+        ];
+    }
+
+    /**
+     * Who sees how a request's work would be billed: the approve dialog's
+     * summary is the workspace managers', as the proposal it offers is.
+     */
+    public function seesWhereWorkGoes(User $user, Workspace $workspace): bool
+    {
+        return $this->access->isWorkspaceManager($user, $workspace);
+    }
+
+    /**
+     * The approve dialog's billing summary, for whoever {@see seesWhereWorkGoes()}:
+     * for each project, the agreement that would bill the work and whether it
+     * would pay for it ({@see RequestWorkDestinations}), whether the request
+     * already has a proposal out (draft or sent), and the currency a new one
+     * would be in.
+     *
+     * @param  Collection<int, ClientProject>  $projects  the client's projects the viewer may add work to
+     * @return array{destinations: list<array{project: string, agreement: string|null, terms: string|null, hourly_rate: array{amount: int, currency: string}|null, not_covered: string|null}>, proposal_outstanding: bool, currency: string}
+     */
+    public function workDestinations(ClientRequest $request, ClientCompany $company, Workspace $workspace, Collection $projects): array
+    {
         $outstanding = $request->client_proposal_id !== null && in_array(ClientProposal::query()
             ->where('workspace_id', $request->workspace_id)
             ->where('client_company_id', $request->client_company_id)
@@ -361,8 +399,8 @@ final class RequestPages
 
         return [
             'destinations' => $this->destinations->forProjects($company, $projects),
-            'proposal_url' => $outstanding ? null : $viewer->proposalDraftUrl($request),
-            'currency' => strtoupper((string) ($company->currency ?? $viewer->workspace->default_currency ?? RequestProposals::DEFAULT_CURRENCY)),
+            'proposal_outstanding' => $outstanding,
+            'currency' => strtoupper((string) ($company->currency ?? $workspace->default_currency ?? RequestProposals::DEFAULT_CURRENCY)),
         ];
     }
 

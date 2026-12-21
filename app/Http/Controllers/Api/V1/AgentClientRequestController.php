@@ -106,6 +106,18 @@ final class AgentClientRequestController extends Controller
         return response()->json(['data' => $this->api->options($user, $workspace, $found)])->header('Cache-Control', self::NO_STORE);
     }
 
+    /**
+     * `requests.work_destinations`: the approve dialog's billing summary and
+     * coverage verdict, for a workspace manager who works the request.
+     */
+    public function workDestinations(Request $http, Workspace $workspace, string $request): JsonResponse
+    {
+        $user = $this->reader($http);
+        [$found] = $this->api->find($user, $workspace, $request, RequestSide::Workspace);
+
+        return response()->json(['data' => $this->api->workDestinations($user, $workspace, $found)])->header('Cache-Control', self::NO_STORE);
+    }
+
     public function store(Request $http, Workspace $workspace, string $client): JsonResponse
     {
         $mutation = $this->contexts->from($http);
