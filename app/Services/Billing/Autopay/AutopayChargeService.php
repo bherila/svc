@@ -545,7 +545,9 @@ final class AutopayChargeService
     {
         $error = $refusal->getError();
         $code = $refusal->getStripeCode() ?? $error->code ?? 'charge_refused';
-        $message = trim((string) ($error->message ?? $refusal->getMessage()));
+        // Stripe's own words only: the client reads this in the portal, and the
+        // exception's message carries the Stripe request ID (stripe-php 24).
+        $message = trim((string) ($error->message ?? ''));
 
         return ['code' => (string) $code, 'reason' => $message !== '' ? $message : 'Stripe refused the charge.'];
     }
