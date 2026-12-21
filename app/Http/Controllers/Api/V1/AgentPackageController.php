@@ -17,11 +17,13 @@ use App\Services\Packages\PackageMigrationPlanner;
 use App\Services\Packages\PackageMigrationReadService;
 use App\Services\Packages\PackageRequestReadService;
 use App\Services\Packages\ServicePackageReadService;
+use App\Support\BusinessDateLimits;
 use App\Support\Engagement\Cancellation\CancellationRequestStatus;
 use App\Support\Packages\EnrollmentStatus;
 use App\Support\Packages\Migration\MigrationStatus;
 use App\Support\Packages\PackageRequestStatus;
 use App\Support\Packages\PackageStatus;
+use App\Support\WorkspaceClock;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -187,12 +189,13 @@ final class AgentPackageController extends Controller
     }
 
     /** What moving a version's subscribers to the published version would do (MIG-1, MIG-4); changes nothing. */
-    public function previewMigration(Request $request, Workspace $workspace, string $package): JsonResponse
+    public function previewMigration(Request $request, Workspace $workspace, string $package, WorkspaceClock $clock): JsonResponse
     {
         $actor = $this->reader($request);
+        $dates = BusinessDateLimits::agreementTerms($clock->today($workspace));
         $data = $request->validate([
             'from_version_id' => ['required', 'string', 'uuid'],
-            'effective_on' => ['nullable', 'string', 'date_format:Y-m-d'],
+            'effective_on' => ['nullable', 'string', 'date_format:Y-m-d', 'after_or_equal:'.$dates->earliest, 'before_or_equal:'.$dates->latest],
         ]);
 
         return response()->json(['data' => $this->planner->preview($actor, $workspace, $this->reads->find($actor, $workspace, $package), $data['from_version_id'], $data['effective_on'] ?? null)]);

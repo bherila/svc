@@ -14,6 +14,7 @@ use App\Support\AgentApi\AgentApiVersion;
 use App\Support\AgentApi\AgentWriteCutover;
 use App\Support\AgentApi\ExplicitConfirmation;
 use App\Support\Billing\ReceivedPaymentData;
+use App\Support\WorkspaceClock;
 use DomainException;
 use Illuminate\Support\Facades\Validator;
 
@@ -44,6 +45,7 @@ final class IssueInvoiceAction
         private readonly AgentAccess $access,
         private readonly InvoiceAdministratorNotificationService $administratorNotifications,
         private readonly RecordReceivedPayment $receivedPayments,
+        private readonly WorkspaceClock $clock,
     ) {}
 
     /**
@@ -78,7 +80,7 @@ final class IssueInvoiceAction
                     'confirm' => ['required', new ExplicitConfirmation],
                     'payment' => ['sometimes', 'array:amount,currency,received_on,method,reference'],
                 ])->validate();
-                $paymentFacts = $paying ? ReceivedPaymentData::from($data['payment'], errorPrefix: 'payment') : null;
+                $paymentFacts = $paying ? ReceivedPaymentData::from($data['payment'], $this->clock->today($workspace), errorPrefix: 'payment') : null;
                 // Both checks are asked of the row issue() locks for the
                 // transition, not of this read: an invoice issued by another
                 // request in between would otherwise pass them here and then be

@@ -557,7 +557,7 @@ final class AgentRestDocumentation
             'billing_schedules.create' => [
                 'method' => 'POST',
                 'scopes' => ['billing:write', 'billing:read'],
-                'description' => 'Create a schedule without issuing. next_run_on may not precede the agreement start or fall more than two years before today (422). Refuses a first period overlapping a successor agreement with 422; no automatic proration. expected_version is the parent agreement revision. Workspace managers only.',
+                'description' => 'Create a schedule without issuing. next_run_on may not precede the agreement start or fall more than two years before today or five years after it (422). Refuses a first period overlapping a successor agreement with 422; no automatic proration. expected_version is the parent agreement revision. Workspace managers only.',
                 'parameters' => ['WorkspaceId', 'IdempotencyKey'],
                 'request' => 'BillingScheduleCreateRequest',
                 'response' => 'BillingScheduleMutationResponse',

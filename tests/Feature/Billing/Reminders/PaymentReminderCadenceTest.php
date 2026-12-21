@@ -11,6 +11,7 @@ use App\Services\Billing\Reminders\PaymentReminderService;
 use App\Support\Billing\ReceivedPaymentData;
 use App\Support\Billing\Reminders\PaymentReminderStatus;
 use App\Support\Billing\Reminders\PaymentReminderStep;
+use App\Support\WorkspaceClock;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
@@ -73,7 +74,7 @@ final class PaymentReminderCadenceTest extends TestCase
         $this->assertNull($steps[0]->triggered_by_user_id);
         Mail::assertSentCount(2);
 
-        app(RecordReceivedPayment::class)->record($workspace, $invoice->refresh(), ReceivedPaymentData::from(['amount' => 12_345, 'currency' => 'USD', 'received_on' => '2030-03-15', 'method' => 'check']));
+        app(RecordReceivedPayment::class)->record($workspace, $invoice->refresh(), ReceivedPaymentData::from(['amount' => 12_345, 'currency' => 'USD', 'received_on' => '2030-03-15', 'method' => 'check'], (new WorkspaceClock)->today()));
         $this->at('2030-03-22 10:00');
         $this->assertSame(0, $service->dispatchAutomaticDue());
         Mail::assertSentCount(2);

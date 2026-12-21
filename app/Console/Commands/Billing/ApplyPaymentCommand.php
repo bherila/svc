@@ -6,6 +6,7 @@ use App\Console\Commands\MutationCommand;
 use App\Models\ClientInvoice;
 use App\Services\Billing\RecordReceivedPayment;
 use App\Support\Billing\ReceivedPaymentData;
+use App\Support\WorkspaceClock;
 use DomainException;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -40,7 +41,7 @@ class ApplyPaymentCommand extends MutationCommand
 
     protected $aliases = ['billing:apply-payment'];
 
-    public function handle(RecordReceivedPayment $payments): int
+    public function handle(RecordReceivedPayment $payments, WorkspaceClock $clock): int
     {
         $format = (string) $this->option('format');
         $workspaceId = (string) $this->option('workspace');
@@ -49,6 +50,8 @@ class ApplyPaymentCommand extends MutationCommand
 
             return self::INVALID;
         }
+
+        $workspace = $this->workspaceByPublicId($workspaceId);
 
         try {
             $facts = ReceivedPaymentData::from([
@@ -61,7 +64,7 @@ class ApplyPaymentCommand extends MutationCommand
                 'status' => $this->text('status'),
                 'external_finance_transaction_uuid' => $this->text('external-finance-transaction'),
                 'idempotency_key' => $this->text('idempotency-key'),
-            ], requireDate: false, includeBookkeeping: true, acceptsBodyKey: true);
+            ], $clock->today($workspace), requireDate: false, includeBookkeeping: true, acceptsBodyKey: true);
         } catch (ValidationException $exception) {
             foreach ($exception->errors() as $field => $messages) {
                 foreach ($messages as $message) {
@@ -75,7 +78,6 @@ class ApplyPaymentCommand extends MutationCommand
             return self::INVALID;
         }
 
-        $workspace = $this->workspaceByPublicId($workspaceId);
         $invoice = $workspace === null ? null : ClientInvoice::query()
             ->where('workspace_id', $workspace->id)
             ->where('public_id', (string) $this->argument('invoice'))

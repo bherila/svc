@@ -9,6 +9,8 @@ use App\Services\Billing\InvoiceLifecycleService;
 use App\Services\Billing\RecordReceivedPayment;
 use App\Support\Billing\ReceivedPaymentData;
 use App\Support\Billing\ReceivedPaymentProvider;
+use App\Support\WorkspaceClock;
+use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Date;
@@ -24,7 +26,7 @@ final class SquareReceivedPaymentTest extends TestCase
         $workspace = Workspace::query()->create(['name' => 'Synthetic payment workspace', 'slug' => 'synthetic-payment-workspace']);
         $company = ClientCompany::query()->create(['workspace_id' => $workspace->id, 'name' => 'Synthetic payment company', 'slug' => 'synthetic-payment-company']);
         $invoice = ClientInvoice::query()->create(['workspace_id' => $workspace->id, 'client_company_id' => $company->id, 'invoice_number' => 'SYNTHETIC-001', 'status' => 'issued', 'currency' => 'USD', 'total_amount' => 1200, 'balance_amount' => 1200]);
-        $facts = ReceivedPaymentData::from(['amount' => 1200, 'currency' => 'USD', 'received_on' => '2030-02-01', 'method' => 'square']);
+        $facts = ReceivedPaymentData::fromProvider(1200, 'USD', CarbonImmutable::parse('2030-02-01'), 'square');
         $provider = new ReceivedPaymentProvider('square', 'pay_fixture_1');
         $service = app(RecordReceivedPayment::class);
         $first = $service->recordProvider($workspace, $invoice, $facts, $provider);
@@ -40,7 +42,7 @@ final class SquareReceivedPaymentTest extends TestCase
 
         $other = $invoice->replicate(['public_id']);
         $other->forceFill(['invoice_number' => 'SYNTHETIC-002', 'status' => 'issued'])->save();
-        foreach ([[$other, $facts], [$invoice, ReceivedPaymentData::from(['amount' => 1199, 'currency' => 'USD', 'received_on' => '2030-02-01', 'method' => 'square'])]] as [$target, $changed]) {
+        foreach ([[$other, $facts], [$invoice, ReceivedPaymentData::fromProvider(1199, 'USD', CarbonImmutable::parse('2030-02-01'), 'square')]] as [$target, $changed]) {
             try {
                 $service->recordProvider($workspace, $target, $changed, $provider);
                 $this->fail('A provider identity was reused for different money.');
@@ -55,7 +57,7 @@ final class SquareReceivedPaymentTest extends TestCase
         } catch (DomainException $exception) {
             $this->assertSame('The invoice does not belong to this workspace.', $exception->getMessage());
         }
-        $manual = ReceivedPaymentData::from(['amount' => 1, 'currency' => 'USD', 'received_on' => '2030-02-01', 'method' => 'cash', 'provider' => 'square', 'provider_payment_identifier' => 'pay_fixture_spoof']);
+        $manual = ReceivedPaymentData::from(['amount' => 1, 'currency' => 'USD', 'received_on' => '2030-02-01', 'method' => 'cash', 'provider' => 'square', 'provider_payment_identifier' => 'pay_fixture_spoof'], (new WorkspaceClock)->today());
         $this->assertArrayNotHasKey('provider', $manual->attributes());
         $this->assertArrayNotHasKey('provider_payment_identifier', $manual->attributes());
     }

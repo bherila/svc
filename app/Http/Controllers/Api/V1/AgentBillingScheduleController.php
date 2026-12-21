@@ -45,10 +45,9 @@ final class AgentBillingScheduleController extends Controller
         $ids = $mutations->run($context->user, $workspace, $context->oauthClientId, 'billing_schedules.create', $context->idempotencyKey, $request->all(), function () use ($request, $workspace, $access, $context, $create): array {
             abort_unless($access->isWorkspaceManager($context->user, $workspace), 403);
             $data = $request->validate([
-                ...(new StoreBillingScheduleRequest)->rules(),
+                ...StoreBillingScheduleRequest::inWorkspace($workspace)->rules(),
                 'company_id' => ['required', 'uuid'],
                 'expected_version' => ['required', 'string', 'size:64'],
-                'next_run_on' => ['required', 'date_format:Y-m-d'],
                 'line_template' => ['required', 'array', 'min:1', 'max:100'],
             ]);
             $company = ClientCompany::query()->where('workspace_id', $workspace->id)->where('public_id', $data['company_id'])->firstOrFail();
