@@ -11,6 +11,7 @@ use App\Models\ClientRequestEvent;
 use App\Models\ClientTimeEntry;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Engagement\ProposalWorkflow;
 use App\Services\Requests\RequestProposals;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Requests\RequestStatus;
@@ -92,13 +93,54 @@ final class RequestProposalTest extends TestCase
             ->where('proposal.id', $proposal->public_id)
             ->where('proposal.status', 'draft')
             ->where('proposal.url', "/workspaces/{$workspace->public_id}/clients/{$company->public_id}/proposals/{$proposal->public_id}")
-            ->where('proposal.billing', [['label' => 'Fixed fee', 'amount' => 1200000]])
+            ->where('proposal.totals_by_cadence', [['cadence' => 'one_time', 'label' => 'one-time', 'amount' => 1200000]])
+            ->missing('proposal.total_amount')
             ->where('proposal.send.url', "/api/v1/workspaces/{$workspace->public_id}/proposals/{$proposal->public_id}/send")
             ->where('where_work_goes.proposal_url', null));
         $contact = $this->requestContact($company, 'prop-draft-contact');
         $this->actingAs($contact)->get($this->portalPage($company, $request))->assertOk()
             ->assertInertia(fn (Assert $page) => $page->where('proposal', null));
         $this->requestApi($contact, 'GET', $this->requestApiUrl($workspace, $request))->assertOk()->assertJsonPath('data.proposal', null);
+    }
+
+    /** A one-time fee and a monthly one are two amounts everywhere they are read, on both sides. */
+    public function test_a_mixed_proposal_is_totalled_per_cadence_on_every_surface(): void
+    {
+        [$workspace, $owner, $company] = $this->requestWorld('prop-mixed');
+        $request = $this->reviewing($company, $owner);
+        $totals = [
+            ['cadence' => 'one_time', 'label' => 'one-time', 'amount' => 120000],
+            ['cadence' => 'monthly', 'label' => 'per month', 'amount' => 50000],
+        ];
+        $body = [...$this->draftBody($request), 'items' => [
+            ['description' => 'Synthetic support', 'quantity' => 2.5, 'unit_amount' => 20000, 'cadence' => 'monthly'],
+            ['description' => 'Synthetic build', 'quantity' => 1, 'unit_amount' => 120000, 'cadence' => 'one_time'],
+        ]];
+
+        // A refusal names the item and its field, in words the draft form shows under it.
+        $refused = $body;
+        $refused['items'][1]['quantity'] = 20000;
+        $this->requestApi($owner, 'POST', $this->draftUrl($workspace, $request), $refused)->assertUnprocessable()
+            ->assertJsonPath('errors', ['items.1.quantity' => ['The quantity field must not be greater than 10000.']]);
+
+        $this->requestApi($owner, 'POST', $this->draftUrl($workspace, $request), $body)->assertCreated()
+            ->assertJsonPath('data.proposal.totals_by_cadence', $totals)
+            ->assertJsonPath('data.proposal.total_amount', 170000);
+        $proposal = ClientProposal::query()->sole();
+        app(ProposalWorkflow::class)->send($proposal, $owner);
+
+        $contact = $this->requestContact($company, 'prop-mixed-contact');
+        $this->requestApi($contact, 'GET', $this->requestApiUrl($workspace, $request))->assertOk()
+            ->assertJsonPath('data.proposal.totals_by_cadence', $totals);
+        foreach ([
+            [$owner, $this->operatorPage($workspace, $company, $request), 'proposal'],
+            [$owner, route('clients.proposal', [$workspace, $company, $proposal]), 'proposal'],
+            [$owner, route('clients.agreements', [$workspace, $company]), 'proposals.0'],
+            [$contact, $this->portalPage($company, $request), 'proposal'],
+            [$contact, route('portal.proposal', [$company, $proposal]), 'proposal'],
+        ] as [$reader, $url, $at]) {
+            $this->actingAs($reader)->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page->where($at.'.totals_by_cadence', $totals));
+        }
     }
 
     public function test_only_a_workspace_manager_on_the_workspace_side_drafts(): void
@@ -260,6 +302,7 @@ final class RequestProposalTest extends TestCase
         $props = $page->viewData('page')['props']['where_work_goes'];
         $this->assertSame("/api/v1/workspaces/{$workspace->public_id}/requests/{$request->public_id}/proposal?side=workspace", $props['proposal_url']);
         $this->assertSame('USD', $props['currency']);
+        $this->assertSame(RequestProposals::itemOptions(), $props['proposal_items']);
         $byProject = array_column($props['destinations'], null, 'project');
         $this->assertSame(['project' => $retainer->public_id, 'agreement' => 'Support retainer', 'terms' => '6.5 of 10 h left this month', 'hourly_rate' => null, 'not_covered' => null], $byProject[$retainer->public_id]);
         $this->assertSame(['amount' => 15000, 'currency' => 'USD'], $byProject[$hourly->public_id]['hourly_rate']);

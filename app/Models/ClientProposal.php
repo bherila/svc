@@ -8,6 +8,7 @@ use App\Models\Concerns\BelongsToWorkspace;
 use App\Models\Concerns\HasPublicId;
 use App\Models\Concerns\IncrementsAgentRevision;
 use App\Support\Engagement\ProposalStatus;
+use App\Support\Engagement\ProposalTotals;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -142,17 +143,9 @@ class ClientProposal extends Model implements WorkspaceOwned
         };
     }
 
-    public function totalAmount(): int
+    /** What its loaded items come to, for each cadence they bill on. */
+    public function totals(): ProposalTotals
     {
-        return $this->items->sum(function (ClientProposalItem $item): int {
-            $quantity = (string) $item->quantity;
-            [$whole, $fraction] = array_pad(explode('.', $quantity, 2), 2, '');
-            $thousandths = ((int) $whole * 1000) + (int) str_pad(substr($fraction, 0, 3), 3, '0');
-
-            $wholeAmount = intdiv($thousandths, 1000) * $item->unit_amount;
-            $fractionProduct = ($thousandths % 1000) * $item->unit_amount;
-
-            return $wholeAmount + intdiv($fractionProduct + 500, 1000);
-        });
+        return ProposalTotals::of($this->items);
     }
 }
