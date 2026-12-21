@@ -69,8 +69,18 @@ sequenceDiagram
 ```
 
 - **Add**: only when the workspace's Stripe connection and publishable key are known (the portal pay path's check). The first saved method becomes the default.
+- **Types**: cards and US bank accounts, `App\Support\Billing\PaymentMethods\SavedMethodType`, and nothing else. The SetupIntent carries them as `allowed_payment_method_types`; Stripe refuses the older `payment_method_types` from API version `2026-09-30.endive`. A method of another type that reaches the customer some other way (made in the Stripe Dashboard, say) is acknowledged and not recorded, autopay does not charge one, and one made the default in Stripe leaves SVC with no default, which turns autopay off.
 - **Make default**: `customers.update(invoice_settings.default_payment_method)`, then the local flag, exactly one per company; the `customer.updated` webhook reconciles to Stripe's current default and finds nothing to change.
 - **Remove**: `payment_methods.detach`, then the local soft delete. Removing the default turns autopay off after commit, as the webhook path does.
+
+#### What the workspace's Stripe account needs
+
+`allowed_payment_method_types` is an upper bound, not a switch: Stripe [leaves out](https://docs.stripe.com/changelog/dahlia/2026-07-29/allowed-payment-method-types-parameter) a listed type that is off or not available, without an error. Each workspace's own Stripe account decides which of the two the form offers, under [Payment methods](https://dashboard.stripe.com/settings/payment_methods) in its Dashboard, in the same mode (live or test) as the connected key:
+
+- **Cards**: **Cards** on.
+- **US bank accounts**: **ACH Direct Debit** on. Until then the form offers cards only.
+
+SVC cannot see or change these settings. Keep a type on while clients have saved methods of that type: autopay's PaymentIntent is subject to the same settings.
 
 ## Admin Surfaces
 
@@ -227,7 +237,7 @@ Refunds and disputes are recorded whatever the payment's finance reconciliation 
 - `payout.paid`, `payout.failed` and `payout.canceled`: store the payout for each workspace whose payments its balance transactions name, and record on each charged payment its payout, arrival date and fee (see [processor settlement and payouts](../finance-api.md#processor-settlement-and-payouts)). An automatic payout's balance transactions are read from Stripe; while Stripe cannot be read the endpoint answers 503 and Stripe's retry applies the event. A report older than the one stored changes nothing, so a payout reported failed after it was paid stays failed. A succeeded payment's charge time and fee are read after `payment_intent.succeeded`, best effort; `svc:finance:backfill-payouts` fills history.
 
 - `customer.updated`: a signal to reconcile, never an ordered change. SVC retrieves the customer from Stripe (outside any transaction, with the key of the connection the event arrived on, the environment key on the legacy endpoint) and makes `invoice_settings.default_payment_method` its one default, so events delivered in any order, or sharing a one-second timestamp, converge on Stripe's current state. The event's own snapshot is ignored. It only reads customers of workspaces connected to that account; another workspace's customer is acknowledged and ignored without a Stripe call. Autopay turns off only when Stripe's current state has no default (or the customer is deleted) and SVC still held one. A customer that cannot be read, a default method not synchronized yet, or a read overtaken by another write of the default (a per-customer revision, moved by every write, is checked under the customer's row lock) is answered `503` with the event still `received`, so Stripe delivers it again and the retry reads afresh.
-- `payment_method.attached`: syncs saved method metadata for the Stripe customer.
+- `payment_method.attached`: syncs saved method metadata for the Stripe customer. A type SVC does not save is acknowledged and not recorded, here and for `setup_intent.succeeded`.
 - `payment_method.detached`: soft-deletes the saved method locally after resolving its tenant through the adapter index. An out-of-order detach creates a tombstone, so an older attach cannot resurrect an unusable method.
 - `setup_intent.succeeded`: syncs the saved method and records `payment_method.added`.
 
@@ -281,7 +291,8 @@ STRIPE_TEST_SECRET_KEY=rk_test_... php artisan test --configuration=phpunit.stri
 - Restricted key permissions (Write unless noted): **Customers**, **SetupIntents**,
   **PaymentIntents**, **PaymentMethods**, and **Events: Read**. Nothing else is needed.
 - Scenarios, each with a fresh synthetic customer (`example.test` address, metadata
-  `svc_e2e=1` and a run id): saving a card through the portal SetupIntent path (confirmed
+  `svc_e2e=1` and a run id): the portal's SetupIntent is accepted, offers only types SVC
+  saves, and is canceled; saving a card through the portal SetupIntent path (confirmed
   server-side with `pm_card_visa`), an autopay charge, a declined card (one failed attempt,
   never retried), a card that needs authentication, and removing the default method (autopay
   turns off). Customers are deleted afterwards, best effort.
@@ -296,7 +307,11 @@ STRIPE_TEST_SECRET_KEY=rk_test_... php artisan test --configuration=phpunit.stri
 - In CI, `.github/workflows/stripe-test-mode.yml` runs it with the repository secret
   `STRIPE_TEST_SECRET_KEY` on billing-path pull requests, pushes to `main` and nightly. It is
   advisory (not part of the required `ci` check) and succeeds with a notice when the secret
-  is unavailable.
+  is unavailable, so a green check alone does not mean the suite ran: read the run's notice.
+- Without a key, the in-process fakes still refuse a request parameter the installed
+  `stripe-php` does not document for that endpoint (`Tests\Support\StripeSdkParameters`,
+  top-level names), so a parameter Stripe removes fails the ordinary suite in the pull
+  request that upgrades the SDK.
 
 **Database safety.** The suite refreshes its database (`migrate:fresh`), so it only runs on SQLite in memory: `phpunit.stripe-live.xml` forces every environment value it sets, and the suite refuses to start if the connection it actually resolved is anything else, or if configuration is cached (`php artisan config:clear` first). Nothing is dropped when it refuses.
 

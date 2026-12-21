@@ -10,6 +10,7 @@ use App\Models\Workspace;
 use App\Services\Billing\Balances\CreditJournal;
 use App\Services\Payments\StripeEventRoute;
 use App\Support\Billing\InvoicePaymentStatus;
+use App\Support\Billing\PaymentMethods\SavedMethodType;
 use App\Support\Billing\StripeCustomerDefault;
 use App\Support\Billing\StripeDefaultBasis;
 use App\Support\Billing\StripeEventMustBeRetried;
@@ -394,8 +395,23 @@ final class StripeWebhookService
             throw new StripeEventMustBeRetried('The Stripe customer could not be read; retry the event.');
         }
         $defaultId = StripeCustomerDefault::of($customer, $customerId);
+        if ($defaultId !== null && ! $this->paymentMethods->holds($basis->workspaceId, $defaultId) && $this->isOfAnUnsavedType($defaultId)) {
+            // Set in the Stripe Dashboard to a type SVC never saves: waiting for
+            // it to synchronize would retry forever, so SVC has no default.
+            $defaultId = null;
+        }
 
         return ['customer' => $customerId, 'default' => $defaultId, 'basis' => $basis];
+    }
+
+    /** Whether Stripe says the method is of a type SVC does not save. One that cannot be read is not known to be. */
+    private function isOfAnUnsavedType(string $paymentMethodId): bool
+    {
+        try {
+            return SavedMethodType::refuses($this->route()->access()->client()->paymentMethods->retrieve($paymentMethodId, [])->toArray());
+        } catch (ApiErrorException|\RuntimeException) {
+            return false;
+        }
     }
 
     /**

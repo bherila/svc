@@ -4,6 +4,7 @@ namespace App\Services\Billing;
 
 use App\Models\ClientCompany;
 use App\Models\Workspace;
+use App\Support\Billing\PaymentMethods\SavedMethodType;
 use DomainException;
 use Illuminate\Support\Facades\Log;
 use Stripe\Exception\ApiErrorException;
@@ -43,6 +44,14 @@ final class StripePaymentMethodGateway
     /**
      * A SetupIntent that saves a card or US bank account for off-session use,
      * and its client secret - the one value the browser receives.
+     *
+     * `allowed_payment_method_types` is an upper bound: Stripe offers those of
+     * the listed types that are turned on in the workspace's own Stripe account,
+     * and leaves the others out rather than refusing the request. It replaces
+     * `payment_method_types`, which Stripe refuses since 2026-09-30.endive, and
+     * cannot be combined with `automatic_payment_methods`. No bank option is
+     * sent: `automatic` verification is Stripe's default, and an account
+     * without bank accounts has nothing to apply one to.
      */
     public function createSetupIntent(Workspace $workspace, ClientCompany $company, string $customerId, ?string $attempt): string
     {
@@ -52,8 +61,7 @@ final class StripePaymentMethodGateway
         $intent = $this->call($workspace, 'setup intent', fn (StripeClient $client): array => $client->setupIntents->create([
             'customer' => $customerId,
             'usage' => 'off_session',
-            'payment_method_types' => ['card', 'us_bank_account'],
-            'payment_method_options' => ['us_bank_account' => ['verification_method' => 'automatic']],
+            'allowed_payment_method_types' => SavedMethodType::values(),
             'metadata' => [
                 'workspace_public_id' => $workspace->public_id,
                 'client_company_public_id' => $company->public_id,

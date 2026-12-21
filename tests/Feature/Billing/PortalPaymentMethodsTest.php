@@ -184,7 +184,8 @@ final class PortalPaymentMethodsTest extends TestCase
         $intents = $this->calls('/v1/setup_intents');
         $this->assertSame('off_session', $intents[0]['params']['usage']);
         $this->assertSame('cus_synthetic_created', $intents[0]['params']['customer']);
-        $this->assertSame(['card', 'us_bank_account'], $intents[0]['params']['payment_method_types']);
+        $this->assertSame(['card', 'us_bank_account'], $intents[0]['params']['allowed_payment_method_types']);
+        $this->assertSame(['customer', 'usage', 'allowed_payment_method_types', 'metadata'], array_keys($intents[0]['params']), 'Nothing Stripe refuses beside an allowed list is sent.');
         $this->assertSame($intents[0]['idempotency'], $intents[1]['idempotency'], 'A retried request is handed the same SetupIntent.');
         $this->assertStringNotContainsString('sk_test', $first->getContent());
     }
@@ -196,6 +197,33 @@ final class PortalPaymentMethodsTest extends TestCase
 
         $response = $this->actingAs($contact)->postJson(route('portal.payment-methods.setup', $company))->assertStatus(422);
         $this->assertStringNotContainsString('secret provider detail', $response->getContent());
+    }
+
+    public function test_a_us_bank_account_is_saved_as_a_card_is(): void
+    {
+        [, , $company, $contact, $existing] = $this->autopayFixture();
+        $existing->delete();
+        $this->succeededIntent('seti_synthetic_bank', 'cus_synthetic_autopay', 'pm_synthetic_bank');
+        $this->stripeMethods['pm_synthetic_bank'] = ['type' => 'us_bank_account', 'us_bank_account' => ['bank_name' => 'Synthetic Bank', 'last4' => '6789']] + $this->stripeMethods['pm_synthetic_bank'];
+
+        $this->actingAs($contact)->postJson(route('portal.payment-methods.confirm', $company), ['setup_intent' => 'seti_synthetic_bank'])->assertOk()->assertJson(['outcome' => 'saved']);
+
+        $saved = ClientStripePaymentMethod::query()->sole();
+        $this->assertSame(['us_bank_account', 'Synthetic Bank', '6789', true], [$saved->type, $saved->brand, $saved->last4, $saved->is_default]);
+    }
+
+    public function test_a_setup_that_saved_an_unsupported_type_is_refused_and_records_nothing(): void
+    {
+        [, , $company, $contact, $existing] = $this->autopayFixture();
+        $existing->delete();
+        $this->succeededIntent('seti_synthetic_link', 'cus_synthetic_autopay', 'pm_synthetic_link');
+        $this->stripeMethods['pm_synthetic_link'] = ['type' => 'link', 'link' => ['email' => 'payer@example.test']] + $this->stripeMethods['pm_synthetic_link'];
+
+        $this->actingAs($contact)->postJson(route('portal.payment-methods.confirm', $company), ['setup_intent' => 'seti_synthetic_link'])
+            ->assertStatus(422)->assertJson(['message' => 'That kind of payment method cannot be saved here. Add a card or a US bank account.']);
+
+        $this->assertSame(0, ClientStripePaymentMethod::query()->count());
+        $this->assertSame([], $this->calls('/v1/customers/cus_synthetic_autopay'), 'It is not made the default at Stripe.');
     }
 
     public function test_a_succeeded_setup_records_the_method_and_the_first_becomes_the_default(): void
