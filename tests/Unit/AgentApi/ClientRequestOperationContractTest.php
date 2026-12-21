@@ -241,7 +241,7 @@ final class ClientRequestOperationContractTest extends TestCase
         $this->assertSame(['requests.proposal.draft', 'requests.work_destinations'], ClientRequestOperations::MANAGER_OPERATIONS);
 
         $description = ClientRequestOperations::documentation()['requests.work_destinations']['description'];
-        foreach (['workspace managers only', 'as the web approve dialog shows it', 'covered says whether', 'not_covered says why', 'can_draft_proposal', 'refused with 403', 'client contact answered 404', 'Read-only'] as $phrase) {
+        foreach (['workspace managers only', 'as the web approve dialog shows it', 'covered says whether', 'not_covered says why', 'can_draft_proposal', 'and for a finished request, which must be reopened first', 'refused with 403', 'client contact answered 404', 'Read-only'] as $phrase) {
             $this->assertStringContainsString($phrase, $description);
         }
     }
