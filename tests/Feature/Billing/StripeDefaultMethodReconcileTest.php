@@ -45,6 +45,9 @@ final class StripeDefaultMethodReconcileTest extends TestCase
     /** @var array<string, string|int|null> Stripe's current default method for each customer; an int is an HTTP status to answer with instead */
     private array $stripe = [];
 
+    /** @var array<string, string> the type Stripe reports for a payment method, by id */
+    private array $methodTypes = [];
+
     /** Runs while Stripe is being read for a customer. */
     private ?\Closure $whileReading = null;
 
@@ -248,6 +251,31 @@ final class StripeDefaultMethodReconcileTest extends TestCase
         $this->assertFalse($new->fresh()->is_default);
     }
 
+    /** Waiting for a method SVC never saves would answer 503 for as long as Stripe retries. */
+    public function test_a_default_of_a_type_svc_does_not_save_leaves_no_default_and_turns_autopay_off(): void
+    {
+        [$workspace, $company, $contact] = $this->scene();
+        $this->turnAutopayOn($workspace, $company, $contact);
+        $this->stripe['cus_synthetic_scene'] = 'pm_synthetic_cashapp';
+        $this->methodTypes['pm_synthetic_cashapp'] = 'cashapp';
+
+        $this->hook($this->customerUpdated('evt_synthetic_unsaved', 'cus_synthetic_scene', 'pm_synthetic_cashapp', 100))->assertOk();
+
+        $this->assertSame(0, ClientStripePaymentMethod::query()->where('is_default', true)->count());
+        $this->assertNull($company->fresh()->autopay_enabled_at);
+    }
+
+    public function test_an_unsynchronized_default_of_a_type_svc_saves_is_still_retried(): void
+    {
+        [, , , $old] = $this->scene();
+        $this->stripe['cus_synthetic_scene'] = 'pm_synthetic_later';
+        $this->methodTypes['pm_synthetic_later'] = 'us_bank_account';
+
+        $this->hook($this->customerUpdated('evt_synthetic_later', 'cus_synthetic_scene', 'pm_synthetic_later', 100))->assertStatus(503);
+
+        $this->assertDefault($old);
+    }
+
     public function test_a_read_overtaken_by_another_write_of_the_default_is_retried_and_never_applied_over_it(): void
     {
         [$workspace, $company, $contact, $old, $new] = $this->scene();
@@ -398,6 +426,9 @@ final class StripeDefaultMethodReconcileTest extends TestCase
         $standard = self::stripeAnswers();
 
         return function (string $method, string $path, array $params, string $key) use ($standard): array {
+            if ($method === 'get' && isset($this->methodTypes[basename($path)])) {
+                return [['id' => basename($path), 'object' => 'payment_method', 'type' => $this->methodTypes[basename($path)]]];
+            }
             if ($method !== 'get' || preg_match('#^/v1/customers/([^/]+)$#', $path, $match) !== 1) {
                 return $standard($method, $path, $params, $key);
             }

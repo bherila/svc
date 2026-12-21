@@ -2,6 +2,7 @@
 
 namespace App\Services\Payments;
 
+use App\Support\Billing\StripeEventOutsideConnection;
 use RuntimeException;
 
 /**
@@ -22,6 +23,20 @@ final readonly class StripeEventRoute
         }
 
         return $this->workspaceIds === null || in_array($workspaceId, $this->workspaceIds, true);
+    }
+
+    /**
+     * A write that resolved its workspace from the processor's own ids must
+     * have landed in a workspace connected to the account the event came from.
+     * The enclosing transaction rolls back when it did not.
+     *
+     * @throws StripeEventOutsideConnection
+     */
+    public function assertConnected(?int $workspaceId): void
+    {
+        if ($workspaceId !== null && ! $this->permits($workspaceId)) {
+            throw new StripeEventOutsideConnection;
+        }
     }
 
     public function access(): StripeAccess

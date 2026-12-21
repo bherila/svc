@@ -12,6 +12,10 @@ Paste a Stripe restricted API key. SVC stores it encrypted and shows only its la
 
 You can also paste the account's publishable key, which is what lets clients pay by card. It must be in the same mode (live or test) as the restricted key. When you save, SVC verifies that it belongs to the same Stripe account as the restricted key: it creates a short-lived SetupIntent with the restricted key, reads it back with the publishable key, and cancels it. If the keys are from different accounts, or SVC cannot complete the check, nothing is saved and the page says why.
 
+### Which payment methods clients can save
+
+Clients can save cards and US bank accounts for autopay. Your Stripe account decides which of the two they are offered: in the Stripe Dashboard, open **Settings**, then **Payment methods**, and turn on **Cards** and, for bank accounts, **ACH Direct Debit**. Do it in the same mode (live or test) as the key you connected. Other methods that are on in Stripe are never saved for autopay.
+
 ### Is Stripe sending SVC everything?
 
 SVC needs Stripe to tell it about payments, refunds, disputes, payouts and saved cards. Under the Stripe card, **Webhook** says either "all N events subscribed" (N being the count of events SVC handles) or which events are missing, and when SVC last looked. SVC looks when you save a key, when you press **Check again**, and once a day.

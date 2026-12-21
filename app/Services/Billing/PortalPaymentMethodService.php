@@ -10,6 +10,7 @@ use App\Models\Workspace;
 use App\Services\Billing\Autopay\PortalAutopayAuthority;
 use App\Services\Payments\PaymentConnectionResolver;
 use App\Support\Billing\PaymentMethods\PaymentMethodManagement;
+use App\Support\Billing\PaymentMethods\SavedMethodType;
 use App\Support\Billing\PaymentMethods\SetupIntentStatus;
 use App\Support\Billing\PaymentMethods\SetupOutcome;
 use DomainException;
@@ -100,6 +101,9 @@ final class PortalPaymentMethodService
         $object = $this->stripe->paymentMethod($workspace, $intent['payment_method']);
         if (($object['customer'] ?? null) !== $customer->stripe_customer_id) {
             throw new DomainException('That payment method setup was not found for this company.');
+        }
+        if (SavedMethodType::refuses($object)) {
+            throw new DomainException('That kind of payment method cannot be saved here. Add a card or a US bank account.');
         }
         $createdAt = is_int($object['created'] ?? null) ? max(0, $object['created']) : 0;
         $saved = DB::transaction(fn (): ?ClientStripePaymentMethod => $this->methods->attach($object, 'portal-setup:'.$setupIntentId, $createdAt));

@@ -11,6 +11,7 @@ use App\Models\Workspace;
 use App\Models\WorkspacePaymentConnection;
 use App\Services\Billing\PortalPaymentMethodService;
 use App\Support\Billing\Autopay\AutopayAttemptState;
+use App\Support\Billing\PaymentMethods\SavedMethodType;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\StripeLive\Support\StripeExpectation;
@@ -23,6 +24,28 @@ use Tests\StripeLive\Support\StripeExpectation;
  */
 final class StripeTestModeEndToEndTest extends StripeLiveTestCase
 {
+    /**
+     * The request the portal's form starts from, which Stripe refused while the in-process
+     * fakes accepted it. Whether the account also offers bank accounts is its own Dashboard
+     * setting, so only the card is required here and nothing SVC does not save is allowed.
+     */
+    public function test_stripe_accepts_the_portals_setup_intent_and_offers_only_types_svc_saves(): void
+    {
+        [$workspace, , $company] = $this->tenant();
+
+        $clientSecret = app(PortalPaymentMethodService::class)->startSetup($workspace, $company, 'e2e-'.$this->runId);
+
+        $this->tagCustomer($company);
+        $intent = $this->stripe->setupIntents->retrieve((string) strstr($clientSecret, '_secret_', true));
+        $this->assertFalse($intent->livemode);
+        $this->assertSame([$this->customerId($workspace, $company), 'off_session', 'requires_payment_method'], [$intent->customer, $intent->usage, $intent->status]);
+        $offered = $intent->payment_method_types;
+        $this->assertContains(SavedMethodType::Card->value, $offered);
+        $this->assertSame([], array_values(array_diff($offered, SavedMethodType::values())), 'Stripe offers a type SVC does not save.');
+
+        $this->assertSame('canceled', $this->stripe->setupIntents->cancel($intent->id)->status);
+    }
+
     public function test_a_method_saved_through_the_portal_setup_path_is_recorded_and_becomes_the_default(): void
     {
         [$workspace, $owner, $company] = $this->tenant();
