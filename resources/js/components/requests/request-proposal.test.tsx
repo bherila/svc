@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     ApproveRequestDialog,
     destinationTerms,
+    newEngagementNote,
     proposalUnavailable,
 } from '@/components/requests/approve-request-dialog';
 import { RequestProposalCard } from '@/components/requests/request-proposal-card';
@@ -75,7 +76,10 @@ function where(
     };
 }
 
-function dialog(whereWorkGoes: RequestWhereWorkGoes | null) {
+function dialog(
+    whereWorkGoes: RequestWhereWorkGoes | null,
+    request = detail(),
+) {
     return render(
         <ApproveRequestDialog
             open
@@ -86,7 +90,7 @@ function dialog(whereWorkGoes: RequestWhereWorkGoes | null) {
                 description: 'Approve the work and choose where it goes.',
                 url: `${API}/transition?side=workspace`,
             })}
-            request={detail()}
+            request={request}
             updateUrl={`${API}?side=workspace`}
             assignee={null}
             projectValue="project-public-id-1"
@@ -128,6 +132,24 @@ describe('where the work goes', () => {
         expect(proposalUnavailable(where({ proposal_url: null }))).toBe(
             'This request already has a proposal out. Settle that one first.',
         );
+    });
+
+    it('says whether a new engagement gets a project of its own', async () => {
+        const user = userEvent.setup();
+        expect(newEngagementNote(null)).toContain(
+            'creates a project for the work',
+        );
+        const stays = newEngagementNote('Synthetic portal');
+        expect(stays).toContain('stays on Synthetic portal');
+        expect(stays).not.toContain('creates a project');
+
+        dialog(where(), detail({ project: null }));
+        await user.click(
+            screen.getByRole('radio', {
+                name: 'New engagement — send a proposal',
+            }),
+        );
+        expect(screen.getByText(newEngagementNote(null))).toBeInTheDocument();
     });
 
     it("shows the chosen project's agreement and offers a proposal when it would not pay", async () => {

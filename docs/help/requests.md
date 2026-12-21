@@ -27,7 +27,7 @@ A request moves through Submitted, Reviewing, Approved, In progress, Delivered a
 
 When you approve a request, choose the project the work belongs to. The dialog shows how that project's agreement bills the work: hours left on a retainer this month, an hourly rate, or a fixed fee. If the agreement would not pay for this work, it says so.
 
-Choose **New engagement — send a proposal** when the work needs its own terms: give a price, how it bills and how long the offer is valid. This starts a draft proposal from the request. The proposal's title and summary come from the request. The request's **Proposal** card shows what it comes to; send it from there and the request waits on the client. When the client accepts it, the request is approved.
+Choose **New engagement — send a proposal** when the work needs its own terms: give a price, how it bills and how long the offer is valid. This starts a draft proposal from the request. The proposal's title and summary come from the request. The request's **Proposal** card shows what it comes to; send it from there and the request waits on the client. When the client accepts it, the request is approved and a project named after the proposal is created for the work, with the new agreement on it. A request that is already on a project stays there, and no project is created.
 
 ## The conversation
 

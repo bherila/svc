@@ -36,7 +36,7 @@ Your agreement shows the hours included each period and what has been used.
 
 ## Proposals
 
-A proposal waits for your signature. Accepting it creates the agreement.
+A proposal waits for your signature. Accepting it creates the agreement, and a project for the work when the proposal answers a request that has none.
 
 ## Billing and autopay
 
