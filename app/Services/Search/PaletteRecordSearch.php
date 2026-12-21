@@ -19,6 +19,7 @@ use App\Services\Authorization\PortalAccess;
 use App\Services\Files\AttachmentAudience;
 use App\Services\Files\AttachmentReader;
 use App\Services\Files\AttachmentRecordResolver;
+use App\Support\Engagement\ProposalStatus;
 use App\Support\Search\SearchResult;
 use App\Support\Search\SearchResultKind;
 use Illuminate\Database\Eloquent\Builder;
@@ -208,7 +209,7 @@ final class PaletteRecordSearch
     {
         $query = ClientProposal::query()->where('workspace_id', $workspace->id)->whereIn('client_company_id', $companies);
         if ($isPortal) {
-            $query->where('is_visible_to_client', true)->whereIn('status', ['sent', 'accepted']);
+            $query->where('is_visible_to_client', true)->whereIn('status', ProposalStatus::clientReadableValues());
             $this->withinPortalProjects($query, $user, $workspace, 'client_proposals');
         } else {
             $this->withinCompanyProjects($query, $workspace, 'client_proposals');

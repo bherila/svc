@@ -98,9 +98,11 @@ final class RequestProposalLogicTest extends TestCase
     {
         $sent = [];
         $accepted = [];
+        $fellThrough = [];
         foreach (RequestStatus::cases() as $status) {
             $sent[$status->value] = RequestWorkflow::afterProposalSent($status)->value;
             $accepted[$status->value] = RequestWorkflow::afterProposalAccepted($status)->value;
+            $fellThrough[$status->value] = RequestWorkflow::afterProposalFellThrough($status)->value;
         }
         $this->assertSame([
             'submitted' => 'proposal_sent', 'needs_info' => 'proposal_sent', 'reviewing' => 'proposal_sent', 'proposal_sent' => 'proposal_sent',
@@ -112,6 +114,12 @@ final class RequestProposalLogicTest extends TestCase
             'approved' => 'approved', 'in_progress' => 'in_progress', 'delivered' => 'delivered',
             'closed' => 'closed', 'declined' => 'declined', 'withdrawn' => 'withdrawn',
         ], $accepted);
+        // Only a request waiting on the proposal goes back; a finished one is never reopened.
+        $this->assertSame([
+            'submitted' => 'submitted', 'needs_info' => 'needs_info', 'reviewing' => 'reviewing', 'proposal_sent' => 'reviewing',
+            'approved' => 'approved', 'in_progress' => 'in_progress', 'delivered' => 'delivered',
+            'closed' => 'closed', 'declined' => 'declined', 'withdrawn' => 'withdrawn',
+        ], $fellThrough);
     }
 
     public function test_proposal_events_read_as_sentences(): void
@@ -123,6 +131,14 @@ final class RequestProposalLogicTest extends TestCase
         $this->assertSame('Dana accepted the proposal, so this request is approved', RequestEventType::ProposalAccepted->summary('Dana', 'SSO build', RequestStatus::Approved));
         $this->assertSame('Dana accepted the proposal', RequestEventType::ProposalAccepted->summary('Dana', 'SSO build', null));
         $this->assertSame('Dana accepted the proposal', RequestEventType::ProposalAccepted->summary('Dana', 'SSO build', RequestStatus::InProgress));
+        $this->assertSame('Dana declined the proposal, so this moved back to Reviewing. Reason: Too much', RequestEventType::ProposalDeclined->summary('Dana', 'Too much', RequestStatus::Reviewing));
+        $this->assertSame('Dana declined the proposal, so this moved back to Reviewing', RequestEventType::ProposalDeclined->summary('Dana', null, RequestStatus::Reviewing));
+        $this->assertSame('Dana declined the proposal', RequestEventType::ProposalDeclined->summary('Dana', '', null));
+        $this->assertSame('Sam withdrew the proposal: SSO build, so this moved back to Reviewing', RequestEventType::ProposalWithdrawn->summary('Sam', 'SSO build', RequestStatus::Reviewing));
+        $this->assertSame('Sam withdrew the proposal', RequestEventType::ProposalWithdrawn->summary('Sam', null, null));
+        $this->assertSame('Sam withdrew the draft proposal: SSO build', RequestEventType::ProposalDiscarded->summary('Sam', 'SSO build', null));
+        $this->assertSame('The proposal expired: SSO build, so this moved back to Reviewing', RequestEventType::ProposalExpired->summary('Synthetic Workspace', 'SSO build', RequestStatus::Reviewing));
+        $this->assertSame('The proposal expired', RequestEventType::ProposalExpired->summary('Synthetic Workspace', null, null));
     }
 
     public function test_the_prefill_carries_what_was_asked_when_by_and_for_roughly_what(): void

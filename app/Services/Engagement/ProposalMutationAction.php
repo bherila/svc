@@ -60,6 +60,46 @@ final class ProposalMutationAction
         });
     }
 
+    /**
+     * The client's act, under the rule acceptance follows. It writes no
+     * agreement, so it takes no company lock.
+     */
+    public function decline(User $actor, Workspace $workspace, ClientProposal $proposal, ?string $reason, ?string $expectedVersion = null): ClientProposal
+    {
+        return DB::transaction(function () use ($actor, $workspace, $proposal, $reason, $expectedVersion): ClientProposal {
+            $locked = $this->locked($workspace, $proposal);
+            $this->access->requireAcceptance($actor, $workspace, $locked);
+            $this->version($locked, $expectedVersion);
+
+            return $this->workflow->decline($locked, $actor, $this->access->answeringSide($actor, $locked), $reason);
+        });
+    }
+
+    public function withdraw(User $actor, Workspace $workspace, ClientProposal $proposal, ?string $expectedVersion = null): ClientProposal
+    {
+        $this->access->requireManager($actor, $workspace);
+
+        return DB::transaction(function () use ($actor, $workspace, $proposal, $expectedVersion): ClientProposal {
+            $locked = $this->locked($workspace, $proposal);
+            $this->version($locked, $expectedVersion);
+
+            return $this->workflow->withdraw($locked, $actor);
+        });
+    }
+
+    /**
+     * Store the expiry that {@see ProposalExpired} refused an act for. The
+     * refusal rolls its transaction back, so this is called after that one has
+     * ended, by whoever opened the outermost one, and commits on its own.
+     */
+    public function settleExpiry(Workspace $workspace, string $proposalId): void
+    {
+        $proposal = ClientProposal::query()->where('workspace_id', $workspace->id)->where('public_id', $proposalId)->first();
+        if ($proposal !== null) {
+            $this->workflow->settleExpiry($proposal);
+        }
+    }
+
     private function locked(Workspace $workspace, ClientProposal $proposal): ClientProposal
     {
         return ClientProposal::query()->where('workspace_id', $workspace->id)->where('client_company_id', $proposal->client_company_id)

@@ -6,6 +6,7 @@ use App\Models\ClientProposal;
 use App\Models\Workspace;
 use App\Queries\Engagement\ProposalAcceptanceAgreementQuery;
 use App\Services\Billing\UnplaceableInvoiceAuditor;
+use App\Support\Engagement\ProposalStatus;
 use App\Support\Engagement\UnlinkedProposalAgreementCounts;
 use App\Support\WorkspaceClock;
 use Carbon\CarbonImmutable;
@@ -89,7 +90,15 @@ final class UnlinkedProposalAgreementAuditor
         // inert - but it is the same broken link, and it is worth sizing
         // because it is the population that would become dangerous if that
         // guard were ever relaxed or if a proposal were moved back to `sent`.
-        $sent = $unlinked($this->proposals($workspace)->where('status', 'sent'));
+        //
+        // A `sent` proposal past its valid-until day is in neither: acceptance
+        // refuses it as expired whatever its link says, and the next write to
+        // it stores that. It is counted as it stands on its workspace's own day.
+        $sent = $this->onEachWorkspacesDay(
+            $unlinked($this->proposals($workspace)->where('status', ProposalStatus::Sent->value)),
+            $workspace,
+            fn (Builder $proposals, CarbonImmutable $today): Builder => $proposals->whereStanding(ProposalStatus::Sent, $today->toDateString()),
+        );
         $accepted = $unlinked($this->proposals($workspace)->where('status', 'accepted'));
 
         // An unlinked `sent` proposal is only evidence of a *duplicate* if the
@@ -109,7 +118,11 @@ final class UnlinkedProposalAgreementAuditor
         // same project scope. A cancelled, already-ended, or different-project
         // agreement can exist legitimately. A future active agreement is still
         // a conflict because the newly generated term has no end date.
-        $withAnActiveCandidate = $this->activeCandidates(clone $sent, $workspace);
+        $withAnActiveCandidate = $this->onEachWorkspacesDay(
+            clone $sent,
+            $workspace,
+            fn (Builder $proposals, CarbonImmutable $today): Builder => $this->acceptanceAgreements->withActiveUnlinkedAgreement($proposals, $today),
+        );
 
         return new UnlinkedProposalAgreementCounts(
             proposals: $this->proposals($workspace)->count(),
@@ -134,16 +147,17 @@ final class UnlinkedProposalAgreementAuditor
     }
 
     /**
+     * Constrain proposals by a rule that turns on the date, giving each
+     * workspace's proposals that workspace's own day.
+     *
      * @param  Builder<ClientProposal>  $sent
+     * @param  \Closure(Builder<ClientProposal>, CarbonImmutable): Builder<ClientProposal>  $constrain
      * @return Builder<ClientProposal>
      */
-    private function activeCandidates(Builder $sent, ?Workspace $workspace): Builder
+    private function onEachWorkspacesDay(Builder $sent, ?Workspace $workspace, \Closure $constrain): Builder
     {
         if ($workspace !== null) {
-            return $this->acceptanceAgreements->withActiveUnlinkedAgreement(
-                $sent,
-                $this->clock->today($workspace),
-            );
+            return $constrain($sent, $this->clock->today($workspace));
         }
 
         /** @var array<string, list<int>> $workspaceIdsByDate */
@@ -161,14 +175,11 @@ final class UnlinkedProposalAgreementAuditor
             return $sent->whereRaw('0 = 1');
         }
 
-        return $sent->where(function (Builder $byWorkspaceDate) use ($workspaceIdsByDate): void {
+        return $sent->where(function (Builder $byWorkspaceDate) use ($workspaceIdsByDate, $constrain): void {
             foreach ($workspaceIdsByDate as $date => $workspaceIds) {
-                $byWorkspaceDate->orWhere(function (Builder $dated) use ($date, $workspaceIds): void {
+                $byWorkspaceDate->orWhere(function (Builder $dated) use ($date, $workspaceIds, $constrain): void {
                     $dated->whereIn('client_proposals.workspace_id', $workspaceIds);
-                    $this->acceptanceAgreements->withActiveUnlinkedAgreement(
-                        $dated,
-                        CarbonImmutable::parse($date, 'UTC')->startOfDay(),
-                    );
+                    $constrain($dated, CarbonImmutable::parse($date, 'UTC')->startOfDay());
                 });
             }
         });

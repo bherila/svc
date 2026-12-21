@@ -15,7 +15,7 @@ enum RequestStatus: string
     case Submitted = 'submitted';
     case NeedsInfo = 'needs_info';
     case Reviewing = 'reviewing';
-    // Reached by sending a linked proposal, which arrives in a later slice.
+    // Reached by sending a linked proposal; one that falls through goes back to Reviewing.
     case ProposalSent = 'proposal_sent';
     case Approved = 'approved';
     case InProgress = 'in_progress';

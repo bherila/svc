@@ -21,6 +21,8 @@ use App\Support\ClientHome\EngagementSummary;
 use App\Support\ClientHome\InvoiceSummary;
 use App\Support\ClientHome\TaskRow;
 use App\Support\ClientHome\TimeEntryRow;
+use App\Support\Engagement\ProposalStatus;
+use App\Support\WorkspaceClock;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Gate;
 
@@ -43,6 +45,7 @@ final class OperatorClientHomeQuery
     public function __construct(
         private readonly ProjectAccess $projects,
         private readonly BillingRecordAccess $billing,
+        private readonly WorkspaceClock $clock,
     ) {}
 
     public function for(Workspace $workspace, ClientCompany $company, User $user): ClientHomeViewModel
@@ -173,19 +176,21 @@ final class OperatorClientHomeQuery
             $workspace,
         )->orderByDesc('starts_on')->orderByDesc('id')->first();
 
+        $today = $this->clock->today($workspace)->toDateString();
+
         // Only a proposal that is waiting on someone. An accepted one is
         // history, and history belongs in the module rather than in the banner
         // that says what needs attention.
         $proposal = ClientProposal::query()
             ->where('workspace_id', $workspace->id)
             ->where('client_company_id', $company->id)
-            ->where('status', 'sent')
+            ->whereStanding(ProposalStatus::Sent, $today)
             ->orderByDesc('sent_at')
             ->orderByDesc('id')
             ->first();
 
         $agreementFacts = $agreement === null ? null : AgreementReadPresenter::summary($agreement);
-        $proposalFacts = $proposal === null ? null : AgentProposalPresenter::identity($proposal);
+        $proposalFacts = $proposal === null ? null : AgentProposalPresenter::identity($proposal, $today);
 
         return new EngagementSummary(
             agreementTitle: $agreementFacts['title'] ?? null,

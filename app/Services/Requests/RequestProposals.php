@@ -13,9 +13,12 @@ use App\Services\Authorization\AgentAccess;
 use App\Services\Authorization\ProjectAccess;
 use App\Services\Engagement\EngagementException;
 use App\Services\Engagement\ProposalAccess;
+use App\Services\Engagement\ProposalExpiry;
+use App\Services\Engagement\ProposalLinks;
 use App\Services\Engagement\ProposalWorkflow;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Billing\ChargeCadence;
+use App\Support\Engagement\ProposalStatus;
 use App\Support\Requests\RequestSide;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Validation\ValidationException;
@@ -55,6 +58,7 @@ final class RequestProposals
         private readonly ProposalAccess $access,
         private readonly AgentAccess $agents,
         private readonly ProjectAccess $projects,
+        private readonly ProposalExpiry $expiry,
     ) {}
 
     /**
@@ -135,7 +139,8 @@ final class RequestProposals
      * The request's proposal as a request page shows it, or null when there is
      * none this viewer may see: its status and money, where to open it (the
      * proposal page for the team, the page the client reviews and signs it
-     * on), and for a manager holding a draft, the send.
+     * on), and for a manager, the send of a draft and the withdrawal of one
+     * the client has not answered.
      *
      * @return array<string, mixed>|null
      */
@@ -152,15 +157,17 @@ final class RequestProposals
         }
 
         $manager = ! $viewer->isClient() && $this->agents->isWorkspaceManager($viewer->user, $viewer->workspace);
+        $standing = $this->expiry->standing($proposal);
 
         return [
             ...$this->facts($proposal),
             'billing' => self::billing($proposal),
             'url' => $url,
-            'send' => $manager && $proposal->status === 'draft' ? [
+            'send' => $manager && $standing === ProposalStatus::Draft ? [
                 'url' => route('agent-api.v1.proposals.send', [$viewer->workspace, $proposal->public_id], absolute: false),
                 'version' => AgentApiVersion::for($proposal),
             ] : null,
+            'withdraw' => $manager && $standing->isOutstanding() ? ProposalLinks::withdraw($viewer->workspace, $proposal) : null,
         ];
     }
 
@@ -181,6 +188,14 @@ final class RequestProposals
         }
 
         return [...$this->facts($proposal), 'web_url' => $url === null ? null : url($url)];
+    }
+
+    /** Whether the request already has a proposal out: a draft, or one the client may still answer. */
+    public function outstanding(ClientRequest $request): bool
+    {
+        $proposal = $this->load($request);
+
+        return $proposal !== null && $this->expiry->standing($proposal)->isOutstanding();
     }
 
     /**
@@ -222,18 +237,20 @@ final class RequestProposals
         };
     }
 
-    /** @return array{id: string, title: string, status: string, total_amount: int, currency: string, valid_until: string|null, sent_at: string|null, accepted_at: string|null} */
+    /** @return array{id: string, title: string, status: string, total_amount: int, currency: string, valid_until: string|null, sent_at: string|null, accepted_at: string|null, declined_at: string|null, decline_reason: string|null} */
     private function facts(ClientProposal $proposal): array
     {
         return [
             'id' => $proposal->public_id,
             'title' => $proposal->title,
-            'status' => $proposal->status,
+            'status' => $this->expiry->standing($proposal)->value,
             'total_amount' => $proposal->totalAmount(),
             'currency' => $proposal->currency,
             'valid_until' => $proposal->valid_until?->toDateString(),
             'sent_at' => $proposal->sent_at?->toIso8601ZuluString(),
             'accepted_at' => $proposal->accepted_at?->toIso8601ZuluString(),
+            'declined_at' => $proposal->declined_at?->toIso8601ZuluString(),
+            'decline_reason' => $proposal->decline_reason,
         ];
     }
 
@@ -247,7 +264,7 @@ final class RequestProposals
     {
         if ($side === RequestSide::Client) {
             $visible = $proposal->is_visible_to_client
-                && in_array($proposal->status, ['sent', 'accepted'], true)
+                && ProposalStatus::from($proposal->status)->isClientReadable()
                 && $this->access->visible($user, $workspace)->whereKey($proposal->id)->exists();
 
             return $visible ? route('portal.proposal', [$company, $proposal], absolute: false) : null;

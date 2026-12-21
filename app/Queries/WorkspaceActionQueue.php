@@ -19,6 +19,7 @@ use App\Services\Authorization\ProjectAccess;
 use App\Support\Billing\InvoicePaymentStatus;
 use App\Support\Billing\InvoiceStatus;
 use App\Support\Engagement\Cancellation\CancellationRequestStatus;
+use App\Support\Engagement\ProposalStatus;
 use App\Support\Packages\AutoInvoiceOutcome;
 use App\Support\Packages\EnrollmentStatus;
 use App\Support\Packages\Migration\MigrationTargetStatus;
@@ -83,7 +84,7 @@ final class WorkspaceActionQueue
             ->limit(self::LIMIT)->get();
         $proposals = ClientProposal::query()
             ->where('workspace_id', $workspace->id)
-            ->where('status', 'sent')
+            ->whereStanding(ProposalStatus::Sent, $today->toDateString())
             ->orderBy('sent_at')->orderBy('id')
             ->limit(self::LIMIT)->get();
         $time = ClientTimeEntry::query()
