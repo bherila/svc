@@ -669,6 +669,9 @@ final class LocalDirectTransferStoreTest extends TestCase
         }
 
         self::assertNull($this->store->head($key));
+        // Only the tag goes: the bytes may be another sender's, about to be tagged.
+        Storage::disk('svc_request_files')->assertMissing('_staged/multipart/'.$upload.'/parts/00002.etag');
+        self::assertSame('xyz', Storage::disk('svc_request_files')->get('_staged/multipart/'.$upload.'/parts/00002'));
         self::assertSame([1], array_map(static fn ($part): int => $part->part, $this->store->listParts($key, $upload) ?? []));
         // Sent again, it completes.
         $second = $this->store->receivePart($key, $upload, 2, $this->stream('bbb'));
