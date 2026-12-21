@@ -81,6 +81,18 @@ final class RequestFileAccess
     }
 
     /**
+     * The person's own uploads to the request, in any state, through this
+     * audience's door: nobody else's, and through the portal none on an
+     * internal comment even when they made it.
+     *
+     * @return Builder<ClientRequestFile>
+     */
+    public function ownUploads(User $user, ClientRequest $request, RequestFileAudience $audience): Builder
+    {
+        return $this->visibleFiles($request, $audience)->where('client_request_files.uploaded_by_user_id', $user->id);
+    }
+
+    /**
      * The request's files with no audience filter: for the uploader's own
      * protocol calls, which {@see self::assertUploader()} then narrows.
      *

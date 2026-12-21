@@ -22,6 +22,7 @@ use App\Services\Authorization\ProjectAccess;
 use App\Services\Collaboration\CollaborationAccess;
 use App\Services\Collaboration\CollaborationAudience;
 use App\Services\Tasks\TaskVisibility;
+use App\Support\Engagement\ProposalStatus;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder as QueryBuilder;
@@ -258,7 +259,7 @@ final class AttachmentReader
             return $query->whereIn('id', ($preview ? $this->invoices->visibleInWorkspace($workspace, $actor) : $this->invoices->strictlyVisibleInWorkspace($workspace, $actor))->select('id'));
         }
         $query->where('is_visible_to_client', true)
-            ->whereIn('status', $type === 'proposal' ? ['sent', 'accepted'] : ['active', 'paused', 'terminated', 'expired']);
+            ->whereIn('status', $type === 'proposal' ? ProposalStatus::clientReadableValues() : ['active', 'paused', 'terminated', 'expired']);
         if ($preview) {
             return $query;
         }

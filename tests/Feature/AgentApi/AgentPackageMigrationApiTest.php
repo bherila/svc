@@ -111,6 +111,30 @@ final class AgentPackageMigrationApiTest extends TestCase
             ->assertJsonPath('data.move.terms.cycle_amount', 5000);
     }
 
+    /** The previewed date is held to the agreement limits on the workspace's calendar: today is still the 8th in Los Angeles. */
+    #[Requirement('MIG-1')]
+    public function test_a_preview_takes_a_date_up_to_the_limits_and_refuses_the_next_day_by_name(): void
+    {
+        [$workspace, $owner, $package, $from] = $this->world();
+        $workspace->forceFill(['timezone' => 'America/Los_Angeles'])->save();
+        $this->travelTo(CarbonImmutable::parse('2026-11-09 02:00:00', 'UTC'));
+        $this->actingAsMcp($owner, self::SCOPES);
+        $session = $this->initialize();
+        $rest = fn (string $date) => $this->getJson($this->packageUrl($workspace, $package).'/migration-preview?from_version_id='.$from->public_id.'&effective_on='.$date);
+        $mcp = fn (string $date): array => $this->callTool($session, 'package_migrations.preview', ['workspace_id' => $workspace->public_id, 'package_id' => $package->public_id, 'from_version_id' => $from->public_id, 'effective_on' => $date]);
+
+        foreach (['2000-01-01', '2076-11-08'] as $inside) {
+            $rest($inside)->assertOk()->assertJsonPath('data.effective_on', $inside);
+            $this->assertSame($inside, $mcp($inside)['result']['structuredContent']['data']['effective_on'] ?? null);
+        }
+        foreach (['1999-12-31', '2076-11-09'] as $outside) {
+            $rest($outside)->assertUnprocessable()->assertJsonValidationErrors('effective_on');
+            $refused = $mcp($outside);
+            $this->assertTrue($refused['result']['isError'] ?? false, (string) json_encode($refused));
+            $this->assertStringContainsString('effective on field must be a date', (string) json_encode($refused));
+        }
+    }
+
     #[Requirement('API-1', 'API-2', 'MIG-5')]
     public function test_an_owner_cancels_a_move_with_confirm_and_its_current_version(): void
     {

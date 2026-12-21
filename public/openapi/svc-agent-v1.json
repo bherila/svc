@@ -2138,7 +2138,7 @@
         "/workspaces/{workspace}/billing-schedules": {
             "post": {
                 "operationId": "billing_schedules.create",
-                "description": "Create a schedule without issuing. next_run_on may not precede the agreement start or fall more than two years before today (422). Refuses a first period overlapping a successor agreement with 422; no automatic proration. expected_version is the parent agreement revision. Workspace managers only.",
+                "description": "Create a schedule without issuing. next_run_on may not precede the agreement start or fall more than two years before today or five years after it (422). Refuses a first period overlapping a successor agreement with 422; no automatic proration. expected_version is the parent agreement revision. Workspace managers only.",
                 "security": [
                     {
                         "oauth2": [
@@ -16231,7 +16231,7 @@
         "/workspaces/{workspace}/proposals/{proposal}/accept": {
             "post": {
                 "operationId": "proposals.accept",
-                "description": "Explicit confirmation, signer identity and current proposal version required. Authorized company portal recipient within project grants, or workspace manager recording offline acceptance. Signs and activates the resulting agreement. Both workflow and proposal write cutovers required.",
+                "description": "Explicit confirmation, signer identity and current proposal version required. Authorized company portal recipient within project grants, or workspace manager recording offline acceptance. Signs and activates the resulting agreement. When the proposal answers an open client request, approves that request; if neither names a project, also creates a client project for the work and puts the agreement and the request on it. Both workflow and proposal write cutovers required.",
                 "security": [
                     {
                         "oauth2": [
@@ -16395,7 +16395,8 @@
                                 "sent",
                                 "accepted",
                                 "declined",
-                                "expired"
+                                "expired",
+                                "withdrawn"
                             ]
                         }
                     },
@@ -16426,6 +16427,78 @@
                 "x-agent-mcp-tool": "proposals.list",
                 "x-svc-flags": [],
                 "x-mcp-tool": "proposals.list"
+            }
+        },
+        "/workspaces/{workspace}/proposals/{proposal}/decline": {
+            "post": {
+                "operationId": "proposals.decline",
+                "description": "Explicit confirmation and current proposal version required; an optional reason both sides can read. Authorized company portal recipient within project grants, or workspace manager recording an offline decline. Only a sent proposal; a client request waiting on it goes back to reviewing. Both workflow and proposal write cutovers required.",
+                "security": [
+                    {
+                        "oauth2": [
+                            "proposals:accept",
+                            "proposals:read"
+                        ]
+                    },
+                    {
+                        "apiToken": []
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ProposalDeclineRequest"
+                            }
+                        }
+                    }
+                },
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/WorkspaceId"
+                    },
+                    {
+                        "name": "proposal",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/IdempotencyKey"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Authorized proposal result",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProposalResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                },
+                "x-agent-effect": "local_write",
+                "x-agent-idempotent": true,
+                "x-agent-write-safety": {
+                    "idempotency_key": "header_and_argument",
+                    "expected_version": true,
+                    "confirm": true
+                },
+                "x-agent-mcp-tool": "proposals.decline",
+                "x-svc-flags": [
+                    "AGENT_API_WRITES_ENABLED",
+                    "AGENT_API_PROPOSAL_WRITES_ENABLED"
+                ],
+                "x-mcp-tool": "proposals.decline"
             }
         },
         "/workspaces/{workspace}/proposals/{proposal}": {
@@ -16547,6 +16620,78 @@
                     "AGENT_API_PROPOSAL_WRITES_ENABLED"
                 ],
                 "x-mcp-tool": "proposals.send"
+            }
+        },
+        "/workspaces/{workspace}/proposals/{proposal}/withdraw": {
+            "post": {
+                "operationId": "proposals.withdraw",
+                "description": "Explicit confirmation and current proposal version required. Manager only; takes back a sent proposal the client has not answered, or discards a draft, without email. A client request waiting on it goes back to reviewing. Both workflow and proposal write cutovers required.",
+                "security": [
+                    {
+                        "oauth2": [
+                            "proposals:write",
+                            "proposals:read"
+                        ]
+                    },
+                    {
+                        "apiToken": []
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ProposalWithdrawRequest"
+                            }
+                        }
+                    }
+                },
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/WorkspaceId"
+                    },
+                    {
+                        "name": "proposal",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/IdempotencyKey"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Authorized proposal result",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProposalResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                },
+                "x-agent-effect": "local_write",
+                "x-agent-idempotent": true,
+                "x-agent-write-safety": {
+                    "idempotency_key": "header_and_argument",
+                    "expected_version": true,
+                    "confirm": true
+                },
+                "x-agent-mcp-tool": "proposals.withdraw",
+                "x-svc-flags": [
+                    "AGENT_API_WRITES_ENABLED",
+                    "AGENT_API_PROPOSAL_WRITES_ENABLED"
+                ],
+                "x-mcp-tool": "proposals.withdraw"
             }
         },
         "/workspaces/{workspace}/requests/{request}/comments": {
@@ -17565,6 +17710,152 @@
                 "x-mcp-tool": "requests.files.upload.declare"
             }
         },
+        "/workspaces/{workspace}/requests/{request}/uploads/resume": {
+            "post": {
+                "operationId": "requests.files.upload.resume",
+                "description": "Take up again uploads the caller declared and never finished, by id, when the declaration's Idempotency-Key is gone: up to 1,000 files at once. Each open file answers as requests.files.upload.declare answered it: a fresh signed PUT for a small file, sent again whole, or a multipart file's part size and count, whose stored parts requests.files.upload.status lists so only the rest are sent. A file that has since been completed, aborted or failed answers with its state and nothing to send. Ids that are not the caller's uploads on this request, or were declared too long ago to finish (48 hours), are listed in missing. Check that you hold the same file before sending: same byte count, and stored parts that match (status part_tag_digest). Safe to repeat. Every URL returned is a signed secret that expires (expires_at, minutes from now): do not log, store or share it. No file content is ever returned here, and nothing is base64-encoded: fetch or send the bytes with your own HTTP client, straight to storage. A workspace member works the requests of the clients they reach (an owner or admin reaches every client; anyone else through the projects they hold) and reads internal notes; a client's portal contact asks, replies and withdraws on their own company's requests (a contact limited to some projects reaches those projects' requests and the ones they asked) and never reads an internal note or a file on one. A person who is both acts as the workspace unless side=client. Any other request, and any other workspace's, is answered as not found. Requires SVC_CLIENT_REQUESTS_ENABLED and SVC_REQUEST_FILES_ENABLED; while either is off the operation answers 404. Agent writes also need AGENT_API_WRITES_ENABLED, AGENT_API_REQUEST_WRITES_ENABLED and AGENT_API_FILE_WRITES_ENABLED.",
+                "security": [
+                    {
+                        "oauth2": [
+                            "requests:write",
+                            "files:write"
+                        ]
+                    },
+                    {
+                        "apiToken": []
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RequestFileResumeRequest"
+                            }
+                        }
+                    }
+                },
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/WorkspaceId"
+                    },
+                    {
+                        "name": "request",
+                        "in": "path",
+                        "required": true,
+                        "description": "The request's id, or its reference (REQ-0147).",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|REQ-[0-9]{1,8})$"
+                        }
+                    },
+                    {
+                        "name": "side",
+                        "in": "query",
+                        "description": "Act only as the workspace, or only as the client's portal contact. Left out, a workspace member who reaches the client acts as the workspace, and anyone else as the client's contact.",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "client",
+                                "workspace"
+                            ]
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/IdempotencyKey"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Each file as it now stands and how to send what is still open, and the ids that are missing",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/RequestFileResumeResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Not signed in, or the token is missing, expired or revoked.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "The token lacks a scope this operation needs.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "The workspace, client, request or file is not visible to the caller, or the feature is off. Agent writes also answer 404 while their write cutovers are off.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "The Idempotency-Key header is missing, the move or field is not allowed from where the request stands, or a field is invalid (`errors` names it).",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Too many requests (retry after Retry-After).",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "The version is stale, or the Idempotency-Key was already used with a different request, or the first request with it is still being processed.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "$ref": "#/components/responses/Error"
+                    }
+                },
+                "x-agent-effect": "local_write",
+                "x-agent-idempotent": true,
+                "x-agent-write-safety": {
+                    "idempotency_key": "header_and_argument"
+                },
+                "x-agent-mcp-tool": "requests.files.upload.resume",
+                "x-svc-flags": [
+                    "AGENT_API_WRITES_ENABLED",
+                    "AGENT_API_REQUEST_WRITES_ENABLED",
+                    "AGENT_API_FILE_WRITES_ENABLED",
+                    "SVC_CLIENT_REQUESTS_ENABLED",
+                    "SVC_REQUEST_FILES_ENABLED"
+                ],
+                "x-mcp-tool": "requests.files.upload.resume"
+            }
+        },
         "/workspaces/{workspace}/requests/{request}/uploads/{file}/parts": {
             "post": {
                 "operationId": "requests.files.upload.sign_parts",
@@ -17723,7 +18014,7 @@
         "/workspaces/{workspace}/requests/{request}/uploads/{file}": {
             "get": {
                 "operationId": "requests.files.upload.status",
-                "description": "Where an upload the caller declared stands: its state and, for an open multipart upload, the parts storage already holds (part, ETag, bytes), so a resumed upload signs and sends only the missing parts and completes with the tags listed. Only the uploader may read it. A workspace member works the requests of the clients they reach (an owner or admin reaches every client; anyone else through the projects they hold) and reads internal notes; a client's portal contact asks, replies and withdraws on their own company's requests (a contact limited to some projects reaches those projects' requests and the ones they asked) and never reads an internal note or a file on one. A person who is both acts as the workspace unless side=client. Any other request, and any other workspace's, is answered as not found. Requires SVC_CLIENT_REQUESTS_ENABLED and SVC_REQUEST_FILES_ENABLED; while either is off the operation answers 404.",
+                "description": "Where an upload the caller declared stands: its state and, for an open multipart upload, the parts storage already holds (part, ETag, bytes), so a resumed upload signs and sends only the missing parts and completes with the tags listed. multipart is null for a file still uploading when storage no longer holds its upload: abort it and declare the file again. part_tag_digest md5 means each ETag is the MD5 of that part's bytes, so a stored part can be compared with the file in hand; null means the tags are opaque. Only the uploader may read it. A workspace member works the requests of the clients they reach (an owner or admin reaches every client; anyone else through the projects they hold) and reads internal notes; a client's portal contact asks, replies and withdraws on their own company's requests (a contact limited to some projects reaches those projects' requests and the ones they asked) and never reads an internal note or a file on one. A person who is both acts as the workspace unless side=client. Any other request, and any other workspace's, is answered as not found. Requires SVC_CLIENT_REQUESTS_ENABLED and SVC_REQUEST_FILES_ENABLED; while either is off the operation answers 404.",
                 "security": [
                     {
                         "oauth2": [
@@ -18409,7 +18700,7 @@
         "/workspaces/{workspace}/requests/{request}/proposal": {
             "post": {
                 "operationId": "requests.proposal.draft",
-                "description": "The workspace side only, and workspace managers only: start a draft proposal for the request's client, prefilled from the request (its title; a summary of its body, needed_by and budget_band), with the billing terms in items (each a description, quantity, unit_amount in minor units and cadence: one_time for a fixed fee, or monthly, quarterly, semi_annual or annual), an optional currency (the client's, else the workspace's) and valid_until. project, one of the client's projects the caller holds, proposes extra work on that project; left out, it is a new engagement. The request links the draft as its proposal, using its current version, and does not move yet: sending the proposal with proposals.send moves a request in triage to proposal_sent, and accepting it (proposals.accept, or the client signing it in the portal) approves the request, on the proposal's project when it names one. One proposal is out at a time: a request whose proposal is still a draft or sent is refused with 422. Answers with the request, whose proposal.web_url is the proposal's page. The proposal itself is read and sent with the proposal tools. A workspace member works the requests of the clients they reach (an owner or admin reaches every client; anyone else through the projects they hold) and reads internal notes; a client's portal contact asks, replies and withdraws on their own company's requests (a contact limited to some projects reaches those projects' requests and the ones they asked) and never reads an internal note or a file on one. A person who is both acts as the workspace unless side=client. Any other request, and any other workspace's, is answered as not found. Requires SVC_CLIENT_REQUESTS_ENABLED; while it is off the operation answers 404. Agent writes also need AGENT_API_WRITES_ENABLED and AGENT_API_REQUEST_WRITES_ENABLED. Agent writes also need AGENT_API_PROPOSAL_WRITES_ENABLED.",
+                "description": "The workspace side only, and workspace managers only: start a draft proposal for the request's client, prefilled from the request (its title; a summary of its body, needed_by and budget_band), with the billing terms in items (each a description, quantity, unit_amount in minor units and cadence: one_time for a fixed fee, or monthly, quarterly, semi_annual or annual), an optional currency (the client's, else the workspace's) and valid_until. project, one of the client's projects the caller holds, proposes extra work on that project; left out, it is a new engagement. The request links the draft as its proposal, using its current version, and does not move yet: sending the proposal with proposals.send moves a request in triage to proposal_sent, and accepting it (proposals.accept, or the client signing it in the portal) approves the request, on the proposal's project when it names one. Accepting a new engagement creates a client project named after the proposal, visible to the client, and puts the new agreement and the request on it; a request that already has a project keeps it and no project is created. One proposal is out at a time: a request whose proposal is still a draft or sent is refused with 422, and one whose proposal was declined, was withdrawn (proposals.withdraw, which also discards a draft) or has expired takes a replacement. Answers with the request, whose proposal.web_url is the proposal's page. The proposal itself is read and sent with the proposal tools. A workspace member works the requests of the clients they reach (an owner or admin reaches every client; anyone else through the projects they hold) and reads internal notes; a client's portal contact asks, replies and withdraws on their own company's requests (a contact limited to some projects reaches those projects' requests and the ones they asked) and never reads an internal note or a file on one. A person who is both acts as the workspace unless side=client. Any other request, and any other workspace's, is answered as not found. Requires SVC_CLIENT_REQUESTS_ENABLED; while it is off the operation answers 404. Agent writes also need AGENT_API_WRITES_ENABLED and AGENT_API_REQUEST_WRITES_ENABLED. Agent writes also need AGENT_API_PROPOSAL_WRITES_ENABLED.",
                 "security": [
                     {
                         "oauth2": [
@@ -25774,8 +26065,8 @@
                             "clients:read": "Read client companies as a workspace manager",
                             "clients:write": "Create, edit and archive client companies and their agreements as a workspace manager",
                             "proposals:read": "Read authorized proposals and their commercial terms",
-                            "proposals:write": "Create and send proposals as a workspace manager",
-                            "proposals:accept": "Accept authorized proposals and sign their resulting agreement",
+                            "proposals:write": "Create, send and withdraw proposals as a workspace manager",
+                            "proposals:accept": "Accept or decline authorized proposals; accepting signs the resulting agreement",
                             "packages:read": "Read the workspace's service packages, their versions, terms, public links and enrollments as a workspace owner or admin, or your own company's services as a client contact",
                             "packages:write": "Create, edit, publish and retire service packages as a workspace owner or admin; publishing opens a public sign-up page",
                             "requests:read": "Read client requests, their conversation and their files manifest: every request of a client you work with as a workspace member, or your own company's as its portal contact (internal notes withheld)",
@@ -29060,6 +29351,8 @@
                     "valid_until",
                     "sent_at",
                     "accepted_at",
+                    "declined_at",
+                    "decline_reason",
                     "web_url"
                 ],
                 "properties": {
@@ -29077,7 +29370,8 @@
                             "sent",
                             "accepted",
                             "declined",
-                            "expired"
+                            "expired",
+                            "withdrawn"
                         ]
                     },
                     "total_amount": {
@@ -29108,6 +29402,19 @@
                             "null"
                         ],
                         "format": "date-time"
+                    },
+                    "declined_at": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time"
+                    },
+                    "decline_reason": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
                     },
                     "web_url": {
                         "type": [
@@ -38195,6 +38502,10 @@
                     "valid_until",
                     "sent_at",
                     "accepted_at",
+                    "declined_at",
+                    "decline_reason",
+                    "withdrawn_at",
+                    "expired_at",
                     "version",
                     "total_amount",
                     "items",
@@ -38246,7 +38557,8 @@
                             "sent",
                             "accepted",
                             "declined",
-                            "expired"
+                            "expired",
+                            "withdrawn"
                         ]
                     },
                     "is_visible_to_client": {
@@ -38273,10 +38585,40 @@
                         ],
                         "format": "date-time"
                     },
+                    "declined_at": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time"
+                    },
+                    "decline_reason": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 1000
+                    },
+                    "withdrawn_at": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time"
+                    },
+                    "expired_at": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time",
+                        "description": "When the expiry was stored. Null for a proposal that has lapsed but not been settled by a later write yet: status already reads expired."
+                    },
                     "version": {
                         "type": "string",
                         "minLength": 64,
-                        "maxLength": 64
+                        "maxLength": 64,
+                        "description": "Guards writes: send it as expected_version. It does not change when a proposal lapses by date, so do not use it to detect changes; read status."
                     },
                     "total_amount": {
                         "type": "integer",
@@ -38392,6 +38734,32 @@
                         "items": {
                             "$ref": "#/components/schemas/ProposalItemInput"
                         }
+                    }
+                }
+            },
+            "ProposalDeclineRequest": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "expected_version",
+                    "confirm"
+                ],
+                "properties": {
+                    "expected_version": {
+                        "type": "string",
+                        "minLength": 64,
+                        "maxLength": 64
+                    },
+                    "confirm": {
+                        "type": "boolean",
+                        "const": true
+                    },
+                    "reason": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "maxLength": 1000
                     }
                 }
             },
@@ -38524,6 +38892,25 @@
                 }
             },
             "ProposalSendRequest": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "expected_version",
+                    "confirm"
+                ],
+                "properties": {
+                    "expected_version": {
+                        "type": "string",
+                        "minLength": 64,
+                        "maxLength": 64
+                    },
+                    "confirm": {
+                        "type": "boolean",
+                        "const": true
+                    }
+                }
+            },
+            "ProposalWithdrawRequest": {
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
@@ -39551,6 +39938,150 @@
                     }
                 }
             },
+            "RequestFileResumeRequest": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "files": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 1000,
+                        "items": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                },
+                "required": [
+                    "files"
+                ]
+            },
+            "RequestFileResumeResponse": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "data"
+                ],
+                "properties": {
+                    "data": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                            "complete_batch_url",
+                            "files",
+                            "missing"
+                        ],
+                        "properties": {
+                            "complete_batch_url": {
+                                "type": "string"
+                            },
+                            "files": {
+                                "type": "array",
+                                "maxItems": 1000,
+                                "items": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                        "id",
+                                        "relative_path",
+                                        "bytes",
+                                        "media_type",
+                                        "state",
+                                        "upload",
+                                        "multipart",
+                                        "complete_url",
+                                        "abort_url",
+                                        "status_url"
+                                    ],
+                                    "properties": {
+                                        "id": {
+                                            "type": "string",
+                                            "format": "uuid"
+                                        },
+                                        "relative_path": {
+                                            "type": "string"
+                                        },
+                                        "bytes": {
+                                            "type": "integer",
+                                            "minimum": 0
+                                        },
+                                        "media_type": {
+                                            "type": "string"
+                                        },
+                                        "state": {
+                                            "type": "string",
+                                            "enum": [
+                                                "pending",
+                                                "uploading",
+                                                "available",
+                                                "failed",
+                                                "deleted"
+                                            ]
+                                        },
+                                        "upload": {
+                                            "oneOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/RequestFileTransfer"
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        },
+                                        "multipart": {
+                                            "oneOf": [
+                                                {
+                                                    "type": "object",
+                                                    "additionalProperties": false,
+                                                    "required": [
+                                                        "part_size",
+                                                        "part_count",
+                                                        "parts_url"
+                                                    ],
+                                                    "properties": {
+                                                        "part_size": {
+                                                            "type": "integer",
+                                                            "minimum": 0
+                                                        },
+                                                        "part_count": {
+                                                            "type": "integer",
+                                                            "minimum": 1,
+                                                            "maximum": 10000
+                                                        },
+                                                        "parts_url": {
+                                                            "type": "string"
+                                                        }
+                                                    }
+                                                },
+                                                {
+                                                    "type": "null"
+                                                }
+                                            ]
+                                        },
+                                        "complete_url": {
+                                            "type": "string"
+                                        },
+                                        "abort_url": {
+                                            "type": "string"
+                                        },
+                                        "status_url": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            },
+                            "missing": {
+                                "type": "array",
+                                "maxItems": 1000,
+                                "items": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
             "RequestFileTransfer": {
                 "type": "object",
                 "additionalProperties": false,
@@ -39639,6 +40170,7 @@
                                         "required": [
                                             "part_size",
                                             "part_count",
+                                            "part_tag_digest",
                                             "parts"
                                         ],
                                         "properties": {
@@ -39650,6 +40182,17 @@
                                                 "type": "integer",
                                                 "minimum": 1,
                                                 "maximum": 10000
+                                            },
+                                            "part_tag_digest": {
+                                                "type": [
+                                                    "string",
+                                                    "null"
+                                                ],
+                                                "enum": [
+                                                    "md5",
+                                                    null
+                                                ],
+                                                "description": "What each part's ETag is of the part's bytes: their MD5, or null when the tag is opaque."
                                             },
                                             "parts": {
                                                 "type": "array",

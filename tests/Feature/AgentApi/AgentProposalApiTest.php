@@ -149,6 +149,8 @@ final class AgentProposalApiTest extends TestCase
         $this->assertSame($canCreate, in_array('proposals.create', $tools, true));
         $this->assertSame($canSend, in_array('proposals.send', $tools, true));
         $this->assertSame($canAccept, in_array('proposals.accept', $tools, true));
+        $this->assertSame($canAccept, in_array('proposals.decline', $tools, true));
+        $this->assertSame($canSend, in_array('proposals.withdraw', $tools, true));
     }
 
     public static function proposalCapabilityScopes(): array
@@ -186,7 +188,7 @@ final class AgentProposalApiTest extends TestCase
     {
         [$workspace, $company, , $owner] = $this->fixture();
         $this->agent($owner);
-        $proposal = $this->proposal($workspace, $company, $owner, sent: $operation === 'accept');
+        $proposal = $this->proposal($workspace, $company, $owner, sent: in_array($operation, ['accept', 'decline'], true));
         $body = $operation === 'create' ? $this->facts($company) : ['expected_version' => AgentApiVersion::for($proposal), 'confirm' => true];
         if ($operation === 'accept') {
             $body['signer_name'] = 'Synthetic Signer';
@@ -205,8 +207,9 @@ final class AgentProposalApiTest extends TestCase
     {
         [$workspace, $company, , $owner] = $this->fixture();
         $this->agent($owner);
-        foreach (['send', 'accept'] as $operation) {
-            $proposal = $this->proposal($workspace, $company, $owner, sent: $operation === 'accept');
+        foreach (['send', 'accept', 'decline', 'withdraw'] as $operation) {
+            $sent = in_array($operation, ['accept', 'decline'], true);
+            $proposal = $this->proposal($workspace, $company, $owner, sent: $sent);
             foreach ([false, 'true', 'yes', 'on', 1, '1'] as $index => $confirmation) {
                 $this->withHeader('Idempotency-Key', 'synthetic-confirm-'.$operation.'-'.$index)
                     ->postJson($this->url($workspace, $proposal->public_id).'/'.$operation, [
@@ -214,7 +217,7 @@ final class AgentProposalApiTest extends TestCase
                         ...($operation === 'accept' ? ['signer_name' => 'Synthetic signer'] : []),
                     ])->assertUnprocessable();
             }
-            $this->assertSame($operation === 'accept' ? 'sent' : 'draft', $proposal->fresh()->status);
+            $this->assertSame($sent ? 'sent' : 'draft', $proposal->fresh()->status);
         }
         $this->assertDatabaseCount('agent_mutation_receipts', 0);
         $this->assertDatabaseCount('client_agreements', 0);
@@ -240,7 +243,9 @@ final class AgentProposalApiTest extends TestCase
         $missing = Str::uuid()->toString();
         $requests = [['GET', '', []], ['GET', '/'.$proposal->public_id, []], ['POST', '', $this->facts($company)],
             ['POST', '/'.$proposal->public_id.'/send', ['expected_version' => AgentApiVersion::for($proposal), 'confirm' => true]],
-            ['POST', '/'.$proposal->public_id.'/accept', ['expected_version' => AgentApiVersion::for($proposal), 'confirm' => true, 'signer_name' => 'Synthetic signer']]];
+            ['POST', '/'.$proposal->public_id.'/accept', ['expected_version' => AgentApiVersion::for($proposal), 'confirm' => true, 'signer_name' => 'Synthetic signer']],
+            ['POST', '/'.$proposal->public_id.'/decline', ['expected_version' => AgentApiVersion::for($proposal), 'confirm' => true]],
+            ['POST', '/'.$proposal->public_id.'/withdraw', ['expected_version' => AgentApiVersion::for($proposal), 'confirm' => true]]];
         foreach ([[['proposals:read', 'proposals:write', 'proposals:accept', 'clients:read'], true], [[], true], [['proposals:read', 'proposals:write', 'proposals:accept', 'clients:read'], false]] as [$scopes, $writes]) {
             $this->agent($owner, $scopes);
             config(['agent_api.writes_enabled' => $writes, 'agent_api.proposal_writes_enabled' => $writes]);
@@ -259,7 +264,7 @@ final class AgentProposalApiTest extends TestCase
     {
         [$workspace, $company, , $owner] = $this->fixture();
         $proposal = $this->proposal($workspace, $company, $owner, sent: true);
-        foreach (['create', 'send', 'accept'] as $operation) {
+        foreach (['create', 'send', 'accept', 'decline', 'withdraw'] as $operation) {
             $this->agent($owner, ['proposals:write', 'proposals:accept']);
             $body = $operation === 'create' ? $this->facts($company) : ['expected_version' => AgentApiVersion::for($proposal), 'confirm' => true, ...($operation === 'accept' ? ['signer_name' => 'Synthetic signer'] : [])];
             $url = $operation === 'create' ? $this->url($workspace) : $this->url($workspace, $proposal->public_id).'/'.$operation;
@@ -270,11 +275,12 @@ final class AgentProposalApiTest extends TestCase
 
     public static function requiredInputs(): array
     {
-        return [['create', 'key'], ['create', 'expected_version'], ['send', 'key'], ['send', 'expected_version'], ['send', 'confirm'], ['accept', 'key'], ['accept', 'expected_version'], ['accept', 'confirm'], ['accept', 'signer_name']];
+        return [['create', 'key'], ['create', 'expected_version'], ['send', 'key'], ['send', 'expected_version'], ['send', 'confirm'], ['accept', 'key'], ['accept', 'expected_version'], ['accept', 'confirm'], ['accept', 'signer_name'],
+            ['decline', 'key'], ['decline', 'expected_version'], ['decline', 'confirm'], ['withdraw', 'key'], ['withdraw', 'expected_version'], ['withdraw', 'confirm']];
     }
 
     #[DataProvider('refusedRoles')]
-    public function test_only_workspace_managers_create_or_send(string $role): void
+    public function test_only_workspace_managers_create_send_or_withdraw(string $role): void
     {
         [$workspace, $company, , $owner] = $this->fixture();
         $actor = User::factory()->create();
@@ -287,6 +293,7 @@ final class AgentProposalApiTest extends TestCase
         $this->agent($actor);
         $this->withHeader('Idempotency-Key', 'role-create')->postJson($this->url($workspace), $this->facts($company))->assertForbidden();
         $this->withHeader('Idempotency-Key', 'role-send')->postJson($this->url($workspace, $proposal->public_id).'/send', ['expected_version' => AgentApiVersion::for($proposal), 'confirm' => true])->assertForbidden();
+        $this->withHeader('Idempotency-Key', 'role-withdraw')->postJson($this->url($workspace, $proposal->public_id).'/withdraw', ['expected_version' => AgentApiVersion::for($proposal), 'confirm' => true])->assertForbidden();
         $this->assertSame('draft', $proposal->fresh()->status);
         $this->assertDatabaseHas('agent_mutation_audits', ['operation' => 'proposals.send', 'outcome' => 'failed', 'error_category' => 'forbidden']);
     }
@@ -303,7 +310,7 @@ final class AgentProposalApiTest extends TestCase
         $proposal = $this->proposal($workspace, $company, $owner, sent: true);
         $this->agent($owner, ['projects:read', 'tasks:write', 'clients:read', 'clients:write', 'billing:read', 'billing:deliver']);
         $url = $this->url($workspace, in_array($operation, ['create', 'list'], true) ? null : $proposal->public_id);
-        if (in_array($operation, ['send', 'accept'], true)) {
+        if (in_array($operation, ['send', 'accept', 'decline', 'withdraw'], true)) {
             $url .= '/'.$operation;
         }
         if (in_array($operation, ['list', 'get'], true)) {
@@ -315,7 +322,7 @@ final class AgentProposalApiTest extends TestCase
 
     public static function operations(): array
     {
-        return [['create'], ['send'], ['accept'], ['list'], ['get']];
+        return [['create'], ['send'], ['accept'], ['decline'], ['withdraw'], ['list'], ['get']];
     }
 
     public function test_portal_company_and_project_grants_apply_to_reads_acceptance_and_replay(): void
@@ -412,13 +419,13 @@ final class AgentProposalApiTest extends TestCase
         $this->withHeader('Idempotency-Key', 'cutover-create')->postJson($this->url($workspace), $this->facts($company))->assertNotFound();
         $this->getJson($this->url($workspace))->assertOk();
         $proposal = $this->proposal($workspace, $company, $owner, sent: true);
-        foreach (['send', 'accept'] as $operation) {
+        foreach (['send', 'accept', 'decline', 'withdraw'] as $operation) {
             $this->withHeader('Idempotency-Key', 'cutover-'.$operation)->postJson($this->url($workspace, $proposal->public_id).'/'.$operation, ['expected_version' => AgentApiVersion::for($proposal), 'confirm' => true, 'signer_name' => 'Synthetic signer'])->assertNotFound();
         }
         $session = $this->initialize();
         $names = $this->toolNames($session);
         $this->assertContains('proposals.list', $names);
-        foreach (['proposals.create', 'proposals.send', 'proposals.accept'] as $name) {
+        foreach (['proposals.create', 'proposals.send', 'proposals.accept', 'proposals.decline', 'proposals.withdraw'] as $name) {
             $this->assertNotContains($name, $names);
         }
         $context = $this->getJson('/api/v1/context')->assertOk()->json('data.workspaces.0.capabilities');
@@ -470,7 +477,8 @@ final class AgentProposalApiTest extends TestCase
                 }
             }
         }
-        foreach (['list' => ['proposals:read'], 'get' => ['proposals:read'], 'create' => ['proposals:write', 'clients:read'], 'send' => ['proposals:write', 'proposals:read'], 'accept' => ['proposals:accept', 'proposals:read']] as $operation => $scopes) {
+        foreach (['list' => ['proposals:read'], 'get' => ['proposals:read'], 'create' => ['proposals:write', 'clients:read'], 'send' => ['proposals:write', 'proposals:read'], 'accept' => ['proposals:accept', 'proposals:read'],
+            'decline' => ['proposals:accept', 'proposals:read'], 'withdraw' => ['proposals:write', 'proposals:read']] as $operation => $scopes) {
             $this->assertSame([['oauth2' => $scopes], ['apiToken' => []]], $operations['proposals.'.$operation]);
         }
     }
@@ -554,6 +562,35 @@ final class AgentProposalApiTest extends TestCase
         } finally {
             LockOrderRecorder::stop();
         }
+    }
+
+    public function test_a_decline_takes_a_bounded_reason_a_withdrawal_none_and_both_fit_the_contract(): void
+    {
+        [$workspace, $company, , $owner] = $this->fixture();
+        $portal = $this->portal($company);
+        $proposal = $this->proposal($workspace, $company, $owner, sent: true);
+        $this->agent($portal);
+        $body = ['expected_version' => AgentApiVersion::for($proposal), 'confirm' => true];
+        $decline = fn (array $extra, string $key) => $this->withHeader('Idempotency-Key', $key)->postJson($this->url($workspace, $proposal->public_id).'/decline', $body + $extra);
+        $decline(['reason' => str_repeat('x', 1001)], 'long-reason')->assertUnprocessable()->assertJsonValidationErrors('reason');
+        $decline(['signer_name' => 'Not a field'], 'unknown-field')->assertUnprocessable();
+        $reason = str_repeat('é', 1000);
+        $declined = $decline(['reason' => $reason], 'decline')->assertOk()->assertJsonPath('data.decline_reason', $reason);
+        $this->schema('proposals.decline', $declined->json());
+        $this->assertDatabaseHas('agent_mutation_audits', ['operation' => 'proposals.decline', 'outcome' => 'success']);
+        // The replay is the client's to read only while they still reach the client.
+        ClientCompanyMembership::query()->where('user_id', $portal->id)->delete();
+        $decline(['reason' => $reason], 'decline')->assertNotFound();
+
+        $this->agent($owner);
+        $draft = $this->proposal($workspace, $company, $owner);
+        $body = ['expected_version' => AgentApiVersion::for($draft), 'confirm' => true];
+        $withdraw = fn (array $extra, string $key) => $this->withHeader('Idempotency-Key', $key)->postJson($this->url($workspace, $draft->public_id).'/withdraw', $body + $extra);
+        $withdraw(['reason' => 'Not a field'], 'withdraw-reason')->assertUnprocessable();
+        $withdrawn = $withdraw([], 'withdraw')->assertOk()->assertJsonPath('data.status', 'withdrawn');
+        $this->schema('proposals.withdraw', $withdrawn->json());
+        $workspace->memberships()->where('user_id', $owner->id)->update(['role' => 'member']);
+        $withdraw([], 'withdraw')->assertForbidden();
     }
 
     /** @return array{Workspace,ClientCompany,ClientProject,User} */

@@ -2116,6 +2116,19 @@
             "mcp.switch:proposals.create"
         ]
     },
+    "proposals.decline": {
+        "scopes": [
+            "proposals:accept",
+            "proposals:read"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.proposals",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:proposals.decline"
+        ]
+    },
     "proposals.get": {
         "scopes": [
             "proposals:read"
@@ -2147,6 +2160,19 @@
             "mcp",
             "mcp.switch:mcp.write",
             "mcp.switch:proposals.send"
+        ]
+    },
+    "proposals.withdraw": {
+        "scopes": [
+            "proposals:write",
+            "proposals:read"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.proposals",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:proposals.withdraw"
         ]
     },
     "requests.comment": {
@@ -2253,6 +2279,22 @@
             "mcp",
             "mcp.switch:mcp.write",
             "mcp.switch:requests.files.upload.declare"
+        ]
+    },
+    "requests.files.upload.resume": {
+        "scopes": [
+            "requests:write",
+            "files:write"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.requests",
+            "agent.writes.files",
+            "svc.client_requests",
+            "svc.request_files",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:requests.files.upload.resume"
         ]
     },
     "requests.files.upload.sign_parts": {

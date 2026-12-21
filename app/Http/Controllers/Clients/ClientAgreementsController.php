@@ -10,6 +10,7 @@ use App\Models\ClientProposal;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Authorization\ProjectAccess;
+use App\Services\Engagement\ProposalLinks;
 use App\Services\Packages\PackageAgreementActivations;
 use App\Services\WorkspaceAuthorization;
 use App\Support\AgentApi\AgentApiVersion;
@@ -17,6 +18,7 @@ use App\Support\AgentApi\Presenters\AgentClientPresenter;
 use App\Support\AgentApi\Presenters\AgentProposalPresenter;
 use App\Support\AgentApi\Presenters\AgreementReadPresenter;
 use App\Support\AgentApi\Presenters\BillingScheduleReadPresenter;
+use App\Support\WorkspaceClock;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
@@ -43,6 +45,7 @@ final class ClientAgreementsController extends Controller
         private readonly WorkspaceAuthorization $authorization,
         private readonly ProjectAccess $access,
         private readonly PackageAgreementActivations $packageActivations,
+        private readonly WorkspaceClock $clock,
     ) {}
 
     public function __invoke(Request $request, Workspace $workspace, ClientCompany $clientCompany): Response
@@ -78,6 +81,8 @@ final class ClientAgreementsController extends Controller
             ->latest('id')
             ->get();
 
+        $today = $this->clock->today($workspace)->toDateString();
+
         return Inertia::render('clients/agreements', [
             'company' => AgentClientPresenter::identity($clientCompany),
             'version' => AgentApiVersion::for($clientCompany),
@@ -85,11 +90,13 @@ final class ClientAgreementsController extends Controller
             'timezone' => $workspace->timezone,
             'create_proposal_href' => $manages ? route('agent-api.v1.proposals.store', [$workspace], absolute: false) : null,
             'proposals' => $proposals->map(fn (ClientProposal $proposal): array => [
-                ...AgentProposalPresenter::summary($proposal),
+                ...AgentProposalPresenter::summary($proposal, $today),
                 'version' => AgentApiVersion::for($proposal),
                 'href' => route('clients.proposal', [$workspace, $clientCompany, $proposal], absolute: false),
                 'send_href' => $manages && $proposal->status === 'draft'
                     ? route('agent-api.v1.proposals.send', [$workspace, $proposal->public_id], absolute: false) : null,
+                'withdraw' => $manages && $proposal->standing($today)->isOutstanding()
+                    ? ProposalLinks::withdraw($workspace, $proposal) : null,
             ])->values()->all(),
             'agreements' => $agreements->map(fn (ClientAgreement $agreement): array => [
                 ...AgreementReadPresenter::summary($agreement),

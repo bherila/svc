@@ -18,6 +18,7 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\BuildsAutopay;
 use Tests\TestCase;
 
@@ -206,6 +207,30 @@ final class AutopayChargeTest extends TestCase
 
         $this->assertSame([], $service->run(50, true));
         $this->assertCount(1, $this->autopayCharges());
+    }
+
+    /** The client reads the reason in the portal, and stripe-php puts the request ID in the exception's message. */
+    #[DataProvider('refusalsWithARequestId')]
+    public function test_the_reason_never_carries_the_stripe_request_id(?string $message, string $expected): void
+    {
+        $this->dueInvoice();
+        $error = ['type' => 'card_error', 'code' => 'card_declined', ...($message === null ? [] : ['message' => $message])];
+        $this->fakeAutopayStripe(static fn (): array => [['error' => $error], 402, ['Request-Id' => 'req_synthetic']]);
+
+        $outcome = app(AutopayChargeService::class)->run(50, true)[0];
+
+        $this->assertSame([AutopayChargeResult::Failed, $expected], [$outcome->result, $outcome->detail]);
+        $attempt = InvoiceAutopayAttempt::query()->sole();
+        $this->assertSame(['card_declined', $expected], [$attempt->failure_code, $attempt->failure_reason]);
+    }
+
+    /** @return array<string, array{0: ?string, 1: string}> */
+    public static function refusalsWithARequestId(): array
+    {
+        return [
+            'Stripe gave a message' => ['Your card has insufficient funds.', 'Your card has insufficient funds.'],
+            'Stripe gave none' => [null, 'Stripe refused the charge.'],
+        ];
     }
 
     public function test_a_payment_that_needs_the_client_is_a_failed_attempt_and_its_intent_is_cancelled(): void

@@ -18,6 +18,7 @@ use App\Support\Finance\FinanceProcessorMovementQuery;
 use App\Support\Finance\ReconciliationAllocation;
 use App\Support\Finance\ReconciliationReviewAcknowledgement;
 use App\Support\Finance\ReconciliationTarget;
+use App\Support\WorkspaceClock;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -63,17 +64,23 @@ final class FinanceReconciliationController extends Controller
         return response()->json($operations->movementChanges($this->caller($request), $workspace, FinanceProcessorMovementQuery::fromInput($request->query())));
     }
 
-    public function upsert(Request $request, Workspace $workspace, string $payment, string $external_system, string $transaction, FinanceReconciliationOperations $operations): PaymentReconciliationResource
+    public function upsert(Request $request, Workspace $workspace, string $payment, string $external_system, string $transaction, FinanceReconciliationOperations $operations, WorkspaceClock $clock): PaymentReconciliationResource
     {
         $caller = $this->caller($request);
+        $target = ReconciliationTarget::of($payment, $external_system, $transaction);
 
         // 201 when the allocation was created, 200 when it was updated.
         return new PaymentReconciliationResource($operations->upsert(
             $caller,
             $workspace,
-            ReconciliationTarget::of($payment, $external_system, $transaction),
+            $target,
             // Required through OAuth (and so MCP): the state wanted now, never left to a default.
-            ReconciliationAllocation::fromInput($request->all(), statesActivity: $caller->door === FinanceDoor::OAuth),
+            ReconciliationAllocation::fromInput(
+                $request->all(),
+                $clock->today($workspace),
+                statesActivity: $caller->door === FinanceDoor::OAuth,
+                storedReconciledOn: $operations->reconciledOn($caller, $workspace, $target),
+            ),
         ));
     }
 

@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Engagement\EngagementAuthorization;
 use App\Services\Engagement\EngagementException;
+use App\Services\Engagement\ProposalExpired;
 use App\Services\Engagement\ProposalMutationAction;
 use App\Services\WorkspaceAuthorization;
 use Illuminate\Http\RedirectResponse;
@@ -88,6 +89,10 @@ class ProposalController extends EngagementController
             );
 
             return $this->respond('Proposal accepted.');
+        } catch (ProposalExpired $expired) {
+            $workflow->settleExpiry($workspace, $clientProposal->public_id);
+
+            return $this->reportFailure($expired);
         } catch (EngagementException $exception) {
             return $this->reportFailure($exception);
         }

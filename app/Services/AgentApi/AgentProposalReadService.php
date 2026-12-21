@@ -12,11 +12,13 @@ use App\Services\Engagement\ProposalAccess;
 use App\Support\AgentApi\AgentApiCursor;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\AgentApi\Presenters\AgentProposalPresenter;
+use App\Support\Engagement\ProposalStatus;
+use App\Support\WorkspaceClock;
 use Illuminate\Database\Eloquent\Builder;
 
 final class AgentProposalReadService
 {
-    public function __construct(private readonly ProposalAccess $access, private readonly AgentAccess $agents) {}
+    public function __construct(private readonly ProposalAccess $access, private readonly AgentAccess $agents, private readonly WorkspaceClock $clock) {}
 
     /** @return array<string,mixed> */
     public function list(User|AgentPrincipal $actor, Workspace $workspace, ?string $companyId = null, ?string $status = null, int $limit = 25, ?string $cursor = null): array
@@ -26,7 +28,7 @@ final class AgentProposalReadService
             $query->whereHas('clientCompany', fn (Builder $company): Builder => $company->where('workspace_id', $workspace->id)->where('public_id', $companyId));
         }
         if ($status !== null) {
-            $query->where('status', $status);
+            $query->whereStanding(ProposalStatus::from($status), $this->clock->today($workspace));
         }
         $key = 'proposals|'.json_encode([$companyId, $status], JSON_THROW_ON_ERROR);
         $after = AgentApiCursor::decode($cursor, $workspace->public_id, $key);
@@ -66,7 +68,7 @@ final class AgentProposalReadService
     private function present(bool $manager, Workspace $workspace, ClientProposal $proposal): array
     {
         return [
-            ...AgentProposalPresenter::details($proposal, iso8601Timestamps: true),
+            ...AgentProposalPresenter::details($proposal, $this->clock->today($workspace)->toDateString(), iso8601Timestamps: true),
             'workspace_id' => $workspace->public_id,
             'company_id' => $proposal->clientCompany->public_id, 'project_id' => $proposal->project?->public_id,
             'is_visible_to_client' => $proposal->is_visible_to_client, 'version' => AgentApiVersion::for($proposal),

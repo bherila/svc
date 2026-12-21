@@ -13,6 +13,7 @@ use App\Services\Review\ReviewerGrants;
 use App\Services\SharedProjects\SharedProjectParticipations;
 use App\Support\Billing\ReceivedPaymentData;
 use App\Support\Review\GranteeKind;
+use App\Support\WorkspaceClock;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
@@ -410,7 +411,7 @@ final class ReviewerApprovalTest extends TestCase
         app(RecordReceivedPayment::class)->record(
             $this->otherEng,
             $invoice->fresh(),
-            ReceivedPaymentData::from(['amount' => 10000, 'currency' => 'USD', 'received_on' => '2026-11-06', 'method' => 'bank transfer']),
+            ReceivedPaymentData::from(['amount' => 10000, 'currency' => 'USD', 'received_on' => '2026-11-06', 'method' => 'bank transfer'], (new WorkspaceClock)->today()),
         );
 
         $this->assertSame('payment', $paid->fresh()->client_approval_source);

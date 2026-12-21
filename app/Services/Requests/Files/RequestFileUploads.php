@@ -158,6 +158,41 @@ final class RequestFileUploads
     }
 
     /**
+     * Take up the uploader's unfinished files again, by id: what a replayed
+     * declaration would answer, for someone who no longer has its key (a page
+     * that was reloaded). An open file gets a fresh transfer; one settled since
+     * answers with its state and none. A file that is not theirs, or that
+     * {@see ResumableUpload::hasExpired()}, is `missing`. Read in one bounded query.
+     *
+     * @param  list<string>  $filePublicIds
+     * @return array{uploads: list<DeclaredUpload>, missing: list<string>}
+     */
+    public function resume(User $actor, ClientRequest $request, RequestFileAudience $audience, array $filePublicIds): array
+    {
+        $this->access->assertCanUpload($actor, $request, $audience);
+        $ids = array_values(array_unique(array_map('strtolower', $filePublicIds)));
+        if ($ids === [] || count($ids) > RequestFileLimits::MAX_FILES_PER_DECLARATION) {
+            throw ValidationException::withMessages(['files' => ['Resume between 1 and 1,000 files at a time.']]);
+        }
+        $found = $this->access->ownUploads($actor, $request, $audience)->whereIn('client_request_files.public_id', $ids)
+            ->get()->keyBy('public_id');
+        $now = $this->clock->instant();
+
+        $files = [];
+        $missing = [];
+        foreach ($ids as $id) {
+            $file = $found->get($id);
+            if ($file instanceof ClientRequestFile && ! ResumableUpload::hasExpired($file, $now)) {
+                $files[] = $file;
+            } else {
+                $missing[] = $id;
+            }
+        }
+
+        return ['uploads' => $this->open($files), 'missing' => $missing];
+    }
+
+    /**
      * The storage half of a declaration, after its rows have committed: one
      * signed PUT for a small file, or a multipart upload opened for a large
      * one. Safe to repeat: a multipart upload already open is reused, and a
@@ -179,7 +214,8 @@ final class RequestFileUploads
 
     private function openOne(ClientRequestFile $file, RequestFileLimits $limits): DeclaredUpload
     {
-        if (! $limits->isMultipart($file->bytes)) {
+        // An upload already opened in parts stays one, whatever the limit has become since.
+        if (! $limits->isMultipart($file->bytes) && ! $file->isMultipart()) {
             return $file->state === ClientRequestFile::STATE_PENDING
                 ? new DeclaredUpload($file, $this->store->presignPut($file->object_key, $file->media_type, $file->bytes, $this->expires()), null, null)
                 : new DeclaredUpload($file, null, null, null);
@@ -299,7 +335,11 @@ final class RequestFileUploads
      * multipart upload, the parts storage already holds, so a resumed upload
      * sends only the rest and completes with the tags listed here.
      *
-     * @return array{file: ClientRequestFile, parts: list<UploadedPart>|null}
+     * No parts (null) for an upload still recorded open means storage no longer
+     * holds it: it can only be aborted and the file declared again.
+     * `tagDigest` says what those tags prove ({@see DirectTransferStore::partTagDigest()}).
+     *
+     * @return array{file: ClientRequestFile, parts: list<UploadedPart>|null, tagDigest: string|null}
      */
     public function status(User $actor, ClientRequest $request, RequestFileAudience $audience, string $filePublicId): array
     {
@@ -308,10 +348,14 @@ final class RequestFileUploads
         abort_if($file === null, 404);
         $this->access->assertUploader($actor, $file);
         if (! $file->isMultipart() || $file->state !== ClientRequestFile::STATE_UPLOADING) {
-            return ['file' => $file, 'parts' => null];
+            return ['file' => $file, 'parts' => null, 'tagDigest' => null];
         }
 
-        return ['file' => $file, 'parts' => $this->store->listParts($file->object_key, (string) $file->multipart_upload_id)];
+        return [
+            'file' => $file,
+            'parts' => $this->store->listParts($file->object_key, (string) $file->multipart_upload_id),
+            'tagDigest' => $this->store->partTagDigest(),
+        ];
     }
 
     /**

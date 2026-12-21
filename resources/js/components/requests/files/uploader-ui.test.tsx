@@ -31,6 +31,7 @@ const BASE = '/api/v1/workspaces/w/requests/r';
 const capability: RequestFileUploadCapability = {
     declare_url: `${BASE}/uploads`,
     complete_batch_url: `${BASE}/uploads/complete`,
+    resume_url: `${BASE}/uploads/resume`,
     max_file_bytes: 100,
     max_files_per_declaration: 1000,
     max_files_per_completion: 100,
@@ -43,6 +44,7 @@ const target: UploadTarget = {
     label: 'REQ-0001',
     declareUrl: capability.declare_url,
     completeBatchUrl: capability.complete_batch_url,
+    resumeUrl: capability.resume_url,
     limits: capability,
 };
 
@@ -68,6 +70,8 @@ function quietUploader() {
             random: () => 0.5,
             setTimeout: () => 0,
             newKey: () => 'key-synthetic',
+            checkFile: () => Promise.reject(new Error('No check expected')),
+            locks: null,
         }),
     };
 }

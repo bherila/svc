@@ -57,6 +57,7 @@ final class ClientRequestApi
         private readonly RequestWorkflow $workflow,
         private readonly RequestFilesPanel $files,
         private readonly RequestProposals $proposals,
+        private readonly RequestStanding $standing,
     ) {}
 
     /**
@@ -137,7 +138,7 @@ final class ClientRequestApi
         $rows = $scope
             ->when($client !== null, fn (Builder $query) => $query->whereIn('client_requests.client_company_id', ClientCompany::query()
                 ->where('workspace_id', $workspace->id)->where('public_id', strtolower((string) $client))->select('id')))
-            ->when($status !== null, fn (Builder $query) => $query->where('client_requests.status', $status))
+            ->when($status !== null, fn (Builder $query) => $this->standing->whereStatusIn($query, [RequestStatus::from((string) $status)], $workspace))
             ->when($kind !== null, fn (Builder $query) => $query->where('client_requests.kind', $kind))
             ->when($priority !== null, fn (Builder $query) => $query->where('client_requests.priority', $priority))
             ->when($assignee === self::ASSIGNED_TO_ME, fn (Builder $query) => $query->where('client_requests.assignee_user_id', $user->id))
@@ -147,10 +148,9 @@ final class ClientRequestApi
                     ->where('workspace_memberships.workspace_id', $workspace->id)
                     ->where('workspace_memberships.public_id', $assignee)
                     ->select('workspace_memberships.user_id')))
-            ->when($waiting !== null, fn (Builder $query) => $query->whereIn('client_requests.status', array_map(
-                static fn (RequestStatus $candidate): string => $candidate->value,
-                RequestStatus::waitingOnSide(RequestSide::from((string) $waiting)),
-            )))
+            ->when($waiting !== null, fn (Builder $query) => $this->standing->whereStatusIn(
+                $query, RequestStatus::waitingOnSide(RequestSide::from((string) $waiting)), $workspace,
+            ))
             ->when($cursor !== null, fn (Builder $query) => $query->where('client_requests.number', '<', $cursor))
             ->with($this->relations($workspace))
             ->withCount(['comments as comment_count' => fn (Builder $comments) => $this->visibleComments($comments, $workspace, $side)])
@@ -164,6 +164,7 @@ final class ClientRequestApi
             $last = $rows->last();
             $next = $last instanceof ClientRequest ? $last->number : null;
         }
+        $this->standing->apply($rows, $workspace);
 
         $assignees = $this->assigneeIds($workspace, $rows, $side);
         $data = [];
@@ -190,6 +191,7 @@ final class ClientRequestApi
             ->with($this->relations($workspace))
             ->withCount(['comments as comment_count' => fn (Builder $comments) => $this->visibleComments($comments, $workspace, $side)])
             ->firstOrFail();
+        $this->standing->apply([$request], $workspace);
         $company = $request->clientCompany;
         abort_unless($company instanceof ClientCompany, 404);
 
@@ -279,6 +281,7 @@ final class ClientRequestApi
         $company = $request->clientCompany;
         abort_unless($company instanceof ClientCompany && (int) $company->workspace_id === (int) $workspace->id, 404);
         abort_unless($this->pages->seesWhereWorkGoes($user, $workspace), 403, 'Only workspace managers see how a request\'s work would be billed.');
+        $this->standing->apply([$request], $workspace);
         $projects = $this->pages->projectChoices($user, $workspace, $company);
         $work = $this->pages->workDestinations($request, $company, $workspace, $projects);
         $names = [];

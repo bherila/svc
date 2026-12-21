@@ -11,10 +11,15 @@ A proposal is an offer. An agreement is the standing terms once the client accep
 The tab lists the client's proposals, agreements and billing schedules, and holds the tools that change them:
 
 - **Draft a proposal** and **Send** it for the client's review.
+- **Withdraw** a proposal you drafted or sent. The client can no longer open or accept it.
 - **Activate** a draft agreement. This enables its billing workflow, so it asks you to confirm.
 - **Add schedule** to an active agreement that has none, then **Generate due** to issue the invoices a schedule owes through today. Both confirm first.
 
 Only owners and admins see these controls. Everyone else who can see the client reads the lists.
+
+## How a proposal ends
+
+The client accepts or declines a sent proposal in their portal, and can give a reason when they decline; the proposal's page shows it. A sent proposal expires once its valid-until date has passed. If it came from a [client request](help:requests), the request goes back to Reviewing so you can draft another.
 
 ## Retainer
 

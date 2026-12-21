@@ -30,7 +30,7 @@ trait BuildsAutopay
     protected array $autopayStripeCalls = [];
 
     /**
-     * @param  Closure(string, string, array<string, mixed>, array<int|string, mixed>): array{0: array<string, mixed>, 1?: int}|null  $answer
+     * @param  Closure(string, string, array<string, mixed>, array<int|string, mixed>): array{0: array<string, mixed>, 1?: int, 2?: array<string, string>}|null  $answer  body, status, response headers
      */
     protected function fakeAutopayStripe(?Closure $answer = null): void
     {
@@ -65,7 +65,7 @@ trait BuildsAutopay
                 ($this->record)(['method' => (string) $method, 'path' => $path, 'params' => $params, 'idempotency' => $key]);
                 $answer = StripeSdkParameters::refusal((string) $method, $path, $params) ?? ($this->answer)((string) $method, $path, $params, $headers);
 
-                return [json_encode($answer[0], JSON_THROW_ON_ERROR), $answer[1] ?? 200, []];
+                return [json_encode($answer[0], JSON_THROW_ON_ERROR), $answer[1] ?? 200, $answer[2] ?? []];
             }
         });
     }

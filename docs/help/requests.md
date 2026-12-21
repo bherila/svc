@@ -27,7 +27,9 @@ A request moves through Submitted, Reviewing, Approved, In progress, Delivered a
 
 When you approve a request, choose the project the work belongs to. The dialog shows how that project's agreement bills the work: hours left on a retainer this month, an hourly rate, or a fixed fee. If the agreement would not pay for this work, it says so.
 
-Choose **New engagement — send a proposal** when the work needs its own terms: give a price, how it bills and how long the offer is valid. This starts a draft proposal from the request. The proposal's title and summary come from the request. The request's **Proposal** card shows what it comes to; send it from there and the request waits on the client. When the client accepts it, the request is approved.
+Choose **New engagement — send a proposal** when the work needs its own terms: give a price, how it bills and how long the offer is valid. This starts a draft proposal from the request. The proposal's title and summary come from the request. The request's **Proposal** card shows what it comes to; send it from there and the request waits on the client. When the client accepts it, the request is approved and a project named after the proposal is created for the work, with the new agreement on it. A request that is already on a project stays there, and no project is created.
+
+If the client declines the proposal, its valid-until date passes, or you **Withdraw** it from the card, the request goes back to Reviewing and you can draft another. The request's history says which happened, with the client's reason if they gave one. You can withdraw a draft too; the client never sees it.
 
 ## The conversation
 
@@ -38,6 +40,8 @@ Replies are shown to the client, and you can attach files to a reply. Turn on **
 The **Files** card lists what has been attached to the request, with folders kept as they were uploaded. Images, PDFs, video, audio and plain text open in a viewer; anything else downloads.
 
 Drop files or a whole folder onto the card, or use **Choose files** or **Choose a folder**. Large files upload in parts straight to storage, and the uploads tray shows each file's progress. You can keep working on the page while they finish.
+
+If the page is reloaded or closed before a file has finished, the upload stops. For about two days the **Files** card lists it under **Unfinished uploads**, to you alone. Choose the same file again, or the same folder for everything in it, and it carries on: a large file sends only what is missing, and a small one is sent again. SVC first compares the file's name, its size and the part already sent, and refuses it if any of them differ. **Discard** removes what was sent. If you changed the file in the meantime, discard the unfinished upload and add the new version. Leave an upload that is still going in another window or on another device.
 
 ## Open in an agent
 

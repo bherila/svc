@@ -94,7 +94,12 @@ final class ProposalAcceptanceAgreementQuery
         return is_numeric($value) ? (int) $value : 0;
     }
 
-    public function hasActiveUnlinkedAgreement(ClientProposal $proposal): bool
+    /**
+     * Whether an active agreement no proposal claims covers the proposal's own
+     * scope; `$writtenSinceProposal` counts only one created since the
+     * proposal was, the only kind that can be this proposal's, written by hand.
+     */
+    public function hasActiveUnlinkedAgreement(ClientProposal $proposal, bool $writtenSinceProposal = false): bool
     {
         $proposalInItsTenant = ClientProposal::query()
             ->whereKey($proposal->id)
@@ -104,7 +109,28 @@ final class ProposalAcceptanceAgreementQuery
         return $this->withActiveUnlinkedAgreement(
             $proposalInItsTenant,
             $this->clock->today($proposal->workspace),
+            $writtenSinceProposal,
         )->exists();
+    }
+
+    /**
+     * Whether any agreement, however it was made, bills this project of the
+     * proposal's client today or later. Billing treats a later agreement in
+     * the same scope as the successor of an earlier one, so a second one there
+     * would stop the first. Read like the checks above, after
+     * {@see self::lockCompany()}.
+     */
+    public function hasAgreementInForceOn(ClientProposal $proposal, int $projectId): bool
+    {
+        return ClientAgreement::query()
+            ->where('workspace_id', $proposal->workspace_id)
+            ->where('client_company_id', $proposal->client_company_id)
+            ->where('client_project_id', $projectId)
+            // As billing: only a draft was never in force at all.
+            ->whereIn('status', ['active', 'paused', 'terminated', 'expired'])
+            ->where(fn (Builder $term): Builder => $term->whereNull('ends_on')
+                ->orWhere('ends_on', '>=', $this->clock->today($proposal->workspace)->toDateString()))
+            ->exists();
     }
 
     /**
@@ -165,7 +191,7 @@ final class ProposalAcceptanceAgreementQuery
      * @param  Builder<ClientProposal>  $proposals
      * @return Builder<ClientProposal>
      */
-    public function withActiveUnlinkedAgreement(Builder $proposals, ?CarbonImmutable $today = null): Builder
+    public function withActiveUnlinkedAgreement(Builder $proposals, ?CarbonImmutable $today = null, bool $writtenSinceProposal = false): Builder
     {
         // Acceptance creates an active [today, infinity] term. Any active
         // candidate that has not ended before today overlaps that term,
@@ -174,6 +200,7 @@ final class ProposalAcceptanceAgreementQuery
             $proposals,
             activeOnly: true,
             today: $today ?? $this->clock->today(),
+            writtenSinceProposal: $writtenSinceProposal,
         );
     }
 
@@ -185,9 +212,10 @@ final class ProposalAcceptanceAgreementQuery
         Builder $proposals,
         bool $activeOnly,
         ?CarbonImmutable $today = null,
+        bool $writtenSinceProposal = false,
     ): Builder {
         return $proposals->whereExists(
-            function (QueryBuilder $agreements) use ($activeOnly, $today): QueryBuilder {
+            function (QueryBuilder $agreements) use ($activeOnly, $today, $writtenSinceProposal): QueryBuilder {
                 $agreements
                     ->selectRaw('1')
                     ->from('client_agreements')
@@ -203,6 +231,9 @@ final class ProposalAcceptanceAgreementQuery
                             });
                     })
                     ->whereNull('client_agreements.source_proposal_id');
+                if ($writtenSinceProposal) {
+                    $agreements->whereColumn('client_agreements.created_at', '>=', 'client_proposals.created_at');
+                }
 
                 return $activeOnly
                     ? $agreements

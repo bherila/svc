@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { checkFile } from './file-check';
 import type { PickedFile, UploadLimits } from './upload-plan';
 import { COMPLETION_WAIT_MS, UploadEngine } from './upload-store';
 import type { UploadTarget } from './upload-store';
@@ -123,6 +124,8 @@ function harness(
             return timers.length;
         },
         newKey: () => `key-${++keys}`,
+        checkFile,
+        locks: null,
     });
 
     async function settle() {
@@ -179,6 +182,7 @@ function target(overrides: Partial<UploadLimits> = {}): UploadTarget {
         label: 'REQ-0001',
         declareUrl: `${BASE}/uploads`,
         completeBatchUrl: `${BASE}/uploads/complete`,
+        resumeUrl: `${BASE}/uploads/resume`,
         limits: limits(overrides),
     };
 }

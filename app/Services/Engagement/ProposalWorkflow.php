@@ -12,6 +12,8 @@ use App\Services\Activity\ClientActivityRecorder;
 use App\Services\Requests\RequestWorkflow;
 use App\Services\WorkspaceAuthorization;
 use App\Support\Concurrency\Locks;
+use App\Support\Engagement\ProposalStatus;
+use App\Support\Requests\RequestSide;
 use App\Support\WorkspaceClock;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -22,8 +24,10 @@ class ProposalWorkflow
         private readonly WorkspaceAuthorization $workspaceAuthorization,
         private readonly ClientActivityRecorder $activities,
         private readonly ProposalAcceptanceAgreementQuery $acceptanceAgreements,
+        private readonly AcceptedWorkProjects $workProjects,
         private readonly WorkspaceClock $clock = new WorkspaceClock,
         private readonly RequestWorkflow $requests = new RequestWorkflow,
+        private readonly ProposalExpiry $expiry = new ProposalExpiry,
     ) {}
 
     /**
@@ -85,6 +89,10 @@ class ProposalWorkflow
             if ($locked->status !== 'draft') {
                 throw new EngagementException('Only draft proposals can be sent.');
             }
+            // Sent now, it would already have expired: nobody could accept it.
+            if ($this->expiry->pastValidity($locked)) {
+                throw new EngagementException('This proposal is past its valid-until date. Withdraw it and draft another.');
+            }
 
             $request = $this->requests->lockForProposal($locked);
             $locked->forceFill([
@@ -129,13 +137,17 @@ class ProposalWorkflow
             // activation committed.
             $this->acceptanceAgreements->lockCompany($locked->workspace_id, $locked->client_company_id);
 
-            if ($locked->valid_until !== null && $locked->valid_until->isBefore($this->clock->today($locked->workspace))) {
-                throw new EngagementException('This proposal has expired.');
+            if ($this->expiry->isUnsettled($locked)) {
+                throw new ProposalExpired;
             }
 
             $agreement = $this->acceptanceAgreements->linkedAgreement($locked);
 
-            if ($agreement === null && $this->acceptanceAgreements->hasActiveUnlinkedAgreement($locked)) {
+            // Where the work goes decides which agreements it could overlap, so
+            // it is settled first, and before anything is written.
+            $placement = $this->workProjects->place($locked, $request, $agreement);
+
+            if ($agreement === null && $this->workProjects->mayAlreadyHaveAgreement($placement, $locked)) {
                 throw new EngagementException('This proposal cannot be accepted automatically. Ask an operator to verify its agreement link.');
             }
 
@@ -149,12 +161,18 @@ class ProposalWorkflow
                 'acceptance_signer_title' => $signerTitle,
             ])->save();
 
+            // The project this work is on: the proposal's own, or for a client
+            // request's new engagement one found or created here.
+            $workspace = $locked->workspace;
+            $company = $locked->clientCompany;
+            $projectId = $this->workProjects->projectFor($placement, $workspace, $company, $locked, $request, $agreement);
+
             if ($agreement === null) {
                 try {
                     $agreement = $locked->agreements()->create([
                         'workspace_id' => $locked->workspace_id,
                         'client_company_id' => $locked->client_company_id,
-                        'client_project_id' => $locked->client_project_id,
+                        'client_project_id' => $projectId,
                         'source_proposal_id' => $locked->id,
                         'title' => $locked->title,
                         'status' => 'active',
@@ -198,8 +216,6 @@ class ProposalWorkflow
                     ]);
                 }
 
-                $workspace = $locked->workspace;
-                $company = $locked->clientCompany;
                 $this->activities->record($workspace, $company, 'agreement.created', $agreement, [
                     'status' => 'active',
                     'billing_cadence' => $agreement->billing_cadence,
@@ -214,11 +230,112 @@ class ProposalWorkflow
             }
 
             if ($request !== null) {
-                $this->requests->proposalAccepted($request, $locked, $acceptingUser, $signerName);
+                $this->requests->proposalAccepted($request, $locked, $acceptingUser, $signerName, $projectId);
             }
 
             return $locked->load(['items' => fn ($items) => $items->where('workspace_id', $locked->workspace_id), 'agreements' => fn ($agreements) => $agreements->where('workspace_id', $locked->workspace_id)->where('client_company_id', $locked->client_company_id), 'agreements.recurringItems' => fn ($items) => $items->where('workspace_id', $locked->workspace_id)]);
         });
+    }
+
+    /**
+     * The client turns a sent proposal down, with a reason if they gave one.
+     * Its request, if any, is locked after it and goes back to review. `$side`
+     * is whose act the request records: a workspace manager may note a decline
+     * the client gave some other way, as they may an acceptance.
+     */
+    public function decline(ClientProposal $proposal, User $decliner, RequestSide $side, ?string $reason): ClientProposal
+    {
+        $reason = $reason === null || trim($reason) === '' ? null : trim($reason);
+
+        return DB::transaction(function () use ($proposal, $decliner, $side, $reason): ClientProposal {
+            $locked = $this->lock($proposal);
+
+            if ($locked->status === ProposalStatus::Declined->value) {
+                if ($locked->decline_reason !== $reason) {
+                    throw new EngagementException('This proposal was already declined with a different reason.');
+                }
+
+                return $this->withItems($locked);
+            }
+            if ($locked->status !== ProposalStatus::Sent->value) {
+                throw new EngagementException('Only sent proposals can be declined.');
+            }
+            if ($this->expiry->isUnsettled($locked)) {
+                throw new ProposalExpired;
+            }
+
+            $request = $this->requests->lockForProposal($locked);
+            $locked->forceFill([
+                'status' => ProposalStatus::Declined->value,
+                'declined_at' => $this->clock->instant(),
+                'declined_by_user_id' => $decliner->id,
+                'decline_reason' => $reason,
+            ])->save();
+            if ($request !== null) {
+                $this->requests->proposalDeclined($request, $decliner, $side, $reason);
+            }
+
+            return $this->withItems($locked);
+        });
+    }
+
+    /**
+     * The workspace takes a proposal back: a sent one the client has not
+     * answered, or a draft it no longer wants, which frees the request the
+     * draft was holding. A withdrawn proposal leaves the client's portal.
+     */
+    public function withdraw(ClientProposal $proposal, User $manager): ClientProposal
+    {
+        return DB::transaction(function () use ($proposal, $manager): ClientProposal {
+            $locked = $this->lock($proposal);
+
+            if ($locked->status === ProposalStatus::Withdrawn->value) {
+                return $this->withItems($locked);
+            }
+            if (! ProposalStatus::from($locked->status)->isOutstanding()) {
+                throw new EngagementException('Only draft or sent proposals can be withdrawn.');
+            }
+            if ($this->expiry->isUnsettled($locked)) {
+                throw new ProposalExpired;
+            }
+
+            $request = $this->requests->lockForProposal($locked);
+            $wasSent = $locked->status === ProposalStatus::Sent->value;
+            $locked->forceFill(['status' => ProposalStatus::Withdrawn->value, 'withdrawn_at' => $this->clock->instant()])->save();
+            if ($request !== null) {
+                $this->requests->proposalWithdrawn($request, $locked, $manager, $wasSent);
+            }
+
+            return $this->withItems($locked);
+        });
+    }
+
+    /**
+     * Store the expiry of a sent proposal past its valid-until day, and return
+     * its request to review. Nothing to do for any other proposal.
+     */
+    public function settleExpiry(ClientProposal $proposal): ClientProposal
+    {
+        return DB::transaction(function () use ($proposal): ClientProposal {
+            $locked = $this->lock($proposal);
+            $request = $this->requests->lockForProposal($locked);
+            if ($this->expiry->settle($locked) && $request !== null) {
+                $this->requests->proposalExpired($request, $locked);
+            }
+
+            return $locked;
+        });
+    }
+
+    private function lock(ClientProposal $proposal): ClientProposal
+    {
+        return ClientProposal::query()->where('workspace_id', $proposal->workspace_id)->where('client_company_id', $proposal->client_company_id)
+            ->tap(Locks::forUpdate())->findOrFail($proposal->id);
+    }
+
+    private function withItems(ClientProposal $proposal): ClientProposal
+    {
+        return $proposal->load(['items' => fn ($items) => $items->where('workspace_id', $proposal->workspace_id)]);
     }
 
     private function assertParents(Workspace $workspace, ClientCompany $company, ?ClientProject $project): void

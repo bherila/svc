@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     ApproveRequestDialog,
     destinationTerms,
+    newEngagementNote,
     proposalUnavailable,
 } from '@/components/requests/approve-request-dialog';
 import { RequestProposalCard } from '@/components/requests/request-proposal-card';
@@ -38,12 +39,15 @@ function proposal(overrides: Partial<Proposal> = {}): Proposal {
         valid_until: '2027-01-31',
         sent_at: '2026-12-12T10:00:00Z',
         accepted_at: null,
+        declined_at: null,
+        decline_reason: null,
         billing: [
             { label: 'Monthly', amount: 55000 },
             { label: 'Fixed fee', amount: 1200000 },
         ],
         url: '/portal/company-1/proposals/proposal-1',
         send: null,
+        withdraw: null,
         ...overrides,
     };
 }
@@ -75,7 +79,10 @@ function where(
     };
 }
 
-function dialog(whereWorkGoes: RequestWhereWorkGoes | null) {
+function dialog(
+    whereWorkGoes: RequestWhereWorkGoes | null,
+    request = detail(),
+) {
     return render(
         <ApproveRequestDialog
             open
@@ -86,7 +93,7 @@ function dialog(whereWorkGoes: RequestWhereWorkGoes | null) {
                 description: 'Approve the work and choose where it goes.',
                 url: `${API}/transition?side=workspace`,
             })}
-            request={detail()}
+            request={request}
             updateUrl={`${API}?side=workspace`}
             assignee={null}
             projectValue="project-public-id-1"
@@ -128,6 +135,24 @@ describe('where the work goes', () => {
         expect(proposalUnavailable(where({ proposal_url: null }))).toBe(
             'This request already has a proposal out. Settle that one first.',
         );
+    });
+
+    it('says whether a new engagement gets a project of its own', async () => {
+        const user = userEvent.setup();
+        expect(newEngagementNote(null)).toContain(
+            'creates a project for the work',
+        );
+        const stays = newEngagementNote('Synthetic portal');
+        expect(stays).toContain('stays on Synthetic portal');
+        expect(stays).not.toContain('creates a project');
+
+        dialog(where(), detail({ project: null }));
+        await user.click(
+            screen.getByRole('radio', {
+                name: 'New engagement — send a proposal',
+            }),
+        );
+        expect(screen.getByText(newEngagementNote(null))).toBeInTheDocument();
     });
 
     it("shows the chosen project's agreement and offers a proposal when it would not pay", async () => {
@@ -337,6 +362,56 @@ describe('request proposal card', () => {
             url: '/api/v1/workspaces/workspace-1/proposals/proposal-1/send',
             data: { expected_version: 'c'.repeat(64), confirm: true },
         });
+    });
+
+    it('lets a manager withdraw one the client has not answered', async () => {
+        const user = userEvent.setup();
+        render(
+            <RequestProposalCard
+                proposal={proposal({
+                    withdraw: {
+                        href: '/api/v1/workspaces/workspace-1/proposals/proposal-1/withdraw',
+                        version: 'c'.repeat(64),
+                    },
+                })}
+                side="workspace"
+            />,
+        );
+
+        await user.click(
+            screen.getByRole('button', { name: 'Withdraw proposal' }),
+        );
+        const confirm = await screen.findByRole('dialog');
+        expect(inertia.visits).toHaveLength(0);
+        await user.click(
+            within(confirm).getByRole('button', { name: 'Withdraw proposal' }),
+        );
+        await waitFor(() => expect(inertia.visits).toHaveLength(1));
+        expect(inertia.visits[0]).toMatchObject({
+            method: 'post',
+            url: '/api/v1/workspaces/workspace-1/proposals/proposal-1/withdraw',
+            data: { expected_version: 'c'.repeat(64), confirm: true },
+        });
+    });
+
+    it('shows why the client declined, without a word too long to fit', () => {
+        const { container } = render(
+            <RequestProposalCard
+                proposal={proposal({
+                    status: 'declined',
+                    declined_at: '2026-12-13T10:00:00Z',
+                    decline_reason: 'SyntheticReason'.repeat(30),
+                })}
+                side="workspace"
+            />,
+        );
+
+        expect(screen.getByText('Declined')).toBeInTheDocument();
+        expect(screen.getByText('Declined because:')).toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Withdraw proposal' }),
+        ).toBeNull();
+        expect(horizontalOverflowRisks(container)).toEqual([]);
     });
 
     it('draws nothing without a proposal, and no link without a URL', () => {

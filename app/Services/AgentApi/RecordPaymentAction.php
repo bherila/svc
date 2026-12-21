@@ -18,6 +18,7 @@ use App\Support\Billing\InvoicePaymentStatus;
 use App\Support\Billing\PaymentRecordingPolicy;
 use App\Support\Billing\ReceivedPaymentData;
 use App\Support\Finance\ReconciliationTarget;
+use App\Support\WorkspaceClock;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
@@ -56,6 +57,7 @@ final class RecordPaymentAction
         private readonly AgentAccess $access,
         private readonly PaymentCollectionGuard $collection,
         private readonly PaymentReconciliationService $reconciliations,
+        private readonly WorkspaceClock $clock,
     ) {}
 
     /** @param array<string, mixed> $payload
@@ -91,7 +93,7 @@ final class RecordPaymentAction
                     'payment.finance_reconciliation.external_transaction_uuid' => ['required_with:payment.finance_reconciliation', 'uuid'],
                     'payment.finance_reconciliation.allocated_amount' => ['required_with:payment.finance_reconciliation', 'integer', 'min:1'],
                 ])->validate()['payment'];
-                $facts = ReceivedPaymentData::from($payload, requireDate: false, includeBookkeeping: true, errorPrefix: 'payment');
+                $facts = ReceivedPaymentData::from($payload, $this->clock->today($workspace), requireDate: false, includeBookkeeping: true, errorPrefix: 'payment');
                 /** @var array{external_system_slug: string, external_transaction_uuid: string, allocated_amount: int|string}|null $allocation */
                 $allocation = $reconciling ? $data['finance_reconciliation'] : null;
                 if ($allocation !== null) {

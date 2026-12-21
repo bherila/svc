@@ -533,6 +533,9 @@ final class AgentMcpServerFactory
         if (array_intersect(['proposals.send', 'proposals.accept'], array_keys($available)) !== []) {
             $mode .= ' Obtain explicit user confirmation before sending or accepting a proposal. Sending publishes it in the client portal without emailing. Acceptance signs and activates an agreement; require an explicit signer name and never infer acceptance from a request to read or create a proposal.';
         }
+        if (array_intersect(['proposals.decline', 'proposals.withdraw'], array_keys($available)) !== []) {
+            $mode .= ' Obtain explicit user confirmation before declining or withdrawing a proposal: neither can be undone, and the client can no longer accept it. Declining is the client\'s answer; send a reason only in the user\'s words, because both sides read it, and never infer a decline.';
+        }
         if (array_intersect(['packages.publish', 'packages.retire'], array_keys($available)) !== []) {
             $mode .= ' Obtain explicit user confirmation before publishing or retiring a service package (packages.publish, packages.retire). Publishing opens a public sign-up page anyone with the link can use; retiring closes the package to new clients.';
         }

@@ -64,6 +64,40 @@ export interface RequestFileUploadCapability extends RequestFileUploadLimits {
     declare_url: string;
     /** `/api/v1` requests.files.upload.complete_batch for this request and side. */
     complete_batch_url: string;
+    /** `/api/v1` requests.files.upload.resume for this request and side. */
+    resume_url: string;
+}
+
+/**
+ * One of the viewer's own uploads that was declared and never finished
+ * (RequestFilesPanel::interruptedUploads). The page offers it again unless
+ * this tab, or another, is still sending it.
+ */
+export interface InterruptedUpload {
+    /** Public id, posted to `resume_url`. */
+    id: string;
+    /** Files declared together: a folder, or one selection. */
+    batch_id: string;
+    /** The folder they were picked from, when they were. */
+    root_name: string | null;
+    /** The viewer's own comment the file is attached to, if any. */
+    comment_id: string | null;
+    relative_path: string;
+    name: string;
+    bytes: number;
+    /** Declared by an agent that knew it; the browser does not declare one. */
+    sha256: string | null;
+    /** Sent in parts, so the parts already stored are kept; otherwise sent again whole. */
+    in_parts: boolean;
+    /** ISO 8601: after this it is abandoned and must be uploaded afresh. */
+    resumable_until: string | null;
+    abort_url: string;
+}
+
+export interface InterruptedUploadsProps {
+    uploads: InterruptedUpload[];
+    /** More than one page lists: they follow once these are settled. */
+    unlisted_count: number;
 }
 
 /** One entry of the download-urls response's `data`. */

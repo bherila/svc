@@ -30,7 +30,7 @@ final class RequestMcpTest extends TestCase
         'requests.list', 'requests.get', 'requests.options', 'requests.create', 'requests.update', 'requests.comment', 'requests.transition',
         'requests.files.download_urls', 'requests.files.upload.declare', 'requests.files.upload.sign_parts',
         'requests.files.upload.complete', 'requests.files.upload.abort', 'requests.files.upload.complete_batch',
-        'requests.files.upload.status',
+        'requests.files.upload.resume', 'requests.files.upload.status',
     ];
 
     protected function setUp(): void

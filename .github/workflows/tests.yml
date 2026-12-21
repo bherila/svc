@@ -64,7 +64,7 @@ jobs:
       - name: Enable pnpm
         run: |
           corepack enable
-          corepack prepare pnpm@12.29.0 --activate
+          corepack prepare pnpm@12.30.1 --activate
       - name: Install dependencies
         run: |
           composer install --no-interaction
@@ -103,7 +103,7 @@ jobs:
       - name: Enable pnpm
         run: |
           corepack enable
-          corepack prepare pnpm@12.29.0 --activate
+          corepack prepare pnpm@12.30.1 --activate
       - name: Install dependencies
         run: |
           composer install --no-interaction
@@ -142,7 +142,7 @@ jobs:
       - name: Enable pnpm
         run: |
           corepack enable
-          corepack prepare pnpm@12.29.0 --activate
+          corepack prepare pnpm@12.30.1 --activate
       - name: Install dependencies
         run: |
           composer install --no-interaction
@@ -181,7 +181,7 @@ jobs:
       - name: Enable pnpm
         run: |
           corepack enable
-          corepack prepare pnpm@12.29.0 --activate
+          corepack prepare pnpm@12.30.1 --activate
       - name: Install dependencies
         run: |
           composer install --no-interaction
@@ -280,7 +280,7 @@ jobs:
         if: ${{ steps.layout_scope.outputs.required == 'true' }}
         run: |
           corepack enable
-          corepack prepare pnpm@12.29.0 --activate
+          corepack prepare pnpm@12.30.1 --activate
       - name: Install dependencies
         if: ${{ steps.layout_scope.outputs.required == 'true' }}
         run: |
@@ -377,7 +377,7 @@ jobs:
         if: ${{ steps.layout_scope.outputs.required == 'true' }}
         run: |
           corepack enable
-          corepack prepare pnpm@12.29.0 --activate
+          corepack prepare pnpm@12.30.1 --activate
       - name: Install dependencies
         if: ${{ steps.layout_scope.outputs.required == 'true' }}
         run: |
@@ -445,7 +445,7 @@ jobs:
       - name: Enable pnpm
         run: |
           corepack enable
-          corepack prepare pnpm@12.29.0 --activate
+          corepack prepare pnpm@12.30.1 --activate
 
       - name: Locate pnpm store
         id: pnpm-store
@@ -698,7 +698,7 @@ jobs:
       - name: Enable pnpm
         run: |
           corepack enable
-          corepack prepare pnpm@12.29.0 --activate
+          corepack prepare pnpm@12.30.1 --activate
 
       - name: Install application and generate ephemeral OAuth keys
         run: |
@@ -863,7 +863,7 @@ jobs:
       - name: Enable pnpm
         run: |
           corepack enable
-          corepack prepare pnpm@12.29.0 --activate
+          corepack prepare pnpm@12.30.1 --activate
 
       - name: Install dependencies
         run: |
@@ -906,7 +906,7 @@ jobs:
       - name: Enable pnpm
         run: |
           corepack enable
-          corepack prepare pnpm@12.29.0 --activate
+          corepack prepare pnpm@12.30.1 --activate
 
       - name: Audit Composer and production pnpm dependencies
         run: php scripts/ci/dependency-audit.php
@@ -975,7 +975,7 @@ jobs:
       - name: Enable pnpm
         run: |
           corepack enable
-          corepack prepare pnpm@12.29.0 --activate
+          corepack prepare pnpm@12.30.1 --activate
 
       - name: Install production Composer dependencies
         run: composer install --no-dev --no-interaction --optimize-autoloader

@@ -148,7 +148,8 @@ final class LocalDirectTransferStore implements DirectTransferStore
     }
 
     /**
-     * Copy each listed part, in order, onto the end of the assembly.
+     * Copy each listed part, in order, onto the end of the assembly, refusing
+     * one whose bytes are not what its tag says.
      *
      * @param  resource  $target
      * @param  list<array{part: int, etag: string}>  $parts
@@ -161,15 +162,39 @@ final class LocalDirectTransferStore implements DirectTransferStore
             if (! is_resource($source)) {
                 throw new TransferRefused("Part {$entry['part']} could not be read.", 500);
             }
-            // @infection-ignore-all Unobservable, as in completeMultipart(): $source is a local of this frame and closes as an exception leaves it. The copy can fail only on an I/O error no unit test can inject portably.
+            // @infection-ignore-all Unobservable, as in completeMultipart(): $source is a local of this frame and closes as an exception leaves it.
             try {
-                if (stream_copy_to_stream($source, $target) === false) {
-                    throw new TransferRefused('The parts could not be joined.', 500);
-                }
+                $md5 = $this->append($source, $target);
             } finally {
                 fclose($source);
             }
+            if (! hash_equals($md5, trim($entry['etag'], '" '))) {
+                // Replaced by another sender as it was tagged or joined. Without its tag it reads as not stored, so it is sent again.
+                $disk->delete($this->partKey($uploadId, $entry['part']).'.etag');
+                throw new TransferRefused("Part {$entry['part']} does not match its entity tag.");
+            }
         }
+    }
+
+    /**
+     * Copy one part onto the end of the assembly; returns the hex MD5 of what was copied.
+     *
+     * @param  resource  $source
+     * @param  resource  $target
+     */
+    private function append($source, $target): string
+    {
+        $context = hash_init('md5');
+        while (! feof($source)) {
+            $chunk = fread($source, self::CHUNK);
+            // @infection-ignore-all A read or a write fails here only on an I/O error no unit test can inject portably.
+            if ($chunk === false || fwrite($target, $chunk) !== strlen($chunk)) {
+                throw new TransferRefused('The parts could not be joined.', 500);
+            }
+            hash_update($context, $chunk);
+        }
+
+        return hash_final($context);
     }
 
     public function abortMultipart(string $key, string $uploadId): void
@@ -179,14 +204,14 @@ final class LocalDirectTransferStore implements DirectTransferStore
         $this->disk()->deleteDirectory($this->multipartDirectory($uploadId));
     }
 
-    public function listParts(string $key, string $uploadId): array
+    public function listParts(string $key, string $uploadId): ?array
     {
         $this->assertKey($key);
         try {
             $this->assertManifest($key, $uploadId);
         } catch (TransferRefused $gone) {
             if ($gone->status === 404) {
-                return [];
+                return null;
             }
 
             throw $gone;
@@ -209,6 +234,12 @@ final class LocalDirectTransferStore implements DirectTransferStore
         usort($parts, static fn (UploadedPart $a, UploadedPart $b): int => $a->part <=> $b->part);
 
         return $parts;
+    }
+
+    /** {@see self::receivePart()} tags a part with the MD5 of what arrived. */
+    public function partTagDigest(): string
+    {
+        return self::TAG_DIGEST_MD5;
     }
 
     /**
@@ -305,9 +336,14 @@ final class LocalDirectTransferStore implements DirectTransferStore
             throw new TransferRefused('A part number is between 1 and 10,000.');
         }
         $partKey = $this->partKey($uploadId, $part);
-        $md5 = $this->copyBounded($body, $partKey.'.incoming', self::MAX_PART_BYTES, 'A part may not be larger than 5 GiB.');
+        // Its own staging name: the same part may be arriving from another sender as well.
+        $incoming = $partKey.'.'.Str::random(16).'.incoming';
+        $md5 = $this->copyBounded($body, $incoming, self::MAX_PART_BYTES, 'A part may not be larger than 5 GiB.');
         $disk = $this->disk();
-        $disk->move($partKey.'.incoming', $partKey);
+        // The old tag goes before the new bytes land: between the two the part has no tag, so it
+        // reads as still arriving, never as new bytes under the tag of the ones they replaced.
+        $disk->delete($partKey.'.etag');
+        $disk->move($incoming, $partKey);
         $etag = self::quoted($md5);
         $disk->put($partKey.'.etag', $etag);
 

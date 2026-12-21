@@ -3,7 +3,10 @@
 namespace App\Support\Billing;
 
 use App\Models\ClientInvoicePayment;
+use App\Services\Billing\InvoiceLifecycleService;
 use App\Services\Billing\MoneyService;
+use App\Support\BusinessDateLimits;
+use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -42,13 +45,27 @@ final readonly class ReceivedPaymentData
     ) {}
 
     /**
+     * A completed payment as its processor reports it.
+     *
+     * Facts the adapter has already checked, not input, so the date limits of
+     * {@see self::rules()} do not apply: a webhook or a sync must not fail on
+     * them. {@see InvoiceLifecycleService::applyPayment()} still decides
+     * whether a payment of that day may be recorded.
+     */
+    public static function fromProvider(int $amount, string $currency, CarbonImmutable $receivedOn, string $method): self
+    {
+        return new self($amount, $currency, $receivedOn->toDateString(), $method, null, InvoicePaymentStatus::Succeeded, null, null, null);
+    }
+
+    /**
      * @param  array<string, mixed>  $input
+     * @param  CarbonImmutable  $today  the workspace's, which limits `received_on`
      * @param  bool  $includeBookkeeping  accept the optional `notes`, `status` and `external_finance_transaction_uuid`
      * @param  bool  $acceptsBodyKey  accept an `idempotency_key` field; API callers send theirs as a header instead
      */
-    public static function from(array $input, bool $requireDate = true, bool $includeBookkeeping = false, ?string $errorPrefix = null, bool $acceptsBodyKey = false): self
+    public static function from(array $input, CarbonImmutable $today, bool $requireDate = true, bool $includeBookkeeping = false, ?string $errorPrefix = null, bool $acceptsBodyKey = false): self
     {
-        $rules = self::rules($requireDate, $includeBookkeeping, $acceptsBodyKey);
+        $rules = self::rules($today, $requireDate, $includeBookkeeping, $acceptsBodyKey);
         if ($errorPrefix === null) {
             $data = Validator::make($input, $rules)->validate();
         } else {
@@ -69,12 +86,13 @@ final readonly class ReceivedPaymentData
     }
 
     /** @return array<string, list<mixed>> */
-    public static function rules(bool $requireDate = true, bool $includeBookkeeping = false, bool $acceptsBodyKey = false): array
+    public static function rules(CarbonImmutable $today, bool $requireDate = true, bool $includeBookkeeping = false, bool $acceptsBodyKey = false): array
     {
+        $dates = BusinessDateLimits::moneyMoved($today);
         $rules = [
             'amount' => ['required', 'integer', 'min:1'],
             'currency' => ['required', 'string', 'regex:/^[A-Z]{3}$/'],
-            'received_on' => [$requireDate ? 'required' : 'nullable', 'date_format:Y-m-d'],
+            'received_on' => [$requireDate ? 'required' : 'nullable', 'date_format:Y-m-d', 'after_or_equal:'.$dates->earliest, 'before_or_equal:'.$dates->latest],
             'method' => ['required', 'string', 'max:'.ClientInvoicePayment::METHOD_MAX_LENGTH],
             'reference' => ['nullable', 'string', 'max:255'],
         ];

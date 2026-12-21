@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { refreshPageProps } from '@/lib/refresh-page-props';
-import type { RequestFileUploadCapability } from '@/types/request-files';
+import type {
+    InterruptedUpload,
+    InterruptedUploadsProps,
+    RequestFileUploadCapability,
+} from '@/types/request-files';
 import { requestUploads } from './upload-store';
-import type { UploadTarget, UploadView } from './upload-store';
+import type { ResumeNotice, UploadTarget, UploadView } from './upload-store';
 
 /** Every upload the tray knows of, or only one request's. Re-renders as they move. */
 export function useUploads(requestId?: string): UploadView[] {
@@ -45,6 +49,86 @@ export function useUploadTarget(
     );
 }
 
+/** How often a page asks whether another tab has let go of an upload. */
+const ELSEWHERE_POLL_MS = 5000;
+
+/**
+ * Of the unfinished uploads the server lists, the ones to offer here: not one
+ * this tab is sending or has dealt with, and apart, the ones another tab of
+ * this browser is sending. Once every listed one is dealt with and the server
+ * had more than it listed, the next are asked for.
+ */
+export function useInterruptedUploads(
+    requestId: string,
+    interrupted: InterruptedUploadsProps | null | undefined,
+): {
+    offered: InterruptedUpload[];
+    elsewhere: InterruptedUpload[];
+    notices: readonly ResumeNotice[];
+} {
+    const engine = requestUploads();
+    const state = useSyncExternalStore(
+        engine.subscribe,
+        engine.getResumeState,
+        engine.getResumeState,
+    );
+    const result = useMemo(() => {
+        const listed = (interrupted?.uploads ?? []).filter(
+            (upload) => !state.claimed.has(upload.id),
+        );
+
+        return {
+            offered: listed.filter((upload) => !state.elsewhere.has(upload.id)),
+            elsewhere: listed.filter((upload) =>
+                state.elsewhere.has(upload.id),
+            ),
+            notices: state.notices.filter(
+                (notice) => notice.requestId === requestId,
+            ),
+        };
+    }, [interrupted, state, requestId]);
+    const listing = (interrupted?.uploads.length ?? 0) > 0;
+    const waiting = result.elsewhere.length > 0;
+
+    useEffect(() => {
+        if (!listing) {
+            return;
+        }
+
+        const refresh = () => void requestUploads().refreshElsewhere();
+        refresh();
+        window.addEventListener('focus', refresh);
+        const poll = waiting
+            ? window.setInterval(refresh, ELSEWHERE_POLL_MS)
+            : null;
+
+        return () => {
+            window.removeEventListener('focus', refresh);
+
+            if (poll !== null) {
+                window.clearInterval(poll);
+            }
+        };
+    }, [listing, waiting]);
+
+    const more =
+        (interrupted?.unlisted_count ?? 0) > 0 &&
+        (interrupted?.uploads ?? []).every(
+            (upload) => state.claimed.get(upload.id) === 'settled',
+        );
+
+    // Asked for once per listing: a listing that comes back unchanged is not asked for again.
+    const listingKey = `${interrupted?.uploads[0]?.id ?? ''}:${interrupted?.unlisted_count ?? 0}`;
+
+    useEffect(() => {
+        if (more) {
+            void refreshPageProps({ only: ['interrupted_uploads'] });
+        }
+    }, [more, listingKey]);
+
+    return result;
+}
+
 /** Asks before the browser leaves the site while files are still going up: a File cannot follow it. */
 export function useUploadLeaveGuard(): void {
     useEffect(() => {
@@ -75,6 +159,7 @@ export function useUploadTargetOf(
                       label,
                       declareUrl: upload.declare_url,
                       completeBatchUrl: upload.complete_batch_url,
+                      resumeUrl: upload.resume_url,
                       limits: upload,
                   },
         [requestId, label, upload],

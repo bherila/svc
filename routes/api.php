@@ -132,6 +132,7 @@ Route::prefix('v1')
         $workspaceOperation('requests.files.upload.complete', [AgentClientRequestController::class, 'completeUpload'])->where('request', $requestRef)->whereUuid('file');
         $workspaceOperation('requests.files.upload.abort', [AgentClientRequestController::class, 'abortUpload'])->where('request', $requestRef)->whereUuid('file');
         $workspaceOperation('requests.files.upload.complete_batch', [AgentClientRequestController::class, 'completeUploads'])->where('request', $requestRef);
+        $workspaceOperation('requests.files.upload.resume', [AgentClientRequestController::class, 'resumeUploads'])->where('request', $requestRef);
         $workspaceOperation('requests.files.upload.status', [AgentClientRequestController::class, 'uploadStatus'])->where('request', $requestRef)->whereUuid('file');
         $workspaceOperation('finance.invoice_lines.list', [AccountingReadController::class, 'lines']);
         $workspaceOperation('finance.cash_income.list', [AccountingReadController::class, 'income']);
@@ -245,6 +246,8 @@ Route::prefix('v1')
         $workspaceOperation('proposals.create', [AgentProposalController::class, 'store']);
         $workspaceOperation('proposals.send', [AgentProposalController::class, 'send'])->whereUuid('proposal');
         $workspaceOperation('proposals.accept', [AgentProposalController::class, 'accept'])->whereUuid('proposal');
+        $workspaceOperation('proposals.decline', [AgentProposalController::class, 'decline'])->whereUuid('proposal');
+        $workspaceOperation('proposals.withdraw', [AgentProposalController::class, 'withdraw'])->whereUuid('proposal');
 
         // Service packages exist only while their product switch is on (API-6, X-1).
         if (ServicePackageOperations::enabled()) {

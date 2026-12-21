@@ -198,8 +198,8 @@ final class RequestProposalTest extends TestCase
 
         $request->refresh();
         $this->assertSame(RequestStatus::Approved, $request->status);
-        // A proposal for no project leaves the request's project as it was.
-        $this->assertNull($request->client_project_id);
+        // A new engagement: RequestEngagementProjectTest covers the project it starts.
+        $this->assertNotNull($request->client_project_id);
         $this->assertSame('Synthetic API Signer', ClientRequestEvent::query()->where('client_request_id', $request->id)->where('type', 'proposal_accepted')->sole()->actor_name);
     }
 

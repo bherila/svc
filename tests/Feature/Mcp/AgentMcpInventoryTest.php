@@ -201,9 +201,11 @@ final class AgentMcpInventoryTest extends TestCase
         'projects.update',
         'proposals.accept',
         'proposals.create',
+        'proposals.decline',
         'proposals.get',
         'proposals.list',
         'proposals.send',
+        'proposals.withdraw',
         'requests.comment',
         'requests.create',
         'requests.files.download_urls',
@@ -211,6 +213,7 @@ final class AgentMcpInventoryTest extends TestCase
         'requests.files.upload.complete',
         'requests.files.upload.complete_batch',
         'requests.files.upload.declare',
+        'requests.files.upload.resume',
         'requests.files.upload.sign_parts',
         'requests.files.upload.status',
         'requests.get',
@@ -306,11 +309,11 @@ final class AgentMcpInventoryTest extends TestCase
                 'cancellation_requests.approve', 'cancellation_requests.decline', 'agreements.schedule_end', 'agreements.undo_scheduled_end'],
             'collaboration_writes_enabled' => ['collaboration.attachments.upload_url', 'collaboration.attachments.visibility.update', 'collaboration.attachments.delete', 'collaboration.topics.create', 'collaboration.topics.update', 'collaboration.topics.delete', 'collaboration.comments.create', 'collaboration.comments.update', 'collaboration.comments.delete', 'shared_projects.tasks.assign', 'shared_projects.comments.create'],
             'project_writes_enabled' => ['projects.create', 'projects.update', 'projects.archive', 'projects.members.update'],
-            'proposal_writes_enabled' => ['proposals.create', 'proposals.send', 'proposals.accept', 'requests.proposal.draft'],
+            'proposal_writes_enabled' => ['proposals.create', 'proposals.send', 'proposals.accept', 'proposals.decline', 'proposals.withdraw', 'requests.proposal.draft'],
             'package_writes_enabled' => ['packages.create', 'packages.update', 'packages.publish', 'packages.retire', 'package_requests.approve', 'package_requests.decline', 'package_requests.erase', 'enrollments.activate', 'package_migrations.schedule', 'package_migrations.cancel'],
             'workspace_writes_enabled' => ['workspaces.create'],
-            'file_writes_enabled' => ['attachments.upload_url', 'attachments.delete', 'attachments.visibility.update', 'collaboration.attachments.upload_url', 'collaboration.attachments.visibility.update', 'collaboration.attachments.delete', 'requests.files.upload.declare', 'requests.files.upload.sign_parts', 'requests.files.upload.complete', 'requests.files.upload.abort', 'requests.files.upload.complete_batch'],
-            'request_writes_enabled' => ['requests.create', 'requests.update', 'requests.comment', 'requests.transition', 'requests.proposal.draft', 'requests.files.upload.declare', 'requests.files.upload.sign_parts', 'requests.files.upload.complete', 'requests.files.upload.abort', 'requests.files.upload.complete_batch'],
+            'file_writes_enabled' => ['attachments.upload_url', 'attachments.delete', 'attachments.visibility.update', 'collaboration.attachments.upload_url', 'collaboration.attachments.visibility.update', 'collaboration.attachments.delete', 'requests.files.upload.declare', 'requests.files.upload.sign_parts', 'requests.files.upload.complete', 'requests.files.upload.abort', 'requests.files.upload.complete_batch', 'requests.files.upload.resume'],
+            'request_writes_enabled' => ['requests.create', 'requests.update', 'requests.comment', 'requests.transition', 'requests.proposal.draft', 'requests.files.upload.declare', 'requests.files.upload.sign_parts', 'requests.files.upload.complete', 'requests.files.upload.abort', 'requests.files.upload.complete_batch', 'requests.files.upload.resume'],
         ];
     }
 
@@ -345,7 +348,7 @@ final class AgentMcpInventoryTest extends TestCase
             app(AgentWithheldTools::class)->for(fn (string $scope): bool => true, true));
     }
 
-    public function test_inventory_retains_all_259_tools_when_every_cutover_is_disabled(): void
+    public function test_inventory_retains_all_262_tools_when_every_cutover_is_disabled(): void
     {
         $this->enableAll();
         $disabled = ['task_planning.labels.create', 'task_planning.labels.update', 'task_planning.labels.archive', 'task_planning.labels.restore', 'task_planning.labels.replace', 'task_planning.dependencies.replace', 'task_planning.contacts.replace', 'task_organization.lists.archive', 'task_organization.lists.create', 'task_organization.lists.reorder', 'task_organization.lists.restore', 'task_organization.lists.update', 'task_organization.tasks.create', 'task_organization.tasks.move', 'task_organization.tasks.reorder', 'time_entries.approve', 'tasks.create', 'tasks.update', 'square.sync', 'invoices.square_reconcile'];
@@ -356,14 +359,14 @@ final class AgentMcpInventoryTest extends TestCase
         config(['agent_api.writes_enabled' => false]);
         $disabled = array_values(array_unique($disabled));
         sort($disabled);
-        $this->assertCount(259, self::TOOLS);
+        $this->assertCount(262, self::TOOLS);
         $this->assertSame(self::TOOLS, $this->inventory());
         $this->assertSame(array_values(array_diff(self::TOOLS, $disabled)), $this->deployed());
         $this->assertSame(array_map(fn (string $name): array => ['name' => $name, 'reason' => 'deployment_disabled'], $disabled),
             app(AgentWithheldTools::class)->for(fn (string $scope): bool => true, true));
     }
 
-    public function test_actual_mcp_discovery_and_context_partition_all_259_tools_after_every_cutover_is_disabled(): void
+    public function test_actual_mcp_discovery_and_context_partition_all_262_tools_after_every_cutover_is_disabled(): void
     {
         $this->enableAll();
         $owner = User::factory()->create();
@@ -497,7 +500,7 @@ final class AgentMcpInventoryTest extends TestCase
             'deferred_backlog.preview', 'invoices.create_deferred_buydown', 'invoices.hold_delivery', 'invoices.release_delivery', 'invoices.add_time', 'invoices.generate_period', 'invoices.preview_period',
             'billing_audit.stale_and_missing', 'billing_schedules.list', 'billing_schedules.get', 'billing_schedules.create', 'billing_schedules.generate',
             'projects.create', 'projects.update', 'projects.archive', 'projects.members.list', 'projects.members.update',
-            'proposals.create', 'proposals.send', 'time_entries.unapprove',
+            'proposals.create', 'proposals.send', 'proposals.withdraw', 'time_entries.unapprove',
             'packages.list', 'packages.get', 'packages.create', 'packages.update', 'packages.publish', 'packages.retire',
             'package_requests.list', 'package_requests.get', 'package_requests.approve', 'package_requests.decline', 'package_requests.erase',
             'enrollments.list', 'enrollments.get', 'enrollments.activate',
@@ -510,7 +513,7 @@ final class AgentMcpInventoryTest extends TestCase
             'square.customers.get', 'square.customers.list', 'square.customers.search', 'square.invoices.get', 'square.invoices.list', 'square.invoices.search', 'square.locations.list', 'square.orders.get', 'square.payments.get', 'square.payments.list', 'square.sync', 'square.mirror.invoices.list', 'square.series.list', 'square.series.get'] as $name) {
             $this->assertSame(['name' => $name, 'reason' => 'role'], $withheld[$name], $name);
         }
-        foreach (['context.get', 'projects.list', 'projects.get', 'tasks.list', 'tasks.get', 'time_entries.list', 'invoices.list', 'invoices.get', 'invoices.pdf', 'proposals.list', 'proposals.get', 'proposals.accept', 'client_services.list', 'client_services.get'] as $name) {
+        foreach (['context.get', 'projects.list', 'projects.get', 'tasks.list', 'tasks.get', 'time_entries.list', 'invoices.list', 'invoices.get', 'invoices.pdf', 'proposals.list', 'proposals.get', 'proposals.accept', 'proposals.decline', 'client_services.list', 'client_services.get'] as $name) {
             $this->assertArrayNotHasKey($name, $withheld->all(), $name);
         }
     }

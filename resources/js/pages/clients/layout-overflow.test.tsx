@@ -262,6 +262,9 @@ describe('client screens under data that does not fit', () => {
                     valid_until: null,
                     sent_at: null,
                     accepted_at: null,
+                    declined_at: '2026-12-13T10:00:00Z',
+                    decline_reason: 'SyntheticReason'.repeat(20),
+                    withdrawn_at: null,
                     total_amount: 10000,
                 }}
                 items={[
@@ -274,6 +277,11 @@ describe('client screens under data that does not fit', () => {
                     },
                 ]}
                 accept_href="/synthetic-accept"
+                decline={{
+                    href: '/synthetic-decline',
+                    version: 'p'.repeat(64),
+                }}
+                withdraw={null}
             />,
         );
 

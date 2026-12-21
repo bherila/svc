@@ -212,6 +212,31 @@ final class UnlinkedProposalAgreementAuditorTest extends TestCase
     }
 
     /**
+     * A lapsed proposal cannot be accepted, so it cannot duplicate anything.
+     *
+     * Its day is its workspace's: at 00:30 UTC on September 4 a proposal valid
+     * until September 3 is still open in Los Angeles and over in UTC, whether
+     * the audit is scoped or not.
+     */
+    public function test_a_proposal_past_its_valid_until_day_is_no_longer_counted_as_sent(): void
+    {
+        $this->travelTo('2026-09-04 00:30:00 UTC');
+        $open = $this->exposedProposalIn('still-open');
+        $open->update(['timezone' => 'America/Los_Angeles']);
+        $lapsed = $this->exposedProposalIn('lapsed');
+        $lapsed->update(['timezone' => 'UTC']);
+        ClientProposal::query()->update(['valid_until' => '2026-09-03']);
+        $auditor = app(UnlinkedProposalAgreementAuditor::class);
+
+        foreach ([[$open, 1, 1], [$lapsed, 0, 1], [null, 1, 2]] as [$workspace, $sent, $proposals]) {
+            $counts = $auditor->count($workspace);
+            $this->assertSame([$proposals, $sent, $sent, $sent, 0],
+                [$counts->proposals, $counts->sentWithoutALinkedAgreement, $counts->withAnUnlinkedAgreementOnTheCompany, $counts->withAnActiveUnlinkedAgreement, $counts->acceptedWithoutALinkedAgreement]);
+            $this->assertSame($sent === 1, $counts->isLive());
+        }
+    }
+
+    /**
      * A clean workspace reports nothing while its neighbour is broken.
      *
      * Asserted separately because a scope that leaked would still pass the test

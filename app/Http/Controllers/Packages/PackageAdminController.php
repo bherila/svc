@@ -16,6 +16,7 @@ use App\Services\Packages\ServicePackageReadService;
 use App\Services\Payments\PaymentConnectionResolver;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Billing\ChargeCadence;
+use App\Support\BusinessDateLimits;
 use App\Support\Packages\CancellationMode;
 use App\Support\Packages\IntakeQuestionKind;
 use App\Support\Packages\Migration\MigrationStatus;
@@ -26,6 +27,7 @@ use App\Support\Packages\PackagePublicUrls;
 use App\Support\Packages\PackageRequestStatus;
 use App\Support\Packages\PackageStatus;
 use App\Support\Packages\PackageTerms;
+use App\Support\WorkspaceClock;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -120,12 +122,13 @@ final class PackageAdminController extends Controller
      * chosen (or suggested), and the endpoint that schedules it. Changes
      * nothing; another date asks this page again.
      */
-    public function move(Request $request, Workspace $workspace, ServicePackage $servicePackage): Response
+    public function move(Request $request, Workspace $workspace, ServicePackage $servicePackage, WorkspaceClock $clock): Response
     {
         $user = $this->manager($request, $workspace);
+        $dates = BusinessDateLimits::agreementTerms($clock->today($workspace));
         $data = $request->validate([
             'from' => ['required', 'string', 'uuid'],
-            'effective_on' => ['nullable', 'string', 'date_format:Y-m-d'],
+            'effective_on' => ['nullable', 'string', 'date_format:Y-m-d', 'after_or_equal:'.$dates->earliest, 'before_or_equal:'.$dates->latest],
         ]);
         $package = $this->reads->find($user, $workspace, $servicePackage->public_id);
 

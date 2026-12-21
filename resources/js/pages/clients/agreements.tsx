@@ -3,6 +3,7 @@ import {
     EngagementAction,
     ProposalDraftForm,
     ScheduleDraftForm,
+    WITHDRAW_DESCRIPTION,
 } from '@/components/agreements/engagement-actions';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import WorkspaceShell from '@/layouts/workspace-shell';
@@ -17,6 +18,8 @@ type Proposal = {
     version: string;
     href: string;
     send_href: string | null;
+    /** Taking back a draft or an unanswered proposal, for a manager. */
+    withdraw: { href: string; version: string } | null;
     title: string;
     status: string;
     total_amount: number;
@@ -154,14 +157,37 @@ export default function ClientAgreements({
                                                     )}
                                                 </p>
                                             </div>
-                                            {proposal.send_href !== null && (
-                                                <EngagementAction
-                                                    href={proposal.send_href}
-                                                    version={proposal.version}
-                                                    label="Send"
-                                                    description="Make this proposal available for client review and acceptance."
-                                                />
-                                            )}
+                                            <div className="flex flex-wrap gap-2 empty:hidden">
+                                                {proposal.send_href !==
+                                                    null && (
+                                                    <EngagementAction
+                                                        href={
+                                                            proposal.send_href
+                                                        }
+                                                        version={
+                                                            proposal.version
+                                                        }
+                                                        label="Send"
+                                                        description="Make this proposal available for client review and acceptance."
+                                                    />
+                                                )}
+                                                {proposal.withdraw !== null && (
+                                                    <EngagementAction
+                                                        href={
+                                                            proposal.withdraw
+                                                                .href
+                                                        }
+                                                        version={
+                                                            proposal.withdraw
+                                                                .version
+                                                        }
+                                                        label="Withdraw"
+                                                        description={
+                                                            WITHDRAW_DESCRIPTION
+                                                        }
+                                                    />
+                                                )}
+                                            </div>
                                         </li>
                                     ))}
                                 </ul>

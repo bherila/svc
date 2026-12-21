@@ -120,10 +120,9 @@ final class SquareCoveredPaymentService
                 if ($refusal !== null) {
                     throw new DomainException($refusal);
                 }
-                $payment = $this->received->recordProvider($workspace, $invoice, ReceivedPaymentData::from([
-                    'amount' => $fact->amount, 'currency' => $fact->currency,
-                    'received_on' => $fact->receivedAt->setTimezone($workspace->timezone)->toDateString(), 'method' => 'square',
-                ]), new ReceivedPaymentProvider('square', $fact->id));
+                $payment = $this->received->recordProvider($workspace, $invoice, ReceivedPaymentData::fromProvider(
+                    $fact->amount, $fact->currency, $fact->receivedAt->setTimezone($workspace->timezone), 'square',
+                ), new ReceivedPaymentProvider('square', $fact->id));
                 // The final current coverage read follows all ledger locks.
                 // A concurrent coverage change rolls the receipt and payment back.
                 $this->records->assertCurrentManager($actor, $workspace);
