@@ -16,7 +16,9 @@ use App\Support\AgentApi\AgentApiVersion;
 use App\Support\AgentApi\AgentWriteCutover;
 use App\Support\AgentApi\ClientMutationRules;
 use App\Support\AgentApi\ExplicitConfirmation;
+use App\Support\BusinessDateLimits;
 use App\Support\Concurrency\Locks;
+use App\Support\WorkspaceClock;
 use Closure;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -42,6 +44,7 @@ final class AgentClientMutationAction
         private readonly CreateClientCompany $createClient,
         private readonly UpdateClientCompany $updateClient,
         private readonly AgreementWorkflow $agreements,
+        private readonly WorkspaceClock $clock,
     ) {}
 
     /** @param array<string, mixed> $payload */
@@ -97,7 +100,7 @@ final class AgentClientMutationAction
     public function createAgreement(User $user, Workspace $workspace, string $oauthClientId, string $key, string $clientId, array $payload): string
     {
         return $this->execute('agreements.create', $user, $workspace, $oauthClientId, $key, ['client_id' => $clientId, ...$payload], function () use ($workspace, $clientId, $payload): string {
-            $data = Validator::make($payload, ClientMutationRules::agreementCreate() + self::versionRules())->validate();
+            $data = Validator::make($payload, ClientMutationRules::agreementCreate($workspace) + self::versionRules())->validate();
 
             $client = ClientCompany::query()->where('workspace_id', $workspace->id)->where('public_id', $clientId)->tap(Locks::forUpdate())->firstOrFail();
             abort_unless(AgentApiVersion::matches($client, $data['expected_version']), 409, 'The client has changed; read it and retry.');
@@ -110,8 +113,9 @@ final class AgentClientMutationAction
     public function updateAgreement(User $user, Workspace $workspace, string $oauthClientId, string $key, string $agreementId, array $payload): string
     {
         return $this->execute('agreements.update', $user, $workspace, $oauthClientId, $key, ['agreement_id' => $agreementId, ...$payload], function () use ($workspace, $agreementId, $payload): string {
-            $data = Validator::make($payload, ClientMutationRules::agreementUpdate() + self::versionRules())->validate();
-            $agreement = ClientAgreement::query()->where('workspace_id', $workspace->id)->where('public_id', $agreementId)->tap(Locks::forUpdate())->firstOrFail();
+            // Read first: the rules admit an out-of-range date the agreement already holds.
+            $agreement = $this->lockedAgreement($workspace, $agreementId);
+            $data = Validator::make($payload, ClientMutationRules::agreementUpdate($workspace, $agreement, $payload) + self::versionRules())->validate();
             abort_unless(AgentApiVersion::matches($agreement, $data['expected_version']), 409, 'The agreement has changed; read it and retry.');
             if (UpdateAgreementRequest::datesRunBackwards($data, $agreement)) {
                 throw ValidationException::withMessages(['ends_on' => 'The agreement cannot end before it starts.']);
@@ -126,12 +130,16 @@ final class AgentClientMutationAction
         return $this->execute('agreements.activate', $user, $workspace, $oauthClientId, $key, ['agreement_id' => $agreementId, 'expected_version' => $expectedVersion], fn (): string => $this->agreements->activate($this->agreement($workspace, $agreementId), $expectedVersion)->public_id);
     }
 
-    public function terminateAgreement(User $user, Workspace $workspace, string $oauthClientId, string $key, string $agreementId, ?string $endsOn, string $expectedVersion): string
+    /** @param mixed $endsOn as it was sent; checked here, after a retry has been answered from its receipt */
+    public function terminateAgreement(User $user, Workspace $workspace, string $oauthClientId, string $key, string $agreementId, mixed $endsOn, string $expectedVersion): string
     {
         return $this->execute('agreements.terminate', $user, $workspace, $oauthClientId, $key, ['agreement_id' => $agreementId, 'ends_on' => $endsOn, 'expected_version' => $expectedVersion], function () use ($workspace, $agreementId, $endsOn, $expectedVersion): string {
-            Validator::make(['ends_on' => $endsOn], ['ends_on' => ['nullable', 'date_format:Y-m-d']])->validate();
+            $agreement = $this->lockedAgreement($workspace, $agreementId);
+            // Ending an agreement on the date it already holds is no new date.
+            $dates = BusinessDateLimits::agreementTerms($this->clock->today($workspace))->orUnchanged($endsOn, $agreement->ends_on?->toDateString());
+            $data = Validator::make(['ends_on' => $endsOn], ['ends_on' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:'.$dates->earliest, 'before_or_equal:'.$dates->latest]])->validate();
 
-            return $this->agreements->terminate($this->agreement($workspace, $agreementId), $endsOn, $expectedVersion)->public_id;
+            return $this->agreements->terminate($agreement, $data['ends_on'], $expectedVersion)->public_id;
         });
     }
 
@@ -181,6 +189,12 @@ final class AgentClientMutationAction
     private function client(Workspace $workspace, string $clientId): ClientCompany
     {
         return ClientCompany::query()->where('workspace_id', $workspace->id)->where('public_id', $clientId)->firstOrFail();
+    }
+
+    /** Held until the write commits, so the dates compared are the ones the write replaces. */
+    private function lockedAgreement(Workspace $workspace, string $agreementId): ClientAgreement
+    {
+        return ClientAgreement::query()->where('workspace_id', $workspace->id)->where('public_id', $agreementId)->tap(Locks::forUpdate())->firstOrFail();
     }
 
     private function agreement(Workspace $workspace, string $agreementId): ClientAgreement

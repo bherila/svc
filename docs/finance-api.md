@@ -332,7 +332,8 @@ Where the facts come from:
 `PUT /api/v1/workspaces/{workspace}/invoice-payments/{payment}/reconciliations/{external-system}/{transaction-uuid}` (`finance.reconciliations.upsert`)
 
 - Accepts `allocated_amount`, `currency`, optional `reconciled_on`, and
-  `is_active`. Other fields are ignored. Through OAuth and MCP `is_active` is
+  `is_active`. Other fields are ignored. `reconciled_on` is from 2000-01-01 to
+  tomorrow on the workspace's calendar, or the date the allocation already has. Through OAuth and MCP `is_active` is
   required: the finance system sends the state it wants now, so a retry that
   arrives late never brings back an allocation withdrawn in between. The finance
   token may still omit it, which keeps an existing allocation's state (a new one

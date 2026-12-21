@@ -7,9 +7,11 @@ use App\Contracts\WorkspaceOwned;
 use App\Models\Concerns\BelongsToWorkspace;
 use App\Models\Concerns\HasPublicId;
 use App\Models\Concerns\IncrementsAgentRevision;
+use App\Support\Engagement\ProposalStatus;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -20,13 +22,18 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property CarbonImmutable|null $valid_until
  * @property CarbonImmutable|null $sent_at
  * @property CarbonImmutable|null $accepted_at
+ * @property CarbonImmutable|null $declined_at
+ * @property CarbonImmutable|null $expired_at
+ * @property CarbonImmutable|null $withdrawn_at
+ * @property int|null $declined_by_user_id
+ * @property string|null $decline_reason
  */
 #[Fillable([
     'public_id', 'workspace_id', 'client_company_id', 'client_project_id', 'created_by_user_id', 'title', 'summary',
     'terms', 'currency', 'is_visible_to_client', 'valid_until', 'status', 'sent_at', 'accepted_at', 'declined_at',
-    'expired_at', 'accepted_by_user_id', 'acceptance_signer_name', 'acceptance_signer_title',
+    'expired_at', 'withdrawn_at', 'accepted_by_user_id', 'acceptance_signer_name', 'acceptance_signer_title', 'declined_by_user_id', 'decline_reason',
 ])]
-#[Hidden(['id', 'workspace_id', 'client_company_id', 'client_project_id', 'created_by_user_id', 'accepted_by_user_id'])]
+#[Hidden(['id', 'workspace_id', 'client_company_id', 'client_project_id', 'created_by_user_id', 'accepted_by_user_id', 'declined_by_user_id'])]
 class ClientProposal extends Model implements WorkspaceOwned
 {
     use BelongsToWorkspace, HasPublicId, IncrementsAgentRevision;
@@ -57,6 +64,7 @@ class ClientProposal extends Model implements WorkspaceOwned
             'accepted_at' => 'immutable_datetime',
             'declined_at' => 'immutable_datetime',
             'expired_at' => 'immutable_datetime',
+            'withdrawn_at' => 'immutable_datetime',
         ];
     }
 
@@ -100,6 +108,38 @@ class ClientProposal extends Model implements WorkspaceOwned
     public function acceptedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'accepted_by_user_id');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function declinedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'declined_by_user_id');
+    }
+
+    /** The status on the workspace's `$today` (`Y-m-d`): what every reader shows. */
+    public function standing(string $today): ProposalStatus
+    {
+        return ProposalStatus::from($this->status)->asOf($this->valid_until?->toDateString(), $today);
+    }
+
+    /**
+     * Proposals whose {@see standing()} on the workspace's `$today` is this
+     * one.
+     *
+     * @param  Builder<ClientProposal>  $query
+     * @return Builder<ClientProposal>
+     */
+    protected function scopeWhereStanding(Builder $query, ProposalStatus $status, CarbonImmutable $today): Builder
+    {
+        $sent = ProposalStatus::Sent->value;
+
+        return match ($status) {
+            ProposalStatus::Sent => $query->where('client_proposals.status', $sent)
+                ->where(fn (Builder $open): Builder => $open->whereNull('client_proposals.valid_until')->orWhere('client_proposals.valid_until', '>=', $today->toDateString())),
+            ProposalStatus::Expired => $query->where(fn (Builder $ended): Builder => $ended->where('client_proposals.status', $status->value)
+                ->orWhere(fn (Builder $lapsed): Builder => $lapsed->where('client_proposals.status', $sent)->where('client_proposals.valid_until', '<', $today->toDateString()))),
+            ProposalStatus::Draft, ProposalStatus::Accepted, ProposalStatus::Declined, ProposalStatus::Withdrawn => $query->where('client_proposals.status', $status->value),
+        };
     }
 
     public function totalAmount(): int

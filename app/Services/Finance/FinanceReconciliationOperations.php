@@ -257,6 +257,25 @@ final class FinanceReconciliationOperations
     }
 
     /**
+     * The day the allocation the target names was reconciled, for checking an
+     * upsert that sends it again. Null when there is none, or the caller may
+     * not write it; {@see upsert()} is what refuses them.
+     */
+    public function reconciledOn(FinanceCaller $caller, Workspace $workspace, ReconciliationTarget $target): ?string
+    {
+        if (! Gate::forUser($caller->user)->allows('manage', $workspace)) {
+            return null;
+        }
+
+        return PaymentReconciliation::query()
+            ->where('workspace_id', $workspace->id)
+            ->where('external_system_slug', $target->externalSystem)
+            ->where('external_transaction_uuid', $target->externalTransactionUuid)
+            ->whereHas('payment', static fn (Builder $payments) => $payments->where('workspace_id', $workspace->id)->where('public_id', $target->paymentPublicId))
+            ->first(['reconciled_on'])?->reconciled_on?->toDateString();
+    }
+
+    /**
      * Create or update the allocation the target names. Only a succeeded
      * payment can be reconciled, in its own currency, and its active
      * allocations never exceed what it is worth net of refunds.

@@ -28,6 +28,12 @@ final class RequestCounts
         return $this->sum(RequestStatus::cases());
     }
 
+    /** These counts with `$count` requests standing in another status than the one they were read in. */
+    public function withMoved(RequestStatus $from, RequestStatus $to, int $count): self
+    {
+        return new self([...$this->byStatus, $from->value => $this->of($from) - $count, $to->value => $this->of($to) + $count]);
+    }
+
     /**
      * @return array{submitted: int, waiting_on_us: int, waiting_on_client: int, in_progress: int}
      */

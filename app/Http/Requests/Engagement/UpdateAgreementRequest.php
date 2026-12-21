@@ -2,7 +2,10 @@
 
 namespace App\Http\Requests\Engagement;
 
+use App\Http\Requests\Concerns\ReadsWorkspaceToday;
 use App\Models\ClientAgreement;
+use App\Models\Workspace;
+use App\Support\BusinessDateLimits;
 use App\Support\Engagement\AgreementTermRules;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
@@ -30,6 +33,26 @@ use Illuminate\Foundation\Http\FormRequest;
  */
 class UpdateAgreementRequest extends FormRequest
 {
+    use ReadsWorkspaceToday;
+
+    private ?ClientAgreement $edited = null;
+
+    /**
+     * The rules of one edit made without a routed form request, as the agent
+     * API makes it: {@see self::rules()} compares the dates sent with those
+     * the agreement holds.
+     *
+     * @param  array<string, mixed>  $input
+     */
+    public static function editing(Workspace $workspace, ClientAgreement $agreement, array $input): self
+    {
+        $request = self::inWorkspace($workspace);
+        $request->edited = $agreement;
+        $request->replace($input);
+
+        return $request;
+    }
+
     public function authorize(): bool
     {
         return true;
@@ -38,18 +61,25 @@ class UpdateAgreementRequest extends FormRequest
     /** @return array<string, list<mixed>> */
     public function rules(): array
     {
+        $agreement = $this->edited ?? $this->route('clientAgreement');
+        $agreement = $agreement instanceof ClientAgreement ? $agreement : null;
+        $dates = BusinessDateLimits::agreementTerms($this->workspaceToday());
+        // The terms form sends both dates back with every edit.
+        $starts = $dates->orUnchanged($this->input('starts_on'), $agreement?->starts_on?->toDateString());
+        $ends = $dates->orUnchanged($this->input('ends_on'), $agreement?->ends_on?->toDateString());
+
         return [
             'title' => ['sometimes', 'required', 'string', 'max:200'],
             // Required when present, for the same reason the create request
             // requires it (#147): `client_agreements.starts_on` is NOT NULL
             // because a null had seven incompatible readings.
-            'starts_on' => ['sometimes', 'required', 'date_format:Y-m-d'],
+            'starts_on' => ['sometimes', 'required', 'date_format:Y-m-d', 'after_or_equal:'.$starts->earliest, 'before_or_equal:'.$starts->latest],
             // The ordering of the two dates is checked in `withValidator`
             // rather than with `after_or_equal:starts_on`, because a request
             // that changes only the end date carries no start for the rule to
             // read - and a rule with nothing to compare against passes
             // anything, including an end date before the start.
-            'ends_on' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+            'ends_on' => ['sometimes', 'nullable', 'date_format:Y-m-d', 'after_or_equal:'.$ends->earliest, 'before_or_equal:'.$ends->latest],
             'billing_cadence' => AgreementTermRules::rule('billing_cadence', 'sometimes', 'required'),
             'currency' => AgreementTermRules::rule('currency', 'sometimes', 'required'),
             'agreement_text' => AgreementTermRules::rule('agreement_text', 'sometimes', 'nullable'),

@@ -201,15 +201,18 @@ export interface RequestShowProps {
 export interface RequestProposalCard {
     id: string;
     title: string;
-    status: string; // stored enum: draft | sent | accepted | declined | expired; print through statusLabel
+    status: string; // stored enum: draft | sent | accepted | declined | expired | withdrawn; print through statusLabel
     total_amount: number; // minor units
     currency: string;
     valid_until: string | null; // Y-m-d
     sent_at: string | null;
     accepted_at: string | null;
+    declined_at: string | null;
+    decline_reason: string | null;
     billing: { label: string; amount: number }[]; // what each billing cadence comes to, minor units
-    url: string | null; // team: the proposal page; client: the page they review and accept it on
+    url: string | null; // team: the proposal page; client: the page they review and answer it on
     send: { url: string; version: string } | null; // /api/v1 proposals.send, for a manager holding a draft
+    withdraw: { href: string; version: string } | null; // /api/v1 proposals.withdraw, for a manager while it is unanswered
 }
 // For one project: the agreement that would bill work added to it.
 export interface RequestWorkDestination {

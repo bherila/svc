@@ -21,6 +21,8 @@ use App\Support\ClientHome\EngagementSummary;
 use App\Support\ClientHome\InvoiceSummary;
 use App\Support\ClientHome\TaskRow;
 use App\Support\ClientHome\TimeEntryRow;
+use App\Support\Engagement\ProposalStatus;
+use App\Support\WorkspaceClock;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
@@ -43,6 +45,7 @@ final class PortalClientHomeQuery
     public function __construct(
         private readonly PortalAccess $portalAccess,
         private readonly PortalInvoiceQuery $invoices,
+        private readonly WorkspaceClock $clock,
     ) {}
 
     public function for(ClientCompany $company, User $viewer): ClientHomeViewModel
@@ -180,11 +183,12 @@ final class PortalClientHomeQuery
             ->orderByDesc('id')
             ->first();
 
+        $today = $this->clock->today($company->workspace);
         $proposal = ClientProposal::query()
             ->where('workspace_id', $company->workspace_id)
             ->where('client_company_id', $company->id)
             ->where('is_visible_to_client', true)
-            ->where('status', 'sent')
+            ->whereStanding(ProposalStatus::Sent, $today)
             ->when($visibleProjectIds !== null, fn (Builder $query): Builder => $query
                 ->where(fn (Builder $scope) => $scope
                     ->whereNull('client_project_id')
@@ -194,7 +198,7 @@ final class PortalClientHomeQuery
             ->first();
 
         $agreementFacts = $agreement === null ? null : AgreementReadPresenter::summary($agreement);
-        $proposalFacts = $proposal === null ? null : AgentProposalPresenter::identity($proposal);
+        $proposalFacts = $proposal === null ? null : AgentProposalPresenter::identity($proposal, $today->toDateString());
 
         return new EngagementSummary(
             agreementTitle: $agreementFacts['title'] ?? null,

@@ -96,7 +96,7 @@ final class PortalReadProjectionTest extends TestCase
         $this->assertNull(AgentTimeEntryPresenter::clientRow($entry, null)['description']);
         $this->assertNull(TimeEntryRow::fromEntry($entry, null, useClientDescription: true)->description);
         $this->assertSame(['id' => 'SYN-TASK', 'title' => 'Synthetic safe task', 'project' => null, 'status' => 'open'], TaskRow::fromTask($task, null)->toArray());
-        $this->assertSame(['id' => 'SYN-PROPOSAL', 'title' => 'Synthetic awaiting proposal', 'status' => 'sent'], AgentProposalPresenter::identity($proposal));
+        $this->assertSame(['id' => 'SYN-PROPOSAL', 'title' => 'Synthetic awaiting proposal', 'status' => 'sent'], AgentProposalPresenter::identity($proposal, '2026-11-15'));
         $this->assertFalse($proposal->relationLoaded('items'));
         $this->assertSame([], DB::getQueryLog());
     }

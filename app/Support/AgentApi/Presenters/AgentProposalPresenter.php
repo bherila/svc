@@ -4,34 +4,50 @@ namespace App\Support\AgentApi\Presenters;
 
 use App\Models\ClientProposal;
 use App\Models\ClientProposalItem;
+use App\Support\Engagement\ProposalStatus;
+use Carbon\CarbonImmutable;
 use LogicException;
 
-/** Pure fields over scoped, already-loaded proposal items. */
+/**
+ * Pure fields over scoped, already-loaded proposal items. `$today` is the
+ * workspace's day (`Y-m-d`), which decides whether a sent proposal has expired
+ * ({@see ProposalStatus::asOf()}).
+ */
 final class AgentProposalPresenter
 {
     /** @return array{id:string,title:string,status:string} */
-    public static function identity(ClientProposal $proposal): array
+    public static function identity(ClientProposal $proposal, string $today): array
     {
-        return ['id' => $proposal->public_id, 'title' => $proposal->title, 'status' => $proposal->status];
+        return ['id' => $proposal->public_id, 'title' => $proposal->title, 'status' => $proposal->standing($today)->value];
     }
 
     /** @return array<string, mixed> */
-    public static function summary(ClientProposal $proposal): array
+    public static function summary(ClientProposal $proposal, string $today): array
     {
         if (! $proposal->relationLoaded('items')) {
             throw new LogicException('Load the scoped proposal items before presenting a proposal.');
         }
 
-        return self::identity($proposal) + ['total_amount' => $proposal->totalAmount(), 'currency' => $proposal->currency];
+        return self::identity($proposal, $today) + ['total_amount' => $proposal->totalAmount(), 'currency' => $proposal->currency];
     }
 
     /** @return array<string, mixed> */
-    public static function details(ClientProposal $proposal, bool $iso8601Timestamps = false): array
+    public static function details(ClientProposal $proposal, string $today, bool $iso8601Timestamps = false): array
     {
-        return self::summary($proposal) + ['summary' => $proposal->summary, 'terms' => $proposal->terms,
+        return self::summary($proposal, $today) + ['summary' => $proposal->summary, 'terms' => $proposal->terms,
             'valid_until' => $proposal->valid_until?->toDateString(),
-            'sent_at' => $iso8601Timestamps ? $proposal->sent_at?->toIso8601String() : $proposal->sent_at?->toISOString(),
-            'accepted_at' => $iso8601Timestamps ? $proposal->accepted_at?->toIso8601String() : $proposal->accepted_at?->toISOString()];
+            'sent_at' => self::moment($proposal->sent_at, $iso8601Timestamps),
+            'accepted_at' => self::moment($proposal->accepted_at, $iso8601Timestamps),
+            'declined_at' => self::moment($proposal->declined_at, $iso8601Timestamps),
+            'decline_reason' => $proposal->decline_reason,
+            'withdrawn_at' => self::moment($proposal->withdrawn_at, $iso8601Timestamps),
+            // Null while a lapsed proposal waits for a write to store its expiry: `status` says expired first.
+            'expired_at' => self::moment($proposal->expired_at, $iso8601Timestamps)];
+    }
+
+    private static function moment(?CarbonImmutable $at, bool $iso8601): ?string
+    {
+        return $iso8601 ? $at?->toIso8601String() : $at?->toISOString();
     }
 
     /** @return array<string, mixed> */

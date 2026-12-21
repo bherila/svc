@@ -66,7 +66,7 @@ final class AgentMcpClientWriteTools
         #[Schema(minLength: 1, maxLength: 255)] string $idempotency_key,
         RequestContext $request,
     ): array {
-        return $this->rest->call('agreements.create', ['workspace' => $workspace_id, 'client' => $client_id], compact('expected_version') + $this->provided($request, array_keys(ClientMutationRules::agreementCreate())), $idempotency_key);
+        return $this->rest->call('agreements.create', ['workspace' => $workspace_id, 'client' => $client_id], compact('expected_version') + $this->provided($request, ClientMutationRules::agreementCreateFields()), $idempotency_key);
     }
 
     /** @return array<string, mixed> */
@@ -77,7 +77,7 @@ final class AgentMcpClientWriteTools
         #[Schema(minLength: 1, maxLength: 255)] string $idempotency_key,
         RequestContext $request,
     ): array {
-        return $this->rest->call('agreements.update', ['workspace' => $workspace_id, 'agreement' => $agreement_id], compact('expected_version') + $this->provided($request, array_keys(ClientMutationRules::agreementUpdate())), $idempotency_key);
+        return $this->rest->call('agreements.update', ['workspace' => $workspace_id, 'agreement' => $agreement_id], compact('expected_version') + $this->provided($request, ClientMutationRules::agreementUpdateFields()), $idempotency_key);
     }
 
     /** @return array<string, mixed> */

@@ -757,6 +757,24 @@ limit is also 100, applied to the tools the session currently lists. Current sch
 `public/openapi/svc-agent-v1.json` and are protected by
 `AgentMcpContractTest`.
 
+### Accepted dates
+
+A business date outside these limits is refused with `422` naming the field, and
+nothing is written. Both ends are inclusive and "today" is the workspace's. The
+same limits hold on the website and in the console, and are stated once, in
+`App\Support\BusinessDateLimits`.
+
+| Dates | From | To |
+| --- | --- | --- |
+| `spent_on`, `received_on`, `reconciled_on` | 2000-01-01 | Tomorrow |
+| `next_run_on`, a proposal's `valid_until`, and `due_date` and `scheduled_issue_date` on `invoices.update_details` and `invoices.correct` | 2000-01-01 | Five years from today |
+| `starts_on` and `ends_on` of an agreement, `effective_on` of a package move | 2000-01-01 | 50 years from today |
+
+A tighter rule still applies where one exists: `received_on` is no later than
+today and no more than two years back, and an end never precedes its start. A
+write to a record already dated outside the limits may send that same date back.
+A payment Stripe or Square reports is not held to this table.
+
 ### #187 read capability matrix
 
 This matrix covers the additive read surface proposed by #187. Every entry
@@ -2098,23 +2116,24 @@ redirects and numeric form revision error.
 
 ### Proposals
 
-The client Agreements tab's proposal draft/send controls, agreement activation
-and billing schedule creation/generation call the canonical REST operations through the
-signed-in browser session. Agreement rename and terms editing use
-`agreements.update`. The server supplies finished URLs and current opaque
-versions; viewer controls are absent. Activation, sending and generation require
-explicit confirmation. An uncertain POST response retains the original payload
-and receipt key for a safe retry; a stale revision refreshes the current page.
-The former seven engagement/schedule mutation routes have been retired. Portal
-proposal acceptance and interactive agreement signatures keep their browser
-flows.
+The client Agreements tab's proposal draft/send/withdraw controls, agreement
+activation and billing schedule creation/generation call the canonical REST
+operations through the signed-in browser session. Agreement rename and terms
+editing use `agreements.update`. The server supplies finished URLs and current
+opaque versions; viewer controls are absent. Activation, sending and generation
+require explicit confirmation. An uncertain POST response retains the original
+payload and receipt key for a safe retry; a stale revision refreshes the current
+page. The former seven engagement/schedule mutation routes have been retired.
+Portal proposal acceptance and interactive agreement signatures keep their
+browser flows; declining one from the portal calls `proposals.decline`.
 
 
 `proposals.list` and `proposals.get` require `proposals:read`. Managers can read
-workspace proposals; portal recipients can read only sent or accepted proposals
-in their own company and project grants. Company-wide proposals remain visible
-to company portal members. Responses include bounded item details, minor-unit
-amounts, an opaque version and a server-generated browser URL.
+workspace proposals; portal recipients can read only sent, accepted, declined or
+expired proposals (never a draft or a withdrawn one) in their own company and
+project grants. Company-wide proposals remain visible to company portal members.
+Responses include bounded item details, minor-unit amounts, an opaque version
+and a server-generated browser URL.
 
 `proposals.create` and `proposals.send` require `proposals:write` and a workspace
 owner/admin. Create locks the company and checks its `expected_version`; optional
@@ -2129,12 +2148,36 @@ record offline acceptance. Acceptance signs and activates the resulting agreemen
 Expired proposals and unsafe agreement links are refused by the same workflow
 used by the website. Direct agreement signing remains an interactive web action.
 
+`proposals.decline` requires `proposals:accept`, the current proposal version and
+`confirm: true`, with an optional `reason` (up to 1,000 characters). It is the
+answer opposite to acceptance and belongs to the same people: portal recipients
+within their project grants, and owner/admins recording an offline answer. Only a
+sent proposal can be declined. The `proposals:accept` scope therefore covers both
+answers, and a token granted it before declining existed may now decline too.
+
+`proposals.withdraw` requires `proposals:write`, a workspace owner/admin, the
+current version and `confirm: true`. It takes back a sent proposal, or discards a
+draft; the client can no longer open it.
+
+Both return a client request waiting on the proposal to `reviewing`, so
+`requests.proposal.draft` can start another. So does expiry: a sent proposal
+whose `valid_until` day has ended in the workspace's time zone reads as
+`expired`, and the next write to it or its request stores that. Accepting,
+declining or withdrawing one is refused with 422, and the refusal itself stores
+the expiry. `expired_at` is when the expiry was stored, so it is null on a
+proposal that has lapsed but not been settled yet.
+
+A proposal's `version` guards writes and is not a change detector: it does not
+move when a proposal lapses by date, only when a write stores that. To notice an
+expiry, read `status`. The same holds for the client request waiting on it.
+
 All proposal writes require a stable idempotency key and both
 `AGENT_API_WRITES_ENABLED` and `AGENT_API_PROPOSAL_WRITES_ENABLED`. Identical
 retries reuse the result and recheck current authorization. A changed body with
-an old key or a stale version returns a conflict. Send and accept lock the
-proposal before checking its version; acceptance then locks its company before
-visibility reads or agreement decisions can establish a database snapshot.
+an old key or a stale version returns a conflict. Send, accept, decline and
+withdraw lock the proposal before checking its version; acceptance then locks
+its company before visibility reads or agreement decisions can establish a
+database snapshot.
 ### Client requests
 
 The client request operations (`docs/client-requests.md`, "REST and MCP") form

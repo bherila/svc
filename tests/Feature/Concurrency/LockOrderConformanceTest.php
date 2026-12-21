@@ -69,6 +69,7 @@ use App\Support\Concurrency\LockResource;
 use App\Support\Expenses\NewExpense;
 use App\Support\Requests\RequestKind;
 use App\Support\Requests\RequestPriority;
+use App\Support\Requests\RequestSide;
 use BWH\Auth\Testing\FakeApplicationInvitations;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
@@ -372,7 +373,9 @@ final class LockOrderConformanceTest extends TestCase
      * A client request's proposal (docs/client-requests.md, "Where the work
      * goes"): drafting locks the request, then writes the proposal; sending
      * and accepting lock the proposal, then the request it answers, before
-     * acceptance reaches the company. On a client of its own, so the
+     * acceptance reaches the company. A request takes a proposal withdrawn as
+     * a draft, declined, withdrawn once sent and left to expire before the one
+     * accepted, each settled in the same order. On a client of its own, so the
      * agreement acceptance creates bills nothing the other drivers price.
      */
     private function driveTheRequestProposal(): void
@@ -381,11 +384,26 @@ final class LockOrderConformanceTest extends TestCase
         $requests = app(RequestWorkflow::class);
         $actor = RequestActor::workspace($this->user);
         $request = $requests->submit($company, $actor, new RequestDetails(RequestKind::Feature, 'Synthetic request', 'Synthetic body', RequestPriority::Normal, $project, null, null));
-        $proposal = $requests->draftProposal($request, $actor, $request->lock_version, fn (): ClientProposal => app(ProposalWorkflow::class)->create(
-            $this->workspace, $company, $project, $this->user,
-            ['title' => 'Synthetic request proposal', 'currency' => 'USD', 'items' => [['description' => 'Synthetic work', 'quantity' => 1, 'unit_amount' => 1000, 'cadence' => 'one_time']]],
-        ));
         $proposals = app(ProposalWorkflow::class);
+        $draft = fn (?string $validUntil = null): ClientProposal => $requests->draftProposal($request->refresh(), $actor, $request->lock_version, fn (): ClientProposal => $proposals->create(
+            $this->workspace, $company, $project, $this->user,
+            ['title' => 'Synthetic request proposal', 'currency' => 'USD', 'valid_until' => $validUntil, 'items' => [['description' => 'Synthetic work', 'quantity' => 1, 'unit_amount' => 1000, 'cadence' => 'one_time']]],
+        ));
+        $proposals->withdraw($draft(), $this->user);
+        $proposals->decline($proposals->send($draft(), $this->user), $this->user, RequestSide::Client, 'Synthetic reason');
+        $proposals->withdraw($proposals->send($draft(), $this->user), $this->user);
+        $today = CarbonImmutable::now($this->workspace->timezone);
+        // One expiry found by an act on the proposal, the next by drafting its replacement.
+        foreach ([true, false] as $settled) {
+            $lapsing = $proposals->send($draft($today->toDateString()), $this->user);
+            $this->travelTo($today->addDay());
+            if ($settled) {
+                $proposals->settleExpiry($lapsing);
+            } else {
+                $proposal = $draft();
+            }
+            $this->travelTo($today);
+        }
         $proposals->accept($proposals->send($proposal, $this->user), $this->user, 'Synthetic signer', null);
     }
 

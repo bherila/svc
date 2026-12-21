@@ -3,6 +3,7 @@
 namespace App\Services\AgentApi\Operations;
 
 use App\Support\AgentApi\ReadView;
+use App\Support\Engagement\ProposalStatus;
 use App\Support\Finance\ProcessorMovementKind;
 use App\Support\Square\SquareIdentifiers;
 
@@ -557,7 +558,7 @@ final class AgentRestDocumentation
             'billing_schedules.create' => [
                 'method' => 'POST',
                 'scopes' => ['billing:write', 'billing:read'],
-                'description' => 'Create a schedule without issuing. next_run_on may not precede the agreement start or fall more than two years before today (422). Refuses a first period overlapping a successor agreement with 422; no automatic proration. expected_version is the parent agreement revision. Workspace managers only.',
+                'description' => 'Create a schedule without issuing. next_run_on may not precede the agreement start or fall more than two years before today or five years after it (422). Refuses a first period overlapping a successor agreement with 422; no automatic proration. expected_version is the parent agreement revision. Workspace managers only.',
                 'parameters' => ['WorkspaceId', 'IdempotencyKey'],
                 'request' => 'BillingScheduleCreateRequest',
                 'response' => 'BillingScheduleMutationResponse',
@@ -1511,6 +1512,15 @@ final class AgentRestDocumentation
                 'response' => 'ProposalResponse',
                 'response_description' => 'Authorized proposal result',
             ],
+            'proposals.decline' => [
+                'method' => 'POST',
+                'scopes' => ['proposals:accept', 'proposals:read'],
+                'description' => 'Explicit confirmation and current proposal version required; an optional reason both sides can read. Authorized company portal recipient within project grants, or workspace manager recording an offline decline. Only a sent proposal; a client request waiting on it goes back to reviewing. Both workflow and proposal write cutovers required.',
+                'parameters' => ['WorkspaceId', self::uuidPath('proposal'), 'IdempotencyKey'],
+                'request' => 'ProposalDeclineRequest',
+                'response' => 'ProposalResponse',
+                'response_description' => 'Authorized proposal result',
+            ],
             'proposals.get' => [
                 'method' => 'GET',
                 'scopes' => ['proposals:read'],
@@ -1526,7 +1536,7 @@ final class AgentRestDocumentation
                 'parameters' => [
                     'WorkspaceId',
                     self::query('company_id', ['type' => 'string', 'format' => 'uuid']),
-                    self::query('status', ['type' => 'string', 'enum' => ['draft', 'sent', 'accepted', 'declined', 'expired']]),
+                    self::query('status', ['type' => 'string', 'enum' => ProposalStatus::values()]),
                     'Limit',
                     'Cursor',
                 ],
@@ -1539,6 +1549,15 @@ final class AgentRestDocumentation
                 'description' => 'Explicit confirmation and current proposal version required. Manager only; marks sent and publishes to client portal, without email. Both workflow and proposal write cutovers required.',
                 'parameters' => ['WorkspaceId', self::uuidPath('proposal'), 'IdempotencyKey'],
                 'request' => 'ProposalSendRequest',
+                'response' => 'ProposalResponse',
+                'response_description' => 'Authorized proposal result',
+            ],
+            'proposals.withdraw' => [
+                'method' => 'POST',
+                'scopes' => ['proposals:write', 'proposals:read'],
+                'description' => 'Explicit confirmation and current proposal version required. Manager only; takes back a sent proposal the client has not answered, or discards a draft, without email. A client request waiting on it goes back to reviewing. Both workflow and proposal write cutovers required.',
+                'parameters' => ['WorkspaceId', self::uuidPath('proposal'), 'IdempotencyKey'],
+                'request' => 'ProposalWithdrawRequest',
                 'response' => 'ProposalResponse',
                 'response_description' => 'Authorized proposal result',
             ],

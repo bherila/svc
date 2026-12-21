@@ -56,7 +56,7 @@ final class AgentOperationRegistryTest extends TestCase
             'invoices.release_delivery', 'invoices.reopen', 'invoices.send', 'invoices.send_reminder', 'invoices.square_cover', 'invoices.square_covered_payment_record', 'invoices.square_link', 'invoices.square_uncover', 'invoices.square_unlink', 'invoices.void',
             'package_migrations.cancel', 'package_migrations.schedule', 'package_requests.approve', 'package_requests.decline', 'package_requests.erase', 'packages.publish', 'packages.retire',
             'payments.correct', 'payments.record', 'payments.refund', 'payments.reverse_refund', 'payments.set_status', 'projects.archive', 'projects.create', 'projects.members.update', 'projects.update',
-            'proposals.accept', 'proposals.send', 'square.import_customer', 'task_organization.lists.archive', 'task_planning.labels.archive', 'time_entries.settle_dispute',
+            'proposals.accept', 'proposals.decline', 'proposals.send', 'proposals.withdraw', 'square.import_customer', 'task_organization.lists.archive', 'task_planning.labels.archive', 'time_entries.settle_dispute',
         ];
         sort($expected);
         $document = AgentOpenApi::checked()->full();

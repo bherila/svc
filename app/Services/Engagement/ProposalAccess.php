@@ -3,12 +3,15 @@
 namespace App\Services\Engagement;
 
 use App\Models\AgentPrincipal;
+use App\Models\ClientCompanyMembership;
 use App\Models\ClientProject;
 use App\Models\ClientProposal;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Authorization\AgentAccess;
 use App\Services\Authorization\PortalAccess;
+use App\Support\Engagement\ProposalStatus;
+use App\Support\Requests\RequestSide;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 
@@ -34,7 +37,7 @@ final class ProposalAccess
         }
         abort_unless($this->access->canViewWorkspace($actor, $workspace), 404);
 
-        return $query->where('is_visible_to_client', true)->whereIn('status', ['sent', 'accepted'])
+        return $query->where('is_visible_to_client', true)->whereIn('status', ProposalStatus::clientReadableValues())
             ->whereExists(fn (QueryBuilder $membership): QueryBuilder => $membership->selectRaw('1')->from('client_company_memberships')
                 ->whereColumn('client_company_memberships.workspace_id', 'client_proposals.workspace_id')
                 ->whereColumn('client_company_memberships.client_company_id', 'client_proposals.client_company_id')->where('user_id', $actor->id))
@@ -42,9 +45,18 @@ final class ProposalAccess
                 $this->portal->constrainProjectQuery(ClientProject::query()->where('workspace_id', $workspace->id), $actor)->select('id')));
     }
 
+    /** Who may answer a proposal - accept or decline it - and read back the answer they gave. */
     public function requireAcceptance(User $actor, Workspace $workspace, ClientProposal $proposal): void
     {
-        abort_unless($proposal->is_visible_to_client && in_array($proposal->status, ['sent', 'accepted'], true), 404);
+        abort_unless($proposal->is_visible_to_client && ProposalStatus::from($proposal->status)->isClientReadable(), 404);
         abort_unless($this->visible($actor, $workspace)->whereKey($proposal->id)->exists(), 404);
+    }
+
+    /** Whose answer this is: the client's own contact, or the workspace noting one the client gave elsewhere. */
+    public function answeringSide(User $actor, ClientProposal $proposal): RequestSide
+    {
+        return ClientCompanyMembership::query()->where('workspace_id', $proposal->workspace_id)
+            ->where('client_company_id', $proposal->client_company_id)->where('user_id', $actor->id)->exists()
+            ? RequestSide::Client : RequestSide::Workspace;
     }
 }

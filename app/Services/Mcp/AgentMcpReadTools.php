@@ -38,7 +38,7 @@ final class AgentMcpReadTools
     ) {}
 
     /** @return array<string,mixed> */
-    public function proposalsList(#[Schema(format: 'uuid')] string $workspace_id, #[Schema(format: 'uuid')] ?string $company_id = null, #[Schema(enum: ['draft', 'sent', 'accepted', 'declined', 'expired'])] ?string $status = null, #[Schema(minimum: 1, maximum: 100)] int $limit = 25, #[Schema(maxLength: 2048)] ?string $cursor = null): array
+    public function proposalsList(#[Schema(format: 'uuid')] string $workspace_id, #[Schema(format: 'uuid')] ?string $company_id = null, #[Schema(enum: ['draft', 'sent', 'accepted', 'declined', 'expired', 'withdrawn'])] ?string $status = null, #[Schema(minimum: 1, maximum: 100)] int $limit = 25, #[Schema(maxLength: 2048)] ?string $cursor = null): array
     {
         $context = $this->workspace($workspace_id, 'proposals:read');
         try {

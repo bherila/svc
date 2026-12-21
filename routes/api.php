@@ -246,6 +246,8 @@ Route::prefix('v1')
         $workspaceOperation('proposals.create', [AgentProposalController::class, 'store']);
         $workspaceOperation('proposals.send', [AgentProposalController::class, 'send'])->whereUuid('proposal');
         $workspaceOperation('proposals.accept', [AgentProposalController::class, 'accept'])->whereUuid('proposal');
+        $workspaceOperation('proposals.decline', [AgentProposalController::class, 'decline'])->whereUuid('proposal');
+        $workspaceOperation('proposals.withdraw', [AgentProposalController::class, 'withdraw'])->whereUuid('proposal');
 
         // Service packages exist only while their product switch is on (API-6, X-1).
         if (ServicePackageOperations::enabled()) {

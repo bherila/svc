@@ -390,7 +390,7 @@ export interface paths {
         /** @description Manager-only bounded billing schedules with opaque current revisions. */
         get: operations['billing_schedules.list'];
         put?: never;
-        /** @description Create a schedule without issuing. next_run_on may not precede the agreement start or fall more than two years before today (422). Refuses a first period overlapping a successor agreement with 422; no automatic proration. expected_version is the parent agreement revision. Workspace managers only. */
+        /** @description Create a schedule without issuing. next_run_on may not precede the agreement start or fall more than two years before today or five years after it (422). Refuses a first period overlapping a successor agreement with 422; no automatic proration. expected_version is the parent agreement revision. Workspace managers only. */
         post: operations['billing_schedules.create'];
         delete?: never;
         options?: never;
@@ -2437,6 +2437,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    '/workspaces/{workspace}/proposals/{proposal}/decline': {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Explicit confirmation and current proposal version required; an optional reason both sides can read. Authorized company portal recipient within project grants, or workspace manager recording an offline decline. Only a sent proposal; a client request waiting on it goes back to reviewing. Both workflow and proposal write cutovers required. */
+        post: operations['proposals.decline'];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     '/workspaces/{workspace}/proposals/{proposal}': {
         parameters: {
             query?: never;
@@ -2464,6 +2481,23 @@ export interface paths {
         put?: never;
         /** @description Explicit confirmation and current proposal version required. Manager only; marks sent and publishes to client portal, without email. Both workflow and proposal write cutovers required. */
         post: operations['proposals.send'];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    '/workspaces/{workspace}/proposals/{proposal}/withdraw': {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Explicit confirmation and current proposal version required. Manager only; takes back a sent proposal the client has not answered, or discards a draft, without email. A client request waiting on it goes back to reviewing. Both workflow and proposal write cutovers required. */
+        post: operations['proposals.withdraw'];
         delete?: never;
         options?: never;
         head?: never;
@@ -2701,7 +2735,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description The workspace side only, and workspace managers only: start a draft proposal for the request's client, prefilled from the request (its title; a summary of its body, needed_by and budget_band), with the billing terms in items (each a description, quantity, unit_amount in minor units and cadence: one_time for a fixed fee, or monthly, quarterly, semi_annual or annual), an optional currency (the client's, else the workspace's) and valid_until. project, one of the client's projects the caller holds, proposes extra work on that project; left out, it is a new engagement. The request links the draft as its proposal, using its current version, and does not move yet: sending the proposal with proposals.send moves a request in triage to proposal_sent, and accepting it (proposals.accept, or the client signing it in the portal) approves the request, on the proposal's project when it names one. One proposal is out at a time: a request whose proposal is still a draft or sent is refused with 422. Answers with the request, whose proposal.web_url is the proposal's page. The proposal itself is read and sent with the proposal tools. A workspace member works the requests of the clients they reach (an owner or admin reaches every client; anyone else through the projects they hold) and reads internal notes; a client's portal contact asks, replies and withdraws on their own company's requests (a contact limited to some projects reaches those projects' requests and the ones they asked) and never reads an internal note or a file on one. A person who is both acts as the workspace unless side=client. Any other request, and any other workspace's, is answered as not found. Requires SVC_CLIENT_REQUESTS_ENABLED; while it is off the operation answers 404. Agent writes also need AGENT_API_WRITES_ENABLED and AGENT_API_REQUEST_WRITES_ENABLED. Agent writes also need AGENT_API_PROPOSAL_WRITES_ENABLED. */
+        /** @description The workspace side only, and workspace managers only: start a draft proposal for the request's client, prefilled from the request (its title; a summary of its body, needed_by and budget_band), with the billing terms in items (each a description, quantity, unit_amount in minor units and cadence: one_time for a fixed fee, or monthly, quarterly, semi_annual or annual), an optional currency (the client's, else the workspace's) and valid_until. project, one of the client's projects the caller holds, proposes extra work on that project; left out, it is a new engagement. The request links the draft as its proposal, using its current version, and does not move yet: sending the proposal with proposals.send moves a request in triage to proposal_sent, and accepting it (proposals.accept, or the client signing it in the portal) approves the request, on the proposal's project when it names one. One proposal is out at a time: a request whose proposal is still a draft or sent is refused with 422, and one whose proposal was declined, was withdrawn (proposals.withdraw, which also discards a draft) or has expired takes a replacement. Answers with the request, whose proposal.web_url is the proposal's page. The proposal itself is read and sent with the proposal tools. A workspace member works the requests of the clients they reach (an owner or admin reaches every client; anyone else through the projects they hold) and reads internal notes; a client's portal contact asks, replies and withdraws on their own company's requests (a contact limited to some projects reaches those projects' requests and the ones they asked) and never reads an internal note or a file on one. A person who is both acts as the workspace unless side=client. Any other request, and any other workspace's, is answered as not found. Requires SVC_CLIENT_REQUESTS_ENABLED; while it is off the operation answers 404. Agent writes also need AGENT_API_WRITES_ENABLED and AGENT_API_REQUEST_WRITES_ENABLED. Agent writes also need AGENT_API_PROPOSAL_WRITES_ENABLED. */
         post: operations['requests.proposal.draft'];
         delete?: never;
         options?: never;
@@ -4519,7 +4553,13 @@ export interface components {
             id: string;
             title: string;
             /** @enum {string} */
-            status: 'draft' | 'sent' | 'accepted' | 'declined' | 'expired';
+            status:
+                | 'draft'
+                | 'sent'
+                | 'accepted'
+                | 'declined'
+                | 'expired'
+                | 'withdrawn';
             total_amount: number;
             currency: string;
             /** Format: date */
@@ -4528,6 +4568,9 @@ export interface components {
             sent_at: string | null;
             /** Format: date-time */
             accepted_at: string | null;
+            /** Format: date-time */
+            declined_at: string | null;
+            decline_reason: string | null;
             web_url: string | null;
         };
         ClientRequestProposalDraftRequest: {
@@ -6995,7 +7038,13 @@ export interface components {
             terms: string | null;
             currency: string;
             /** @enum {string} */
-            status: 'draft' | 'sent' | 'accepted' | 'declined' | 'expired';
+            status:
+                | 'draft'
+                | 'sent'
+                | 'accepted'
+                | 'declined'
+                | 'expired'
+                | 'withdrawn';
             is_visible_to_client: boolean;
             /** Format: date */
             valid_until: string | null;
@@ -7003,6 +7052,17 @@ export interface components {
             sent_at: string | null;
             /** Format: date-time */
             accepted_at: string | null;
+            /** Format: date-time */
+            declined_at: string | null;
+            decline_reason: string | null;
+            /** Format: date-time */
+            withdrawn_at: string | null;
+            /**
+             * Format: date-time
+             * @description When the expiry was stored. Null for a proposal that has lapsed but not been settled by a later write yet: status already reads expired.
+             */
+            expired_at: string | null;
+            /** @description Guards writes: send it as expected_version. It does not change when a proposal lapses by date, so do not use it to detect changes; read status. */
             version: string;
             total_amount: number;
             items: components['schemas']['ProposalItem'][];
@@ -7030,6 +7090,12 @@ export interface components {
             currency: string;
             is_visible_to_client?: boolean;
             items?: components['schemas']['ProposalItemInput'][];
+        };
+        ProposalDeclineRequest: {
+            expected_version: string;
+            /** @constant */
+            confirm: true;
+            reason?: string | null;
         };
         ProposalItem: {
             /** Format: uuid */
@@ -7062,6 +7128,11 @@ export interface components {
             data: components['schemas']['Proposal'];
         };
         ProposalSendRequest: {
+            expected_version: string;
+            /** @constant */
+            confirm: true;
+        };
+        ProposalWithdrawRequest: {
             expected_version: string;
             /** @constant */
             confirm: true;
@@ -19012,7 +19083,13 @@ export interface operations {
         parameters: {
             query?: {
                 company_id?: string;
-                status?: 'draft' | 'sent' | 'accepted' | 'declined' | 'expired';
+                status?:
+                    | 'draft'
+                    | 'sent'
+                    | 'accepted'
+                    | 'declined'
+                    | 'expired'
+                    | 'withdrawn';
                 limit?: components['parameters']['Limit'];
                 cursor?: components['parameters']['Cursor'];
             };
@@ -19065,6 +19142,36 @@ export interface operations {
             default: components['responses']['Error'];
         };
     };
+    'proposals.decline': {
+        parameters: {
+            query?: never;
+            header: {
+                'Idempotency-Key': components['parameters']['IdempotencyKey'];
+            };
+            path: {
+                workspace: components['parameters']['WorkspaceId'];
+                proposal: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                'application/json': components['schemas']['ProposalDeclineRequest'];
+            };
+        };
+        responses: {
+            /** @description Authorized proposal result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['ProposalResponse'];
+                };
+            };
+            default: components['responses']['Error'];
+        };
+    };
     'proposals.get': {
         parameters: {
             query?: never;
@@ -19104,6 +19211,36 @@ export interface operations {
         requestBody: {
             content: {
                 'application/json': components['schemas']['ProposalSendRequest'];
+            };
+        };
+        responses: {
+            /** @description Authorized proposal result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    'application/json': components['schemas']['ProposalResponse'];
+                };
+            };
+            default: components['responses']['Error'];
+        };
+    };
+    'proposals.withdraw': {
+        parameters: {
+            query?: never;
+            header: {
+                'Idempotency-Key': components['parameters']['IdempotencyKey'];
+            };
+            path: {
+                workspace: components['parameters']['WorkspaceId'];
+                proposal: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                'application/json': components['schemas']['ProposalWithdrawRequest'];
             };
         };
         responses: {

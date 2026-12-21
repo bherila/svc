@@ -5,7 +5,6 @@ namespace App\Services\Requests;
 use App\Models\ClientCompany;
 use App\Models\ClientProject;
 use App\Models\ClientProjectMembership;
-use App\Models\ClientProposal;
 use App\Models\ClientRequest;
 use App\Models\ClientRequestComment;
 use App\Models\ClientRequestEvent;
@@ -20,7 +19,6 @@ use App\Support\Requests\OperatorRequestTab;
 use App\Support\Requests\PortalRequestTab;
 use App\Support\Requests\RequestAgentHandoff;
 use App\Support\Requests\RequestBudgetBand;
-use App\Support\Requests\RequestCounts;
 use App\Support\Requests\RequestInboxFilters;
 use App\Support\Requests\RequestKind;
 use App\Support\Requests\RequestPriority;
@@ -61,6 +59,7 @@ final class RequestPages
         private readonly RequestProposals $proposals,
         private readonly RequestWorkDestinations $destinations,
         private readonly AgentAccess $access,
+        private readonly RequestStanding $standing,
     ) {}
 
     public function operatorViewer(User $user, Workspace $workspace): RequestViewer
@@ -89,7 +88,7 @@ final class RequestPages
         // The filters narrow the counts and the tabs with the rows; their choices come from the unfiltered scope.
         ['filters' => $filters, 'scope' => $scope, 'clients' => $clientChoices, 'assignees' => $assigneeChoices]
             = $this->inboxFilters->apply($user, $workspace, $company === null, $scope, $filters);
-        $counts = $this->counts($scope);
+        $counts = $this->standing->counts($scope, $workspace);
         [$rows, $next] = $this->page($scope, $tab->statuses(), $cursor, $workspace, false);
 
         $tabs = [];
@@ -176,7 +175,7 @@ final class RequestPages
     {
         $viewer = $this->portalViewer($user, $company);
         $scope = $this->visibility->forPortal($user, $company);
-        $counts = $this->counts($scope);
+        $counts = $this->standing->counts($scope, $viewer->workspace);
         [$rows, $next] = $this->page($scope, $tab->statuses(), $cursor, $viewer->workspace, true);
         $waiting = $this->rows($scope, PortalRequestTab::Waiting->statuses(), null, $viewer->workspace, true, self::WAITING_LIMIT);
 
@@ -385,7 +384,7 @@ final class RequestPages
      * The approve dialog's billing summary, for whoever {@see seesWhereWorkGoes()}:
      * for each project, the agreement that would bill the work and whether it
      * would pay for it ({@see RequestWorkDestinations}), whether the request
-     * already has a proposal out (draft or sent), and the currency a new one
+     * already has a proposal out ({@see RequestProposals::outstanding()}), and the currency a new one
      * would be in.
      *
      * @param  Collection<int, ClientProject>  $projects  the client's projects the viewer may add work to
@@ -393,31 +392,11 @@ final class RequestPages
      */
     public function workDestinations(ClientRequest $request, ClientCompany $company, Workspace $workspace, Collection $projects): array
     {
-        $outstanding = $request->client_proposal_id !== null && in_array(ClientProposal::query()
-            ->where('workspace_id', $request->workspace_id)
-            ->where('client_company_id', $request->client_company_id)
-            ->whereKey($request->client_proposal_id)
-            ->value('status'), ['draft', 'sent'], true);
-
         return [
             'destinations' => $this->destinations->forProjects($company, $projects),
-            'proposal_outstanding' => $outstanding,
+            'proposal_outstanding' => $this->proposals->outstanding($request),
             'currency' => strtoupper((string) ($company->currency ?? $workspace->default_currency ?? RequestProposals::DEFAULT_CURRENCY)),
         ];
-    }
-
-    /** @param Builder<ClientRequest> $scope */
-    private function counts(Builder $scope): RequestCounts
-    {
-        /** @var array<string, int|string> $rows */
-        $rows = (clone $scope)->toBase()
-            ->select('client_requests.status')
-            ->selectRaw('count(*) as aggregate')
-            ->groupBy('client_requests.status')
-            ->pluck('aggregate', 'status')
-            ->all();
-
-        return new RequestCounts(array_map(static fn (int|string $count): int => (int) $count, $rows));
     }
 
     /**
@@ -445,8 +424,7 @@ final class RequestPages
      */
     private function rows(Builder $scope, array $statuses, ?int $cursor, Workspace $workspace, bool $client, int $limit): Collection
     {
-        return (clone $scope)
-            ->whereIn('client_requests.status', array_map(static fn (RequestStatus $status): string => $status->value, $statuses))
+        $rows = $this->standing->whereStatusIn(clone $scope, $statuses, $workspace)
             ->when($cursor !== null, fn (Builder $query) => $query->where('client_requests.number', '<', $cursor))
             ->with($this->relations($workspace))
             ->withCount(['comments as comment_count' => fn (Builder $comments) => $comments
@@ -455,6 +433,9 @@ final class RequestPages
             ->orderByDesc('client_requests.number')
             ->limit($limit)
             ->get();
+        $this->standing->apply($rows, $workspace);
+
+        return $rows;
     }
 
     /**
@@ -489,7 +470,7 @@ final class RequestPages
 
     private function load(ClientRequest $request, Workspace $workspace, RequestViewer $viewer): ClientRequest
     {
-        return ClientRequest::query()
+        $loaded = ClientRequest::query()
             ->where('client_requests.workspace_id', $workspace->id)
             ->whereKey($request->getKey())
             ->with($this->relations($workspace))
@@ -497,6 +478,9 @@ final class RequestPages
                 ->where('client_request_comments.workspace_id', $workspace->id)
                 ->when($viewer->isClient(), fn (Builder $visible) => $visible->where('client_request_comments.is_internal', false))])
             ->firstOrFail();
+        $this->standing->apply([$loaded], $workspace);
+
+        return $loaded;
     }
 
     /**

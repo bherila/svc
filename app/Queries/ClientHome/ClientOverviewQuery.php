@@ -9,6 +9,7 @@ use App\Models\ClientProject;
 use App\Models\ClientProposal;
 use App\Models\Workspace;
 use App\Support\ClientHome\InvoiceSummary;
+use App\Support\WorkspaceClock;
 
 /**
  * The parts of the client overview that are not revenue figures (docs/ux-overhaul.md
@@ -30,6 +31,8 @@ final class ClientOverviewQuery
 
     /** The latest recorded events, the bound the retired Operations screen used. */
     public const int ACTIVITIES = 100;
+
+    public function __construct(private readonly WorkspaceClock $clock) {}
 
     /**
      * @return array{recent_invoices: list<array<string, mixed>>, projects: list<array<string, mixed>>, proposals: list<array<string, mixed>>, activities: list<array<string, mixed>>}
@@ -85,6 +88,8 @@ final class ClientOverviewQuery
     /** @return list<array<string, mixed>> */
     private function proposals(Workspace $workspace, ClientCompany $company): array
     {
+        $today = $this->clock->today($workspace)->toDateString();
+
         return array_values(ClientProposal::query()
             ->where('workspace_id', $workspace->id)
             ->where('client_company_id', $company->id)
@@ -94,7 +99,7 @@ final class ClientOverviewQuery
             ->map(fn (ClientProposal $proposal): array => [
                 'id' => (string) $proposal->public_id,
                 'title' => (string) $proposal->title,
-                'status' => (string) $proposal->status,
+                'status' => $proposal->standing($today)->value,
                 'sent_at' => $proposal->sent_at?->toDateString(),
                 'href' => route('clients.proposal', [$workspace, $company, $proposal], absolute: false),
             ])

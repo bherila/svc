@@ -16,7 +16,9 @@ A request moves through Submitted, Reviewing, Approved, In progress, Delivered a
 
 ## Proposals
 
-If the work needs its own terms, the team sends you a proposal. It appears in the request's **Proposal** card with what it comes to and how long the offer is valid. Open it to review and accept it. Accepting it approves the request.
+If the work needs its own terms, the team sends you a proposal. It appears in the request's **Proposal** card with what it comes to and how long the offer is valid. Open it to review it, then accept or decline it. Accepting it approves the request.
+
+If you decline, you can say why. The request goes back to Reviewing and the team can send you another proposal. The same happens when the offer's valid-until date passes or the team withdraws it.
 
 ## Replying and withdrawing
 

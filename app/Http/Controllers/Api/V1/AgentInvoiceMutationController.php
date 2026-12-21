@@ -22,6 +22,8 @@ use App\Support\AgentApi\AgentApiVersion;
 use App\Support\AgentApi\ExplicitConfirmation;
 use App\Support\AgentApi\Presenters\AgentInvoicePresenter;
 use App\Support\AgentApi\ReadView;
+use App\Support\BusinessDateLimits;
+use App\Support\WorkspaceClock;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -45,15 +47,18 @@ final class AgentInvoiceMutationController extends Controller
         return response()->json(['data' => $presenter->mutation($workspace, $record)]);
     }
 
-    public function updateDetails(Request $request, Workspace $workspace, string $invoice, AgentAccess $access, InvoiceLifecycleService $lifecycle, AgentInvoicePresenter $presenter, AgentMutationContextFactory $contexts, AgentMutationExecutor $mutations): JsonResponse
+    public function updateDetails(Request $request, Workspace $workspace, string $invoice, AgentAccess $access, InvoiceLifecycleService $lifecycle, WorkspaceClock $clock, AgentInvoicePresenter $presenter, AgentMutationContextFactory $contexts, AgentMutationExecutor $mutations): JsonResponse
     {
         $context = $contexts->from($request);
-        $ids = $mutations->run($context->user, $workspace, $context->oauthClientId, 'invoices.update_details', $context->idempotencyKey, ['invoice_id' => $invoice, 'body' => $request->all()], function () use ($request, $workspace, $invoice, $access, $context, $lifecycle): array {
+        $ids = $mutations->run($context->user, $workspace, $context->oauthClientId, 'invoices.update_details', $context->idempotencyKey, ['invoice_id' => $invoice, 'body' => $request->all()], function () use ($request, $workspace, $invoice, $access, $context, $lifecycle, $clock): array {
             $record = $this->authorizedInvoice($workspace, $invoice, $access, $context->user);
+            $dates = BusinessDateLimits::planned($clock->today($workspace));
+            $due = $dates->orUnchanged($request->input('due_date'), $record->due_date?->toDateString());
+            $scheduled = $dates->orUnchanged($request->input('scheduled_issue_date'), $record->scheduled_issue_date?->toDateString());
             $data = $request->validate([
                 'expected_version' => ['required', 'string', 'size:64'],
-                'due_date' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
-                'scheduled_issue_date' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+                'due_date' => ['sometimes', 'nullable', 'date_format:Y-m-d', 'after_or_equal:'.$due->earliest, 'before_or_equal:'.$due->latest],
+                'scheduled_issue_date' => ['sometimes', 'nullable', 'date_format:Y-m-d', 'after_or_equal:'.$scheduled->earliest, 'before_or_equal:'.$scheduled->latest],
                 'notes' => ['sometimes', 'nullable', 'string', 'max:10000'],
             ]);
             $attributes = Arr::only($data, ['due_date', 'scheduled_issue_date', 'notes']);
@@ -69,16 +74,18 @@ final class AgentInvoiceMutationController extends Controller
         return response()->json(['data' => $presenter->mutation($workspace, $record)]);
     }
 
-    public function correct(Request $request, Workspace $workspace, string $invoice, AgentAccess $access, InvoiceCorrectionService $corrections, AgentInvoicePresenter $presenter, AgentMutationContextFactory $contexts, AgentMutationExecutor $mutations): JsonResponse
+    public function correct(Request $request, Workspace $workspace, string $invoice, AgentAccess $access, InvoiceCorrectionService $corrections, WorkspaceClock $clock, AgentInvoicePresenter $presenter, AgentMutationContextFactory $contexts, AgentMutationExecutor $mutations): JsonResponse
     {
         $context = $contexts->from($request);
-        $ids = $mutations->run($context->user, $workspace, $context->oauthClientId, 'invoices.correct', $context->idempotencyKey, ['invoice_id' => $invoice, 'body' => $request->all()], function () use ($request, $workspace, $invoice, $access, $context, $corrections): array {
+        $ids = $mutations->run($context->user, $workspace, $context->oauthClientId, 'invoices.correct', $context->idempotencyKey, ['invoice_id' => $invoice, 'body' => $request->all()], function () use ($request, $workspace, $invoice, $access, $context, $corrections, $clock): array {
             $record = $this->authorizedInvoice($workspace, $invoice, $access, $context->user);
+            // The correction form sends the stored due date back with every correction.
+            $due = BusinessDateLimits::planned($clock->today($workspace))->orUnchanged($request->input('due_date'), $record->due_date?->toDateString());
             $data = $request->validate([
                 'expected_version' => ['required', 'string', 'size:64'],
                 'reason' => ['required', 'string', 'max:500'],
                 'confirm' => ['required', new ExplicitConfirmation],
-                'due_date' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+                'due_date' => ['sometimes', 'nullable', 'date_format:Y-m-d', 'after_or_equal:'.$due->earliest, 'before_or_equal:'.$due->latest],
                 'lines' => ['sometimes', 'array', 'min:1', 'max:100'],
                 'lines.*' => ['array:id,description,quantity,unit_amount,tax_amount'],
                 'lines.*.id' => ['required', 'uuid', 'distinct'],
