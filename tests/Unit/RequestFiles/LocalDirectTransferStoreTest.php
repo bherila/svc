@@ -533,7 +533,7 @@ final class LocalDirectTransferStoreTest extends TestCase
         $etag = $this->store->receivePart($key, $upload, 1, $this->stream('a'));
         // A tag file saved again by an editor or a copy tool, with a newline.
         $disk->put('_staged/multipart/'.$upload.'/parts/00001.etag', $etag."\n");
-        self::assertSame([['part' => 1, 'etag' => $etag, 'bytes' => 1]], array_map(static fn ($part): array => $part->toArray(), $this->store->listParts($key, $upload)));
+        self::assertSame([['part' => 1, 'etag' => $etag, 'bytes' => 1]], array_map(static fn ($part): array => $part->toArray(), $this->store->listParts($key, $upload) ?? []));
 
         $facts = $this->store->completeMultipart($key, $upload, [['part' => 1, 'etag' => $etag]]);
 
@@ -603,9 +603,77 @@ final class LocalDirectTransferStoreTest extends TestCase
             ['part' => 3, 'etag' => $third, 'bytes' => 3],
         ], array_map(static fn ($part): array => $part->toArray(), $this->store->listParts($key, $upload)));
 
-        // Once completed (or aborted) the upload is gone: nothing to list.
+        // Once completed (or aborted) the upload is gone, which is not the same as holding nothing yet.
         $this->store->abortMultipart($key, $upload);
-        self::assertSame([], $this->store->listParts($key, $upload));
+        self::assertNull($this->store->listParts($key, $upload));
+    }
+
+    /** What lets an uploader who comes back compare a file with the parts already stored. */
+    public function test_a_part_is_tagged_with_the_md5_of_its_bytes_in_quotes(): void
+    {
+        $key = $this->requestFileKey();
+        $upload = $this->store->startMultipart($key, 'video/mp4');
+        $etag = $this->store->receivePart($key, $upload, 1, $this->stream('synthetic part'));
+
+        self::assertSame('md5', $this->store->partTagDigest());
+        self::assertSame('"'.md5('synthetic part').'"', $etag);
+        self::assertSame($etag, array_first($this->store->listParts($key, $upload) ?? [])?->etag);
+    }
+
+    public function test_a_part_sent_again_never_has_the_tag_of_the_bytes_it_replaces(): void
+    {
+        $key = $this->requestFileKey();
+        $upload = $this->store->startMultipart($key, 'video/mp4');
+        $old = $this->store->receivePart($key, $upload, 1, $this->stream('old'));
+        $fake = Storage::disk('svc_request_files');
+        $watched = new class($fake->getDriver(), $fake->getAdapter(), $fake->getConfig()) extends FilesystemAdapter
+        {
+            /** @var list<array{from: string, tagged: bool}> */
+            public array $moves = [];
+
+            public function move($from, $to): bool
+            {
+                $this->moves[] = ['from' => $from, 'tagged' => $this->exists($to.'.etag')];
+
+                return parent::move($from, $to);
+            }
+        };
+        Storage::set('svc_request_files', $watched);
+
+        $new = $this->store->receivePart($key, $upload, 1, $this->stream('new'));
+        $this->store->receivePart($key, $upload, 1, $this->stream('new'));
+
+        self::assertCount(2, $watched->moves);
+        self::assertSame([false, false], array_column($watched->moves, 'tagged'), 'The old tag is gone before the new bytes are in place.');
+        // Two senders of one part never write into the same staged file.
+        self::assertNotSame($watched->moves[0]['from'], $watched->moves[1]['from']);
+        self::assertMatchesRegularExpression('#/parts/00001\.[A-Za-z0-9]{16}\.incoming\z#', $watched->moves[0]['from']);
+        self::assertNotSame($old, $new);
+        self::assertSame([['part' => 1, 'etag' => $new, 'bytes' => 3]], array_map(static fn ($part): array => $part->toArray(), $this->store->listParts($key, $upload) ?? []));
+    }
+
+    public function test_a_part_whose_bytes_are_not_its_tags_is_refused_as_it_is_joined_and_no_longer_listed(): void
+    {
+        $key = $this->requestFileKey();
+        $upload = $this->store->startMultipart($key, 'video/mp4');
+        $first = $this->store->receivePart($key, $upload, 1, $this->stream('aaa'));
+        $second = $this->store->receivePart($key, $upload, 2, $this->stream('bbb'));
+        // Two senders at once: one's bytes landed, the other's tag was written over them.
+        Storage::disk('svc_request_files')->put('_staged/multipart/'.$upload.'/parts/00002', 'xyz');
+
+        try {
+            $this->store->completeMultipart($key, $upload, [['part' => 1, 'etag' => $first], ['part' => 2, 'etag' => $second]]);
+            self::fail('Expected the completion to be refused.');
+        } catch (TransferRefused $refused) {
+            self::assertSame('Part 2 does not match its entity tag.', $refused->getMessage());
+        }
+
+        self::assertNull($this->store->head($key));
+        self::assertSame([1], array_map(static fn ($part): int => $part->part, $this->store->listParts($key, $upload) ?? []));
+        // Sent again, it completes.
+        $second = $this->store->receivePart($key, $upload, 2, $this->stream('bbb'));
+        self::assertSame(6, $this->store->completeMultipart($key, $upload, [['part' => 1, 'etag' => $first], ['part' => 2, 'etag' => trim($second, '"')]])->bytes);
+        self::assertSame('aaabbb', Storage::disk('svc_request_files')->get($key));
     }
 
     public function test_another_keys_upload_lists_nothing(): void
@@ -615,8 +683,8 @@ final class LocalDirectTransferStoreTest extends TestCase
         $this->store->receivePart($key, $upload, 1, $this->stream('a'));
 
         // As S3 answers NoSuchUpload: the parts are not this key's to see.
-        self::assertSame([], $this->store->listParts($this->requestFileKey(), $upload));
-        self::assertCount(1, $this->store->listParts($key, $upload));
+        self::assertNull($this->store->listParts($this->requestFileKey(), $upload));
+        self::assertCount(1, $this->store->listParts($key, $upload) ?? []);
     }
 
     public function test_stale_staging_is_swept_and_recent_staging_kept(): void
@@ -672,7 +740,7 @@ final class LocalDirectTransferStoreTest extends TestCase
             ['part' => 1, 'etag' => $first, 'bytes' => 1],
             ['part' => 2, 'etag' => $second, 'bytes' => 2],
             ['part' => 10, 'etag' => $tenth, 'bytes' => 3],
-        ], array_map(static fn ($part): array => $part->toArray(), $this->store->listParts($key, $upload)));
+        ], array_map(static fn ($part): array => $part->toArray(), $this->store->listParts($key, $upload) ?? []));
     }
 
     /** Stale means written before the cutoff: something written in the cutoff's own second is kept. */
