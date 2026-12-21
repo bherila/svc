@@ -11,7 +11,7 @@ let systemMedia: MediaQueryList | null = null;
 let systemMediaListener: (() => void) | null = null;
 let storageListener: ((event: StorageEvent) => void) | null = null;
 
-export function isAppearance(value: string | null): value is Appearance {
+export function isAppearance(value: unknown): value is Appearance {
     return value === 'light' || value === 'dark' || value === 'system';
 }
 
