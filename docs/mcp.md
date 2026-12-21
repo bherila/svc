@@ -757,6 +757,24 @@ limit is also 100, applied to the tools the session currently lists. Current sch
 `public/openapi/svc-agent-v1.json` and are protected by
 `AgentMcpContractTest`.
 
+### Accepted dates
+
+A business date outside these limits is refused with `422` naming the field, and
+nothing is written. Both ends are inclusive and "today" is the workspace's. The
+same limits hold on the website and in the console, and are stated once, in
+`App\Support\BusinessDateLimits`.
+
+| Dates | From | To |
+| --- | --- | --- |
+| `spent_on`, `received_on`, `reconciled_on` | 2000-01-01 | Tomorrow |
+| `next_run_on`, a proposal's `valid_until`, and `due_date` and `scheduled_issue_date` on `invoices.update_details` and `invoices.correct` | 2000-01-01 | Five years from today |
+| `starts_on` and `ends_on` of an agreement, `effective_on` of a package move | 2000-01-01 | 50 years from today |
+
+A tighter rule still applies where one exists: `received_on` is no later than
+today and no more than two years back, and an end never precedes its start. A
+write to a record already dated outside the limits may send that same date back.
+A payment Stripe or Square reports is not held to this table.
+
 ### #187 read capability matrix
 
 This matrix covers the additive read surface proposed by #187. Every entry
