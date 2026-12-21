@@ -32,19 +32,18 @@ final class RequestStanding
      */
     public function whereStatusIn(Builder $requests, array $statuses, Workspace $workspace): Builder
     {
-        $stored = array_map(static fn (RequestStatus $status): string => $status->value, $statuses);
         $waiting = in_array(RequestStatus::ProposalSent, $statuses, true);
         $returned = in_array(RequestWorkflow::afterProposalFellThrough(RequestStatus::ProposalSent), $statuses, true);
         // Both or neither: where a lapsed one is counted makes no difference.
         if ($waiting === $returned) {
-            return $requests->whereIn('client_requests.status', $stored);
+            return $requests->whereIn('client_requests.status', $statuses);
         }
         if ($returned) {
-            return $requests->where(fn (Builder $any): Builder => $any->whereIn('client_requests.status', $stored)
+            return $requests->where(fn (Builder $any): Builder => $any->whereIn('client_requests.status', $statuses)
                 ->orWhere(fn (Builder $lapsed): Builder => $this->lapsed($lapsed, $workspace)));
         }
 
-        return $requests->whereIn('client_requests.status', $stored)
+        return $requests->whereIn('client_requests.status', $statuses)
             ->whereNot(fn (Builder $lapsed): Builder => $this->lapsed($lapsed, $workspace));
     }
 

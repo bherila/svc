@@ -47,6 +47,8 @@ final class ProposalStandingTest extends TestCase
         }
         $this->assertSame(['draft' => true, 'sent' => true, 'accepted' => false, 'declined' => false, 'expired' => false, 'withdrawn' => false], $outstanding);
         // A client never reads a draft, nor one taken back.
+        $this->assertTrue(ProposalStatus::Declined->isClientReadable());
+        $this->assertFalse(ProposalStatus::Withdrawn->isClientReadable());
         $this->assertSame(['sent', 'accepted', 'declined', 'expired'], ProposalStatus::clientReadableValues());
         $this->assertSame(['draft', 'sent', 'accepted', 'declined', 'expired', 'withdrawn'], ProposalStatus::values());
     }
@@ -115,6 +117,22 @@ final class ProposalStandingTest extends TestCase
 
         $this->assertSame([], DB::getQueryLog());
         $this->assertSame([RequestStatus::Reviewing, RequestStatus::ProposalSent], [$reviewing->status, $unlinked->status]);
+    }
+
+    public function test_requests_waiting_on_a_proposal_are_looked_up_together_by_their_own_proposals(): void
+    {
+        $this->travelTo(Carbon::parse('2027-03-21 03:00:00'));
+        $requests = [];
+        foreach ([['proposal_sent', 3], ['proposal_sent', 5], ['reviewing', 8]] as [$status, $proposal]) {
+            $requests[] = (new ClientRequest)->setRawAttributes(['status' => $status, 'client_proposal_id' => $proposal], true);
+        }
+
+        // Pretending answers every query with nothing, so no database is asked.
+        $queries = DB::pretend(static fn () => (new RequestStanding)->apply($requests, (new Workspace)->forceFill(['id' => 7, 'timezone' => 'UTC'])));
+
+        $this->assertCount(1, $queries);
+        $this->assertStringEndsWith('client_proposals.id in (3, 5)', str_replace(['"', '`'], '', $queries[0]['query']));
+        $this->assertSame([RequestStatus::ProposalSent, RequestStatus::ProposalSent, RequestStatus::Reviewing], array_column($requests, 'status'));
     }
 
     private function proposal(string $status, ?string $validUntil, string $timezone): ClientProposal
