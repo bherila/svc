@@ -71,7 +71,7 @@ final class LateWork
                 fn (ClientInvoice $invoice): bool => $this->covers($invoice, $entry)
                     && ($ownership->divides($entry->client_project_id) || $this->arrivedAfter($entry, $invoice, $positions)),
             ))
-            ->map(static fn (ClientTimeEntry $entry): int => (int) $entry->id)
+            ->map(static fn (ClientTimeEntry $entry): int => $entry->id)
             ->all());
     }
 
@@ -84,26 +84,24 @@ final class LateWork
      * row arrived after its draft was created.
      *
      * @param  Builder<ClientTimeEntry>  $work
-     * @return list<int>
+     * @return Collection<int, ClientTimeEntry>
      */
-    public function leftOff(Builder $work, ClientAgreement $agreement): array
+    public function leftOff(Builder $work, ClientAgreement $agreement): Collection
     {
         $charged = $this->charged($agreement)->get(['service_period_start', 'service_period_end', 'issued_at', 'billing_eligibility_event_id', 'pricing_basis', 'created_at']);
         $entries = $work->where('workspace_id', $agreement->workspace_id)->where('client_company_id', $agreement->client_company_id)
-            ->get(['id', 'client_project_id', 'worked_on', 'created_at', 'approved_at', 'billing_eligibility_event_id']);
+            ->get(['id', 'public_id', 'minutes', 'client_project_id', 'worked_on', 'created_at', 'approved_at', 'billing_eligibility_event_id']);
         $ownership = app(ProjectWorkOwnershipReader::class)->forAgreement($agreement);
         $positions = $this->positions($agreement, $entries, $charged);
 
-        return array_values($entries
+        return $entries
             ->filter(function (ClientTimeEntry $entry) use ($charged, $ownership, $positions): bool {
                 $covering = $charged->filter(fn (ClientInvoice $invoice): bool => $this->covers($invoice, $entry));
 
                 return ! $ownership->divides($entry->client_project_id)
                     && ! $covering->contains(fn (ClientInvoice $invoice): bool => $this->arrivedAfter($entry, $invoice, $positions))
                     && $covering->contains(fn (ClientInvoice $invoice): bool => $this->unpricedOn($entry, $invoice));
-            })
-            ->map(static fn (ClientTimeEntry $entry): int => (int) $entry->id)
-            ->all());
+            })->values();
     }
 
     private function unpricedOn(ClientTimeEntry $entry, ClientInvoice $invoice): bool

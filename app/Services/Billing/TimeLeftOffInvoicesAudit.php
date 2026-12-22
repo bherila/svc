@@ -30,33 +30,26 @@ final class TimeLeftOffInvoicesAudit
         $found = [];
         foreach ($this->agreements($workspace) as $agreement) {
             $work = $this->unbilled($workspace)->where('client_company_id', $agreement->client_company_id)->forAgreementScope($agreement);
-            $ids = $this->lateWork->leftOff($this->lateWork->billableHere(
+            $left = $this->lateWork->leftOff($this->lateWork->billableHere(
                 $work,
                 $this->handovers->tookOverOn($workspace->id, $agreement),
                 $this->handovers->handedOverAfter($workspace->id, $agreement),
             ), $agreement);
-            foreach ($ids as $id) {
-                $found[$id] ??= $agreement->public_id;
+            foreach ($left as $entry) {
+                $found[$entry->id] = [
+                    'time_entry_id' => $entry->public_id, 'agreement_id' => $agreement->public_id,
+                    'worked_on' => $entry->worked_on->toDateString(), 'minutes' => $entry->minutes,
+                ];
             }
         }
         ksort($found);
 
-        $minutes = 0;
-        $listed = [];
-        foreach (array_chunk(array_keys($found), 500) as $ids) {
-            foreach (ClientTimeEntry::query()->where('workspace_id', $workspace->id)->whereKey($ids)->orderBy('id')
-                ->get(['id', 'public_id', 'worked_on', 'minutes']) as $entry) {
-                $minutes += $entry->minutes;
-                if (count($listed) < self::LISTED) {
-                    $listed[] = [
-                        'time_entry_id' => $entry->public_id, 'agreement_id' => $found[$entry->id],
-                        'worked_on' => $entry->worked_on->toDateString(), 'minutes' => $entry->minutes,
-                    ];
-                }
-            }
-        }
-
-        return ['count' => count($found), 'minutes' => $minutes, 'time_entries' => $listed, 'truncated' => count($found) > count($listed)];
+        return [
+            'count' => count($found),
+            'minutes' => array_sum(array_column($found, 'minutes')),
+            'time_entries' => array_slice($found, 0, self::LISTED),
+            'truncated' => count($found) > self::LISTED,
+        ];
     }
 
     /**

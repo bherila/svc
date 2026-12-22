@@ -12,6 +12,7 @@ use App\Models\Workspace;
 use App\Services\Billing\BillingEligibilityOrder;
 use App\Services\Billing\ClientInvoicingService;
 use App\Services\Billing\InvoiceLifecycleService;
+use App\Services\Billing\LateWork;
 use App\Services\Billing\TimeLeftOffInvoicesAudit;
 use App\Services\Billing\WorkLeftOffAtIssue;
 use App\Support\Billing\AgreementWorkScope;
@@ -118,7 +119,7 @@ final class WorkLeftOffAtIssueTest extends TestCase
         } catch (PricingBasisChanged) {
             $this->assertSame('draft', $later->fresh()?->status);
         }
-        $rebuilt = app(ClientInvoicingService::class)->regenerateDraftInvoice($later->fresh() ?? $later);
+        $rebuilt = app(ClientInvoicingService::class)->regenerateDraftInvoice($later->refresh());
         $this->assertInstanceOf(ClientInvoice::class, $rebuilt);
         $this->assertSame([$rebuilt->id], $this->carrying($arrived));
         $this->assertSame('issued', $this->issue($rebuilt)->status);
@@ -333,6 +334,61 @@ final class WorkLeftOffAtIssueTest extends TestCase
         DB::table('client_time_entries')->where('id', $entry->id)->update(['created_at' => $created, 'approved_at' => $approved, 'billing_eligibility_event_id' => null]);
 
         $this->assertSame($missed ? 1 : 0, app(TimeLeftOffInvoicesAudit::class)->report($this->workspace)['count']);
+    }
+
+    /** Listed in the order it was logged, whichever agreement it belongs to. */
+    public function test_the_audit_lists_the_work_of_several_agreements_in_one_order(): void
+    {
+        $second = ClientProject::query()->create(['workspace_id' => $this->workspace->id, 'client_company_id' => $this->company->id, 'name' => 'Synthetic second project']);
+        $agreements = [$this->agreement(['client_project_id' => $this->project->id]), $this->agreement(['client_project_id' => $second->id])];
+        $drafts = array_map(fn (ClientAgreement $agreement): ClientInvoice => $this->generate($agreement, '2026-02-01'), $agreements);
+        $earlier = $this->hours('2026-01-20', ['client_project_id' => $second->id]);
+        $later = $this->hours('2026-01-20');
+        foreach ($drafts as $draft) {
+            $this->issue($draft);
+        }
+        foreach ([$earlier, $later] as $entry) {
+            ClientTimeEntry::query()->whereKey($entry->id)->update(['billing_eligibility_event_id' => $entry->billing_eligibility_event_id]);
+        }
+
+        $listed = app(TimeLeftOffInvoicesAudit::class)->report($this->workspace)['time_entries'];
+
+        $this->assertSame(
+            [[$earlier->public_id, $agreements[1]->public_id], [$later->public_id, $agreements[0]->public_id]],
+            array_map(static fn (array $row): array => [$row['time_entry_id'], $row['agreement_id']], $listed),
+        );
+    }
+
+    public function test_nothing_to_look_at_reads_and_locks_nothing_more(): void
+    {
+        $agreement = $this->agreement();
+        $draft = $this->generate($agreement, '2026-02-01');
+        $reads = function (callable $ask): string {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $this->assertCount(0, $ask());
+            DB::disableQueryLog();
+
+            return implode("\n", array_column(DB::getQueryLog(), 'query'));
+        };
+
+        // No hour arrived, so no other invoice's allocations are locked.
+        $this->assertStringNotContainsString('from "client_invoice_line_time_entries"', $reads(fn () => app(WorkLeftOffAtIssue::class)
+            ->lock($draft, $agreement, [], collect([$agreement]), new AgreementWorkScope(null))));
+        // No period is charged, so no time is read to look for late work.
+        $this->assertStringNotContainsString('from "client_time_entries"', $reads(fn () => app(LateWork::class)
+            ->ids(ClientTimeEntry::query(), $agreement, Carbon::parse('2026-03-01'))));
+    }
+
+    public function test_a_draft_with_no_period_is_not_the_last_to_bill(): void
+    {
+        $agreement = $this->agreement(['ends_on' => '2026-01-31']);
+        $last = fn (?string $end): bool => app(WorkLeftOffAtIssue::class)->isLastToBill(
+            (new ClientInvoice)->forceFill(['workspace_id' => $this->workspace->id, 'service_period_end' => $end]), $agreement, collect([$agreement]),
+        );
+
+        $this->assertTrue($last('2026-01-31'));
+        $this->assertFalse($last(null));
     }
 
     public function test_the_audit_leaves_work_to_the_agreement_that_bills_it(): void
