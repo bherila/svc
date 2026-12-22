@@ -23,7 +23,8 @@ use Illuminate\Support\Facades\DB;
  * The issue therefore records it as eligible after the issue itself, and it rolls
  * forward as late work does. When the agreement ends within the draft's period
  * there is no later draft to take it, and the issue is refused instead: the
- * regenerated draft charges it.
+ * regenerated draft charges it. That holds for an hour dated in an earlier period
+ * too, which is late already and would wait for a draft that never comes.
  *
  * Only rows with a recorded eligibility event move. An imported row has none, and
  * may have been billed in the system it came from.
@@ -37,8 +38,9 @@ final class WorkLeftOffAtIssue
     ) {}
 
     /**
-     * Read with row locks at the time phase, after the draft's lines and before
-     * the company, and held until the issue commits.
+     * Work through the period's end, earlier periods' included, that arrived
+     * after the draft was priced. Read with row locks at the time phase, after the
+     * draft's lines and before the company, and held until the issue commits.
      *
      * @param  list<int>  $lineIds  the draft's locked lines: time added to them by hand is charged here
      * @param  SupportCollection<int, ClientAgreement>  $segments  the client's agreements, locked
@@ -59,7 +61,6 @@ final class WorkLeftOffAtIssue
             ->where('client_company_id', $draft->client_company_id)
             ->where('id', '>', $basis->upTo)
             ->whereNotNull('billing_eligibility_event_id')
-            ->whereDate('worked_on', '>=', $draft->service_period_start->toDateString())
             ->whereDate('worked_on', '<=', $draft->service_period_end->toDateString())
             ->tap(fn (Builder $work) => $scope->constrain($work, 'client_project_id', 'worked_on', 'id'))
             ->tap(fn (Builder $work) => $this->lateWork->billableHere($work, $tookOver, $handedOver))
@@ -80,6 +81,19 @@ final class WorkLeftOffAtIssue
     }
 
     /**
+     * Would issuing leave work that no later draft of the agreement could take?
+     * Work already charged on another invoice is not waiting for one.
+     *
+     * @param  Collection<int, ClientTimeEntry>  $arrived
+     * @param  SupportCollection<int, ClientAgreement>  $segments  the client's agreements, locked
+     */
+    public function strands(Collection $arrived, ClientInvoice $draft, ClientAgreement $agreement, SupportCollection $segments): bool
+    {
+        return $arrived->contains(fn (ClientTimeEntry $entry): bool => $entry->status === 'approved')
+            && $this->isLastToBill($draft, $agreement, $segments);
+    }
+
+    /**
      * Does the agreement bill nothing after this draft's period?
      *
      * @param  SupportCollection<int, ClientAgreement>  $segments  the client's agreements, locked
@@ -95,14 +109,18 @@ final class WorkLeftOffAtIssue
     }
 
     /**
-     * After the issue has recorded its own event, in the same transaction.
+     * After the issue has recorded its own event, in the same transaction. Only
+     * the draft's own period: the issue says nothing about an earlier one's order.
      *
-     * @param  Collection<int, ClientTimeEntry>  $left
+     * @param  Collection<int, ClientTimeEntry>  $arrived
      */
-    public function rollForward(Collection $left): void
+    public function rollForward(Collection $arrived, ClientInvoice $issued): void
     {
-        foreach ($left as $entry) {
-            $this->order->recordEntry($entry);
+        $from = $issued->service_period_start;
+        foreach ($arrived as $entry) {
+            if ($from !== null && $entry->worked_on->gte($from)) {
+                $this->order->recordEntry($entry);
+            }
         }
     }
 }

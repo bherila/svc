@@ -16,7 +16,9 @@ use Illuminate\Database\Eloquent\Builder;
  * nothing billed it or reported it.
  *
  * Read-only, and nothing bills these rows by themselves: they may have been
- * billed by hand since. Approving one again puts it on the next draft.
+ * billed by hand since. Approving one again makes it late work: an hourly one goes
+ * on the next draft and a retainer's waits in the deferred backlog. An agreement
+ * that has ended may write no further draft, so its hours are invoiced by hand.
  */
 final class TimeLeftOffInvoicesAudit
 {

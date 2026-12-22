@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Billing\BillingEligibilityOrder;
 use App\Services\Billing\ClientInvoicingService;
+use App\Services\Billing\InvoiceFromTimeService;
 use App\Services\Billing\InvoiceLifecycleService;
 use App\Services\Billing\LateWork;
 use App\Services\Billing\TimeLeftOffInvoicesAudit;
@@ -221,6 +222,87 @@ final class WorkLeftOffAtIssueTest extends TestCase
         $this->assertInstanceOf(ClientInvoice::class, $rebuilt);
         $this->assertSame([$rebuilt->id], $this->carrying($arrived));
         $this->assertSame('issued', $this->issue($rebuilt)->status);
+    }
+
+    /** @return iterable<string, array{array<string, mixed>, string, string, string, bool}> */
+    public static function lastPeriods(): iterable
+    {
+        $retainer = ['retainer_minutes' => 60, 'retainer_amount' => 5000];
+        yield 'hourly, monthly' => [['ends_on' => '2026-02-28'], '2026-02-01', '2026-03-01', '2026-02-10', false];
+        yield 'retainer, monthly' => [$retainer + ['ends_on' => '2026-02-28'], '2026-02-01', '2026-03-01', '2026-02-10', true];
+        yield 'hourly, quarterly' => [['billing_cadence' => 'quarterly', 'ends_on' => '2026-06-30'], '2026-04-01', '2026-07-01', '2026-05-10', false];
+        yield 'retainer, quarterly' => [$retainer + ['billing_cadence' => 'quarterly', 'ends_on' => '2026-06-30'], '2026-04-01', '2026-07-01', '2026-05-10', true];
+    }
+
+    /**
+     * Both drafts were written before the hour, which is dated in the first one's
+     * period: it is late once that is issued, and only the last draft can take it.
+     *
+     * @param  array<string, mixed>  $terms
+     */
+    #[DataProvider('lastPeriods')]
+    public function test_the_last_draft_is_refused_until_it_takes_an_earlier_periods_late_work(array $terms, string $firstPeriod, string $lastPeriod, string $lastDay, bool $deferred): void
+    {
+        $agreement = $this->agreement($terms);
+        $this->hours('2026-01-10');
+        $first = $this->generate($agreement, $firstPeriod);
+        $this->hours($lastDay);
+        $this->travelTo(CarbonImmutable::parse($lastPeriod.' 09:00:00', 'UTC'));
+        $last = $this->generate($agreement, $lastPeriod);
+        $arrived = $this->hours('2026-01-20');
+        $this->assertSame('issued', $this->issue($first)->status);
+        $late = $this->event($arrived);
+
+        try {
+            $this->issue($last->refresh());
+            $this->fail('No later draft of this agreement would take the hour.');
+        } catch (PricingBasisChanged) {
+            $this->assertSame('draft', $last->fresh()?->status);
+        }
+        $rebuilt = app(ClientInvoicingService::class)->regenerateDraftInvoice($last->refresh());
+        $this->assertInstanceOf(ClientInvoice::class, $rebuilt);
+        $this->assertSame([$rebuilt->id], $this->carrying($arrived));
+        $this->assertSame($deferred, $arrived->fresh()?->is_deferred);
+        $this->assertSame($late, $this->event($arrived));
+        $this->assertSame('issued', $this->issue($rebuilt)->status);
+        $this->assertSame('invoiced', $arrived->refresh()->status);
+    }
+
+    /** An earlier period's hour was ordered by that period's own issue. */
+    public function test_the_issue_leaves_an_earlier_periods_order_alone(): void
+    {
+        $agreement = $this->agreement();
+        $this->hours('2026-01-10');
+        $first = $this->generate($agreement, '2026-02-01');
+        $this->hours('2026-02-10');
+        $this->travelTo(CarbonImmutable::parse('2026-03-02 09:00:00', 'UTC'));
+        $second = $this->generate($agreement, '2026-03-01');
+        $arrived = $this->hours('2026-01-20');
+        $this->issue($first);
+        $late = $this->event($arrived);
+
+        $this->assertSame('issued', $this->issue($second->refresh())->status);
+
+        $this->assertSame($late, $this->event($arrived));
+        $this->travelTo(CarbonImmutable::parse('2026-04-02 09:00:00', 'UTC'));
+        $this->assertSame([$this->generate($agreement, '2026-04-01')->id], $this->carrying($arrived));
+    }
+
+    public function test_the_last_draft_is_not_held_for_work_another_invoice_charged(): void
+    {
+        $agreement = $this->agreement(['ends_on' => '2026-01-31']);
+        $this->hours('2026-01-10');
+        $draft = $this->generate($agreement, '2026-02-01');
+        $charged = $this->hours('2026-01-20');
+        $byHand = app(InvoiceFromTimeService::class)->create($this->workspace, $this->company, [
+            'invoice_number' => 'SYNTHETIC-BY-HAND', 'currency' => 'USD', 'issue_date' => '2026-02-02', 'due_date' => '2026-03-02',
+        ], [$charged->public_id]);
+
+        $this->issue($byHand);
+
+        $this->assertSame('invoiced', $charged->fresh()?->status);
+        $this->assertSame('issued', $this->issue($draft->refresh())->status);
+        $this->assertSame([$byHand->id], $this->carrying($charged));
     }
 
     public function test_the_last_draft_with_nothing_left_off_is_issued(): void

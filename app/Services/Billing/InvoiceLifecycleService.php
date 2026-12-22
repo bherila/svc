@@ -526,7 +526,7 @@ final class InvoiceLifecycleService
                 if ($basisAgreement instanceof ClientAgreement && $handoverSegments instanceof SupportCollection) {
                     $arrivals = app(WorkLeftOffAtIssue::class);
                     $leftOff = $arrivals->lock($locked, $basisAgreement, $lineIds, $handoverSegments, $ownership->scopeFor($basisAgreement));
-                    if ($leftOff->isNotEmpty() && $arrivals->isLastToBill($locked, $basisAgreement, $handoverSegments)) {
+                    if ($arrivals->strands($leftOff, $locked, $basisAgreement, $handoverSegments)) {
                         $staleBasis ??= new PricingBasisChanged;
                     }
                 }
@@ -724,7 +724,7 @@ final class InvoiceLifecycleService
                 // After the event above, so each is later than this issue. A
                 // reissue keeps its first issue's event, which these already follow.
                 if ($leftOff !== null) {
-                    app(WorkLeftOffAtIssue::class)->rollForward($leftOff);
+                    app(WorkLeftOffAtIssue::class)->rollForward($leftOff, $locked);
                 }
             }
 
