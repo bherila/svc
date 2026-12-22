@@ -6,6 +6,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use ReflectionMethod;
+use Tests\Feature\Billing\BillingHistorySequenceCompanyWideHourlyTest;
+use Tests\Feature\Billing\BillingHistorySequenceCompanyWideRetainersTest;
 use Tests\Feature\Billing\BillingHistorySequenceHourlyMonthlyTest;
 use Tests\Feature\Billing\BillingHistorySequenceHourlyQuarterlyTest;
 use Tests\Feature\Billing\BillingHistorySequenceRetainerMonthlyTest;
@@ -20,6 +22,8 @@ final class BillingHistorySequenceCoverageTest extends TestCase
         BillingHistorySequenceRetainerMonthlyTest::class => 'retainer, monthly',
         BillingHistorySequenceRolloverMonthlyTest::class => 'retainer with rollover, monthly',
         BillingHistorySequenceRolloverQuarterlyTest::class => 'retainer with rollover, quarterly',
+        BillingHistorySequenceCompanyWideHourlyTest::class => 'company-wide beside a project, hourly monthly',
+        BillingHistorySequenceCompanyWideRetainersTest::class => 'company-wide beside a project, quarterly beside monthly',
     ];
 
     /** @return iterable<string, array{string|false, int}> */
@@ -70,8 +74,8 @@ final class BillingHistorySequenceCoverageTest extends TestCase
             $discovered = glob(dirname(__DIR__).'/Feature/Billing/BillingHistorySequence*Test.php');
             sort($discovered);
             sort($files);
-            $this->assertSame($files, $discovered, 'The suite must discover exactly these five concrete scheduling units.');
-            $this->assertCount(5, array_unique($files));
+            $this->assertSame($files, $discovered, 'The suite must discover exactly these seven concrete scheduling units.');
+            $this->assertCount(7, array_unique($files));
             $this->assertSame([BillingHistorySequenceRolloverMonthlyTest::class], $regressions);
         } finally {
             putenv($before === false ? 'BILLING_HISTORY_SEEDS' : 'BILLING_HISTORY_SEEDS='.$before);

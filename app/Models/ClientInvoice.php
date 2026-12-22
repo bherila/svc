@@ -7,10 +7,12 @@ use App\Contracts\WorkspaceOwned;
 use App\Models\Concerns\BelongsToWorkspace;
 use App\Models\Concerns\HasPublicId;
 use App\Models\Concerns\IncrementsAgentRevision;
+use App\Services\Billing\ProjectWorkOwnershipReader;
 use App\Support\Billing\InvoiceDeferredWorkSnapshot;
 use App\Support\Billing\InvoiceHoursStatement;
 use App\Support\Billing\InvoiceKind;
 use App\Support\Billing\InvoiceStatus;
+use App\Support\Billing\ProjectWorkOwnership;
 use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -162,22 +164,34 @@ class ClientInvoice extends Model implements WorkspaceOwned
      * Invoices whose work the agreement could also reach - the ones a cadence
      * period of it must not overlap (`ClientInvoicingService::assertNoOverlappingInvoice()`).
      *
-     * Every selector a period reconciles reads through the agreement's project
+     * Every selector a period reconciles reads through the agreement's work
      * scope ({@see ClientTimeEntry::scopeForAgreementScope()} and its
-     * counterparts for milestones, expenses and the ledger), so a project
-     * agreement's work and an agreement on another project's are disjoint. An
-     * invoice is left out only when it names an agreement of the same company
-     * scoped to a different project, and this agreement is project-scoped too.
-     * Everything else is kept: a company-wide agreement on either side reaches
-     * every project; an invoice naming no agreement, or one this company
-     * cannot account for, fails closed. Explicitly null-safe: `NOT IN` drops a
-     * null agreement id, which must stay in.
+     * counterparts for milestones, expenses and the ledger). So an invoice is
+     * left out only when it names an agreement of the same company that
+     * provably bills none of this one's work:
+     *
+     * - both are project-scoped, on different projects;
+     * - one is company-wide and the other a project's, and both take part in
+     *   the rule that gives each day of the project to exactly one of them
+     *   ({@see ProjectWorkOwnership::disjointFrom()}, #819).
+     *
+     * Everything else is kept: two agreements in one scope; a draft, a one-time
+     * agreement or one a billing schedule invoices, which the rule leaves out; an
+     * invoice naming no agreement, or one this company cannot account for,
+     * which fails closed. Explicitly null-safe: `NOT IN` drops a null agreement
+     * id, which must stay in.
      *
      * @param  Builder<self>  $query
      * @return Builder<self>
      */
     public function scopeSharingWorkWith(Builder $query, ClientAgreement $agreement): Builder
     {
+        $disjoint = app(ProjectWorkOwnershipReader::class)->forAgreement($agreement)->disjointFrom($agreement->id);
+        if ($disjoint !== []) {
+            $query->where(fn (Builder $scope): Builder => $scope
+                ->whereNull('client_agreement_id')
+                ->orWhereNotIn('client_agreement_id', $disjoint));
+        }
         if ($agreement->client_project_id === null) {
             return $query;
         }

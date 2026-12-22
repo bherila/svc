@@ -188,7 +188,8 @@ carries it out:
 - **Beside another agreement.** Where the agreement stays company-wide, an
   active company-wide agreement no proposal claims refuses the acceptance, as
   for any proposal. On a project of its own the engagement overlaps nothing, so
-  a client's running retainer does not stop it. What is still refused is a
+  a client's running retainer does not stop it, and each bills its own project's
+  work ([cadence billing](client-management/cadence-billing.md)). What is still refused is a
   company-wide agreement written by hand since the proposal was: it may be this
   engagement's, and accepting would bill the work twice. An operator links it
   to the proposal, or ends it.

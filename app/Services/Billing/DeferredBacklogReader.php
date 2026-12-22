@@ -7,6 +7,7 @@ use App\Models\ClientTimeEntry;
 use App\Models\Workspace;
 use App\Support\Billing\DeferredBacklog;
 use App\Support\Billing\DeferredWorkDates;
+use App\Support\Billing\ProjectWorkOwnership;
 use App\Support\Concurrency\Locks;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -22,7 +23,7 @@ use LogicException;
  * ({@see DeferredBillingAllocator::collectForTermination()}) - the shared
  * `awaitingDeferredBilling` and `billableForInvoicing` scopes, the same
  * project-chain check over the whole client before any agreement narrows it,
- * and the agreement's project scope. Work after an agreement's end remains
+ * and the work the agreement bills ({@see ProjectWorkOwnershipReader}). Work after an agreement's end remains
  * visible for an explicit buy-down, bounded by any successor's start. Retainer
  * capacity and automatic termination collection still stop at the end.
  */
@@ -101,14 +102,17 @@ final class DeferredBacklogReader
         $segments = $this->segmentsFor($segmentsByCompany, $workspaceId, $companyIds);
 
         $backlogs = [];
+        $ownerships = app(ProjectWorkOwnershipReader::class)->fromSegmentsByCompany($workspaceId, $segments);
         foreach ($agreements as $agreement) {
-            $clientSegments = $segments[(int) $agreement->client_company_id] ?? new Collection;
+            $companyId = (int) $agreement->client_company_id;
+            $clientSegments = $segments[$companyId] ?? new Collection;
+            $scope = ($ownerships[$companyId] ?? ProjectWorkOwnership::of([]))->scopeFor($agreement);
             $backlogs[(int) $agreement->id] = DeferredBacklog::calculate(
                 $agreement,
                 $this->dates($agreement, $clientSegments, $through)->settlementThrough,
                 ! isset($disagreeing[(int) $agreement->client_company_id]),
-                $outstanding->filter(static fn (ClientTimeEntry $entry): bool => $entry->isWithinAgreementScope($agreement))->values(),
-                $moved->filter(static fn (ClientTimeEntry $entry): bool => $entry->isWithinAgreementScope($agreement))->values(),
+                $outstanding->filter(static fn (ClientTimeEntry $entry): bool => $entry->isWithinAgreementScope($agreement, $scope))->values(),
+                $moved->filter(static fn (ClientTimeEntry $entry): bool => $entry->isWithinAgreementScope($agreement, $scope))->values(),
                 $periods,
                 $carriedMinutes[(int) $agreement->id] ?? null,
             );
@@ -232,7 +236,7 @@ final class DeferredBacklogReader
      * @param  list<int>  $companyIds
      * @return array<int, Collection<int, ClientAgreement>>
      */
-    private function segments(int $workspaceId, array $companyIds): array
+    public function segments(int $workspaceId, array $companyIds): array
     {
         $segments = [];
         foreach (ClientAgreement::query()

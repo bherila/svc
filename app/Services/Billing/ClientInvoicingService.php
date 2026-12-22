@@ -29,6 +29,7 @@ use App\Support\Billing\InvoiceLineType;
 use App\Support\Billing\InvoiceStatus;
 use App\Support\Billing\NextRetainerLending;
 use App\Support\Billing\PeriodLabel;
+use App\Support\Billing\ProjectWorkOwnership;
 use App\Support\Billing\RetainerLineDescription;
 use App\Support\Concurrency\Locks;
 use App\Support\WorkspaceClock;
@@ -474,6 +475,23 @@ final class ClientInvoicingService
             } catch (HttpExceptionInterface|DomainException|RuntimeException $refused) {
                 report($refused);
             }
+        }
+    }
+
+    /**
+     * Rebuild the drafts a changed agreement end moves: the agreement's own,
+     * then those of the client's agreements that divide a project's work with
+     * it ({@see ProjectWorkOwnership}, #819). A project's agreement that ends
+     * hands the days after it to the company-wide one, whose draft was priced
+     * without them. The agreement's own come first, so what they release is
+     * there for the others to take. As {@see self::regenerateAgreementDrafts()}
+     * for each, after the caller's transaction commits.
+     */
+    public function regenerateDraftsMovedByTheEndOf(int $workspaceId, int $companyId, int $agreementId): void
+    {
+        $dividedWith = app(ProjectWorkOwnershipReader::class)->forCompany($workspaceId, $companyId)->disjointFrom($agreementId);
+        foreach ([$agreementId, ...$dividedWith] as $moved) {
+            $this->regenerateAgreementDrafts($workspaceId, $moved);
         }
     }
 
@@ -2043,10 +2061,12 @@ final class ClientInvoicingService
      * "Another invoice" means one whose work this agreement could also reach
      * ({@see ClientInvoice::scopeSharingWorkWith()}): two agreements of one
      * company on two different projects reconcile disjoint work, so each bills
-     * its own periods (docs/service-packages.md, slice 4). A company-wide
-     * agreement's invoices, another agreement's on the same project, and any
-     * invoice naming no agreement, or one this company cannot account for,
-     * still refuse.
+     * its own periods (docs/service-packages.md, slice 4). So do a company-wide
+     * agreement and a project's own, because one rule says which of them bills
+     * the project's work each day and every selector asks it
+     * ({@see ProjectWorkOwnership}, #819). Another agreement's invoices on the
+     * same project, those of an agreement the rule leaves out, and any invoice
+     * naming no agreement, or one this company cannot account for, still refuse.
      *
      * Nor does another agreement's invoice whose work cannot meet this
      * period's across a handover ({@see self::workOverlaps()}): an outgoing
@@ -2660,6 +2680,7 @@ final class ClientInvoicingService
         $hasBillableMilestone = ClientTask::query()
             ->where('workspace_id', $company->workspace_id)
             ->whereHas('project', fn ($query) => $query->where('client_company_id', $company->id))
+            ->forAgreementScope($agreement)
             ->where('milestone_price_amount', '>', 0)
             ->whereNotNull('completed_at')
             ->whereNull('client_invoice_line_id')

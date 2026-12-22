@@ -85,6 +85,34 @@ final class LateWorkOrderingTest extends TestCase
         $this->assertSame([$second->id, $third->id], $this->ids($agreement));
     }
 
+    /**
+     * Work of a project its own agreement divides with the company-wide one can
+     * change hands without being logged again (#819), so the charged period
+     * alone makes it late there - on that project, and in that period, only.
+     */
+    public function test_on_a_divided_project_a_charged_period_alone_makes_its_work_late(): void
+    {
+        [$agreement, , $entry] = $this->fixture();
+        $agreement->forceFill(['billing_cadence' => 'monthly'])->save();
+        ClientTimeEntry::query()->whereKey($entry->id)->update(['created_at' => '2026-01-20 09:00:00']);
+        $this->assertSame([], $this->ids($agreement), 'one agreement bills the project: when it arrived decides');
+
+        ClientAgreement::query()->create([
+            'workspace_id' => $agreement->workspace_id, 'client_company_id' => $agreement->client_company_id, 'client_project_id' => $entry->client_project_id,
+            'title' => 'Synthetic project agreement', 'status' => 'terminated', 'starts_on' => '2026-01-10', 'ends_on' => '2026-01-12', 'billing_cadence' => 'monthly', 'currency' => 'USD',
+        ]);
+        $elsewhere = $entry->replicate(['public_id']);
+        $elsewhere->client_project_id = ClientProject::query()->create([
+            'workspace_id' => $agreement->workspace_id, 'client_company_id' => $agreement->client_company_id, 'name' => 'Synthetic undivided project',
+        ])->id;
+        $elsewhere->save();
+        ClientTimeEntry::query()->whereKey($elsewhere->id)->update(['created_at' => '2026-01-20 09:00:00']);
+        $this->assertSame([$entry->id], $this->ids($agreement));
+
+        ClientTimeEntry::query()->whereKey($entry->id)->update(['worked_on' => '2026-02-01']);
+        $this->assertSame([], $this->ids($agreement), 'no charged period holds it');
+    }
+
     /** @return list<int> */
     private function ids(ClientAgreement $agreement): array
     {

@@ -17,6 +17,7 @@ use App\Services\Authorization\AgentTimeEntryQuery;
 use App\Services\Authorization\ProjectAccess;
 use App\Services\Billing\AgreementSelector;
 use App\Services\Billing\InvoiceLedgerBuilder;
+use App\Services\Billing\ProjectWorkOwnershipReader;
 use App\Services\Billing\TimeEntryProjectChainGuard;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\AgentApi\Presenters\AgentClientPresenter;
@@ -489,8 +490,12 @@ class TimeSheetController extends Controller
         $through = TimeSheetWindow::end($timezone);
         $from = TimeSheetWindow::start($timezone)->format('Y-m');
         $capacity = [];
+        // Which agreement bills which day of a project: the ledger below reads
+        // the same rule, so pending work lands on the strip that will hold it.
+        $ownership = app(ProjectWorkOwnershipReader::class)->forCompany($company->workspace_id, $company->id);
 
         foreach ($displayed as $agreement) {
+            $work = $ownership->scopeFor($agreement);
             // A renewal ends its predecessor whether or not anyone wrote an
             // `ends_on` date, and invoice generation stops the old segment at
             // the new one's start. Without the same boundary the two strips
@@ -619,8 +624,7 @@ class TimeSheetController extends Controller
                 $pending = $entries
                     ->filter(fn (ClientTimeEntry $entry): bool => $entry->willDrawOnRetainerWhenApproved()
                         && $entry->worked_on->betweenIncluded($segmentStart, $segmentEnd)
-                        && ($agreement->client_project_id === null
-                            || $entry->client_project_id === $agreement->client_project_id))
+                        && $work->bills($entry->client_project_id, $entry->worked_on->toDateString(), $entry->id))
                     ->sum('minutes');
 
                 $capacity[$month->yearMonth][] = [

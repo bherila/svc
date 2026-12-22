@@ -7,6 +7,7 @@ use App\Contracts\WorkspaceOwned;
 use App\Models\Concerns\BelongsToWorkspace;
 use App\Models\Concerns\HasPublicId;
 use App\Models\Concerns\IncrementsAgentRevision;
+use App\Services\Billing\ProjectWorkOwnershipReader;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -68,7 +69,7 @@ class ClientTask extends Model implements WorkspaceOwned
     /**
      * Narrow to the deliverables a given agreement is entitled to bill.
      *
-     * The same rule, and deliberately the same name, as
+     * The same rule, dated by the day the task was completed, and deliberately the same name, as
      * {@see ClientTimeEntry::scopeForAgreementScope()}. Milestones were the
      * half of "a project-scoped agreement bills only its own project" that got
      * written out by hand at each call site, so whichever agreement generated
@@ -79,10 +80,9 @@ class ClientTask extends Model implements WorkspaceOwned
      */
     public function scopeForAgreementScope(Builder $query, ?ClientAgreement $agreement): Builder
     {
-        return $query->when(
-            $agreement?->client_project_id !== null,
-            fn (Builder $scoped): Builder => $scoped->where('client_project_id', $agreement->client_project_id),
-        );
+        return $agreement === null
+            ? $query
+            : app(ProjectWorkOwnershipReader::class)->scopeOf($agreement)->constrain($query, 'client_project_id', 'completed_at');
     }
 
     /** @return BelongsTo<ClientProject, $this> */

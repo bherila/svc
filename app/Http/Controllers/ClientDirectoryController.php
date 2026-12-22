@@ -34,6 +34,7 @@ use App\Services\Billing\InvoiceCorrectionService;
 use App\Services\Billing\InvoiceDocumentService;
 use App\Services\Billing\InvoiceEmailService;
 use App\Services\Billing\OverpaymentCreditService;
+use App\Services\Billing\ProjectWorkOwnershipReader;
 use App\Services\Clients\CompanyProfile;
 use App\Services\Engagement\OperatorCancellationPanel;
 use App\Services\Engagement\ProposalLinks;
@@ -70,6 +71,7 @@ use App\Support\AgentApi\Presenters\AgreementReadPresenter;
 use App\Support\AgentApi\Presenters\AutopayPresenter;
 use App\Support\AgentApi\Presenters\PaymentReminderPresenter;
 use App\Support\AgentApi\Presenters\SquareLinkPresenter;
+use App\Support\Billing\AgreementWorkScope;
 use App\Support\Billing\Autopay\AutopayWording;
 use App\Support\Billing\Document\ReceiptDetail;
 use App\Support\Billing\InvoiceKind;
@@ -105,7 +107,10 @@ use Inertia\Response;
  */
 class ClientDirectoryController extends Controller
 {
-    public function __construct(private readonly AgreementReadPresenter $agreements) {}
+    public function __construct(
+        private readonly AgreementReadPresenter $agreements,
+        private readonly ProjectWorkOwnershipReader $workOwnership,
+    ) {}
 
     public function index(Request $request, Workspace $workspace, ProjectAccess $access, RevenueReadService $revenue): Response
     {
@@ -1466,6 +1471,10 @@ class ClientDirectoryController extends Controller
             $projectIdsByCompany[$project->client_company_id][] = $project->id;
         }
 
+        // And days of a project another agreement of the client bills: a
+        // company-wide retainer is not drawn on by them (#819).
+        $ownerships = $this->workOwnership->forCompanies($workspace->id, array_keys($agreements));
+
         $windows = [];
         $periods = [];
 
@@ -1494,6 +1503,7 @@ class ClientDirectoryController extends Controller
                 'start' => $period['start'],
                 'end' => $period['end'],
                 'projects' => $companyProjectIds,
+                'work' => $ownerships[$companyId]->scopeFor($agreement),
             ];
         }
 
@@ -1594,7 +1604,7 @@ class ClientDirectoryController extends Controller
      * predicate names the company, its own projects and its own window
      * together, so nothing reaches a total on the strength of a single key.
      *
-     * @param  array<int, array{start: string, end: string, projects: list<int>}>  $windows
+     * @param  array<int, array{start: string, end: string, projects: list<int>, work: AgreementWorkScope}>  $windows
      * @return array<int, int>
      */
     private function usedMinutes(Workspace $workspace, array $windows): array
@@ -1613,7 +1623,8 @@ class ClientDirectoryController extends Controller
                         ->where('client_time_entries.client_company_id', $companyId)
                         ->whereIn('client_time_entries.client_project_id', $window['projects'])
                         ->where('client_time_entries.worked_on', '>=', $window['start'])
-                        ->where('client_time_entries.worked_on', '<=', $window['end']));
+                        ->where('client_time_entries.worked_on', '<=', $window['end'])
+                        ->tap(fn (Builder $drawn): Builder => $window['work']->constrain($drawn, 'client_time_entries.client_project_id', 'client_time_entries.worked_on', 'client_time_entries.id')));
                 }
             })
             ->groupBy('client_time_entries.client_company_id')

@@ -497,19 +497,83 @@ final class BillingHistoryInvariantTest extends TestCase
         $this->assertSame($totals['second alone']['second'], $totals['together']['second']);
     }
 
+    /** @return iterable<string, array{array<string, mixed>, array<string, mixed>}> the company-wide agreement's terms, and the project's own */
+    public static function companyWideWorlds(): iterable
+    {
+        $monthly = ['retainer_minutes' => 600, 'rollover_months' => 1];
+        $quarterly = ['billing_cadence' => 'quarterly', 'bill_overage_interim' => false, 'retainer_minutes' => 600, 'rollover_months' => 3];
+        yield 'monthly beside monthly' => [$monthly, $monthly];
+        yield 'quarterly beside quarterly' => [$quarterly, $quarterly];
+        yield 'monthly beside quarterly' => [$monthly, $quarterly];
+        yield 'quarterly beside monthly' => [$quarterly, $monthly];
+        yield 'monthly with interim overage beside monthly' => [['bill_overage_interim' => true] + $monthly, $monthly];
+    }
+
+    /**
+     * A company-wide agreement and one project's own (#819), the project's
+     * running from March 1 to the end of August. Each bills exactly what it
+     * would if the client's other projects, or the company-wide agreement, did
+     * not exist: the company-wide one every other project's work and this one's
+     * before March and after August, the project's the months between.
+     *
+     * @param  array<string, mixed>  $wideTerms
+     * @param  array<string, mixed>  $ownTerms
+     */
+    #[DataProvider('companyWideWorlds')]
+    public function test_a_company_wide_agreement_and_a_projects_own_each_bill_their_share_as_they_would_alone(array $wideTerms, array $ownTerms): void
+    {
+        Carbon::setTestNow('2026-10-10 12:00:00');
+        CarbonImmutable::setTestNow('2026-10-10 12:00:00');
+        $wideShare = [
+            ['elsewhere', '2026-01-12', 300, false], ['project', '2026-02-09', 1500, false], ['elsewhere', '2026-04-14', 900, false],
+            ['elsewhere', '2026-05-11', 240, true], ['elsewhere', '2026-07-07', 200, false], ['project', '2026-09-02', 700, false],
+        ];
+        $ownShare = [['project', '2026-03-02', 240, true], ['project', '2026-04-20', 1300, false], ['project', '2026-06-30', 500, false], ['project', '2026-08-31', 200, false]];
+        $totals = [];
+        foreach (['together' => [true, true], 'company-wide alone' => [true, false], 'the project alone' => [false, true]] as $world => [$hasWide, $hasOwn]) {
+            [$workspace, $company, $elsewhere, $owner] = $this->world('company-wide-'.str_replace(' ', '-', $world));
+            $project = ClientProject::query()->create(['workspace_id' => $workspace->id, 'client_company_id' => $company->id, 'name' => 'Synthetic hosting']);
+            $agreements = array_filter([
+                'wide' => $hasWide ? $this->agreement($workspace, $company, $wideTerms) : null,
+                'own' => $hasOwn ? $this->agreement($workspace, $company, $ownTerms + ['client_project_id' => $project->id, 'starts_on' => '2026-03-01', 'ends_on' => '2026-08-31']) : null,
+            ]);
+            $work = [...($hasWide ? $wideShare : []), ...($hasOwn ? $ownShare : [])];
+            foreach ($work as [$place, $day, $minutes, $deferred]) {
+                $entry = $this->hours($workspace, $company, $place === 'project' ? $project : $elsewhere, $owner, $day, $minutes);
+                if ($deferred) {
+                    ClientTimeEntry::query()->whereKey($entry->id)->update(['is_deferred' => true]);
+                }
+            }
+
+            $this->assertSame([], $this->refusals(app(ClientInvoicingService::class)->generateAllInvoices($company)));
+            $this->assertInvariants($company, $world.', generated in bulk');
+            $this->issueEveryDraft($company, $workspace);
+            $this->assertInvariants($company, $world.', everything issued');
+
+            foreach ($agreements as $name => $agreement) {
+                $totals[$world][$name] = ClientInvoice::query()->where('workspace_id', $workspace->id)->where('client_agreement_id', $agreement->id)
+                    ->orderBy('cycle_start')->orderBy('invoice_kind')->orderBy('id')->get()
+                    ->map(fn (ClientInvoice $invoice): array => [$invoice->invoice_kind, $invoice->cycle_start?->toDateString(), $invoice->status, (int) $invoice->total_amount, $this->shape($invoice)])->all();
+            }
+        }
+
+        $this->assertGreaterThanOrEqual(2, count($totals['together']['own']));
+        $this->assertSame($totals['company-wide alone']['wide'], $totals['together']['wide']);
+        $this->assertSame($totals['the project alone']['own'], $totals['together']['own']);
+    }
+
     /** @return iterable<string, array{string, string, list<string>}> */
     public static function engagementWorlds(): iterable
     {
         $monthly = ['2026-03-10', '2026-04-01', '2026-05-01', '2026-06-01', '2026-07-01', '2026-08-01', '2026-09-01'];
         yield 'monthly, beside a project retainer' => ['project', 'monthly', $monthly];
-        // The overlap guard refuses a project's cadence invoice for dates a
-        // company-wide agreement has invoiced, so nothing is billed twice; it
-        // refuses, naming the invoice in the way, for any project agreement.
-        yield 'monthly, beside a company-wide retainer' => ['company', 'monthly', []];
+        // The engagement's project is its own, and the company-wide retainer
+        // bills every other, so the overlap guard admits both (#819).
+        yield 'monthly, beside a company-wide retainer' => ['company', 'monthly', $monthly];
         // Billed by hand: no cadence generates a fixed fee.
         yield 'a fixed fee, beside a company-wide retainer' => ['company', 'one_time', []];
         // The same retainer written by hand, which no proposal claims.
-        yield 'monthly, beside a hand-written retainer' => ['by hand', 'monthly', []];
+        yield 'monthly, beside a hand-written retainer' => ['by hand', 'monthly', $monthly];
         yield 'a fixed fee, beside a hand-written retainer' => ['by hand', 'one_time', []];
     }
 
@@ -552,8 +616,7 @@ final class BillingHistoryInvariantTest extends TestCase
                     ->where('invoice.workspace_id', $workspace->id)->where('invoice.client_agreement_id', $engagement->id)
                     ->where('line.type', InvoiceLineType::RecurringItem->value)->orderBy('line.line_date')->pluck('line.line_date')
                     ->map(static fn (mixed $date): string => Carbon::parse((string) $date)->toDateString())->all());
-                $refused = $this->refusals($results);
-                $this->assertSame($scope !== 'project' && $cadence === 'monthly', $refused !== [], (string) json_encode($refused));
+                $this->assertSame([], $this->refusals($results));
             }
         }
 

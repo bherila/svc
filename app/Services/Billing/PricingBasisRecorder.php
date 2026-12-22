@@ -4,12 +4,14 @@ namespace App\Services\Billing;
 
 use App\Models\ClientAgreement;
 use App\Models\ClientInvoice;
+use App\Support\Billing\AgreementWorkScope;
 use App\Support\Billing\CarriedDeferredLine;
 use App\Support\Billing\InvoiceKind;
 use App\Support\Billing\InvoiceStatus;
 use App\Support\Billing\PricingBasis;
 use App\Support\Billing\PricingBasisChanged;
 use App\Support\Billing\PricingBasisMissing;
+use App\Support\Billing\ProjectWorkOwnership;
 use App\Support\Billing\SubcontractorBillingMode;
 use App\Support\Concurrency\Locks;
 use Carbon\Carbon;
@@ -53,15 +55,21 @@ final class PricingBasisRecorder
     public function record(ClientInvoice $invoice, ClientAgreement $agreement): void
     {
         $through = self::through($invoice);
+        $ownership = app(ProjectWorkOwnershipReader::class)->forAgreement($agreement);
+        $work = $ownership->scopeFor($agreement);
+        // Where another of the client's agreements bills some of the days, the
+        // bound is the client's whole time, not this agreement's part of it:
+        // work that already existed can come to this agreement - the other one
+        // ending - and must move the basis, whatever its id.
         $upTo = $through === null ? 0 : self::int(DB::table('client_time_entries')
-            ->tap(self::scope($invoice, $agreement->client_project_id, $through, PHP_INT_MAX))
+            ->tap(self::scope($invoice, $ownership->isDivided() ? new AgreementWorkScope(null) : $work, $through, PHP_INT_MAX))
             ->max('client_time_entries.id')) ?? 0;
         $invoicesUpTo = self::int(DB::table('client_invoices')
             ->where('workspace_id', $invoice->workspace_id)
             ->where('client_company_id', $invoice->client_company_id)
             ->where('client_agreement_id', $agreement->id)
             ->max('id')) ?? 0;
-        $basis = $through === null ? null : $this->basis($invoice, $agreement, $through, $upTo, $invoicesUpTo, false);
+        $basis = $through === null ? null : $this->basis($invoice, $agreement, $work, $through, $upTo, $invoicesUpTo, false);
         $invoice->forceFill(['pricing_basis' => $basis?->toStored()])->save();
     }
 
@@ -92,27 +100,29 @@ final class PricingBasisRecorder
      * rows may still be locked (see `issue()`).
      *
      * @param  Collection<int, ClientAgreement>  $segments  the client's agreements, which the issue locked first
+     * @param  ProjectWorkOwnership  $ownership  who bills which of the client's work, from those agreements
      */
-    public function assertCurrent(ClientInvoice $locked, ClientAgreement $agreement, Collection $segments): void
+    public function assertCurrent(ClientInvoice $locked, ClientAgreement $agreement, Collection $segments, ProjectWorkOwnership $ownership): void
     {
         $stored = PricingBasis::fromStored($locked->pricing_basis);
         if (! $stored instanceof PricingBasis) {
             throw new PricingBasisMissing;
         }
-        if (! $stored->matches($this->basis($locked, $agreement, $stored->through, $stored->upTo, $stored->invoicesUpTo, true, $segments))) {
+        $work = $ownership->scopeFor($agreement);
+        if (! $stored->matches($this->basis($locked, $agreement, $work, $stored->through, $stored->upTo, $stored->invoicesUpTo, true, $segments))) {
             throw new PricingBasisChanged;
         }
     }
 
     /** @param  Collection<int, ClientAgreement>|null  $segments */
-    private function basis(ClientInvoice $invoice, ClientAgreement $agreement, string $through, int $upTo, int $invoicesUpTo, bool $locking, ?Collection $segments = null): PricingBasis
+    private function basis(ClientInvoice $invoice, ClientAgreement $agreement, AgreementWorkScope $work, string $through, int $upTo, int $invoicesUpTo, bool $locking, ?Collection $segments = null): PricingBasis
     {
         $invoices = $this->invoices($invoice, $agreement, $through, $invoicesUpTo, $locking);
 
         return PricingBasis::of($agreement->client_project_id, $through, $upTo, $invoicesUpTo, [
             'invoices' => array_values(array_filter($invoices)),
             'carried' => $this->carried($invoice, $agreement, array_keys($invoices), $locking),
-            'time' => $this->time($invoice, $agreement, self::workThrough($agreement, $through, $segments), $upTo, $locking),
+            'time' => $this->time($invoice, $agreement, $work, self::workThrough($agreement, $through, $segments), $upTo, $locking),
         ]);
     }
 
@@ -224,13 +234,13 @@ final class PricingBasisRecorder
      *
      * @return list<list<scalar|null>>
      */
-    private function time(ClientInvoice $invoice, ClientAgreement $agreement, string $through, int $upTo, bool $locking): array
+    private function time(ClientInvoice $invoice, ClientAgreement $agreement, AgreementWorkScope $work, string $through, int $upTo, bool $locking): array
     {
         $workspaceId = $invoice->workspace_id;
         if ($locking) {
             BillingMaintenance::share($workspaceId);
         }
-        $scope = self::scope($invoice, $agreement->client_project_id, $through, $upTo);
+        $scope = self::scope($invoice, $work, $through, $upTo);
         $allocations = DB::table('client_invoice_lines')
             ->join('client_invoice_line_time_entries as allocation', function ($join) use ($workspaceId): void {
                 $join->on('allocation.client_invoice_line_id', '=', 'client_invoice_lines.id')
@@ -245,6 +255,9 @@ final class PricingBasisRecorder
             ->tap($scope)
             ->orderBy('client_invoice_lines.id')
             ->select(['client_time_entries.id as entry_id', 'client_invoice_lines.type', 'client_invoice_lines.line_date', 'client_invoice_lines.client_invoice_id']);
+        if ($work->isDivided()) {
+            $allocations->addSelect('client_invoice_lines.client_agreement_id');
+        }
         // Exclusive, though only read: the join reaches the time rows the
         // read below locks, and a share lock here would have to be upgraded
         // there - which two issues holding it each wait on for ever.
@@ -257,7 +270,10 @@ final class PricingBasisRecorder
             // Placed after the ledger's end, an allocation draws on a later
             // pool: the ledger leaves it out, as it leaves out work not yet
             // allocated, so a later invoice taking it moves nothing here.
-            if ($day !== null && $day > $through) {
+            // Not so on a line of the client's other agreement (#819): it
+            // holds work this one bills until its own draft is refreshed, and
+            // the day it lets go, the work is this draft's to take.
+            if ($day !== null && $day > $through && in_array(self::int($line->client_agreement_id ?? null), [null, $agreement->id], true)) {
                 continue;
             }
             $held[(int) $line->entry_id][] = self::text($line->type).'@'.($day ?? 'invoice:'.(int) $line->client_invoice_id);
@@ -305,13 +321,13 @@ final class PricingBasisRecorder
      *
      * @return Closure(Builder): void
      */
-    private static function scope(ClientInvoice $invoice, ?int $projectId, string $through, int $upTo): Closure
+    private static function scope(ClientInvoice $invoice, AgreementWorkScope $work, string $through, int $upTo): Closure
     {
-        return static function ($query) use ($invoice, $projectId, $through, $upTo): void {
+        return static function ($query) use ($invoice, $work, $through, $upTo): void {
             $query->where('client_time_entries.workspace_id', $invoice->workspace_id)
                 ->where('client_time_entries.id', '<=', $upTo)
                 ->where('client_time_entries.client_company_id', $invoice->client_company_id)
-                ->when($projectId !== null, fn ($scoped) => $scoped->where('client_time_entries.client_project_id', $projectId))
+                ->tap(fn (Builder $scoped) => $work->constrain($scoped, 'client_time_entries.client_project_id', 'client_time_entries.worked_on', 'client_time_entries.id'))
                 ->whereDate('client_time_entries.worked_on', '<=', $through)
                 ->where(fn ($billed) => $billed
                     ->whereNull('client_time_entries.subcontractor_billing_mode')

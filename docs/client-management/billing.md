@@ -257,6 +257,12 @@ rolls it forward by how it is priced:
   ledger reads work by its date and would count it in its own month as well.
   With no capacity free it waits in the backlog and adds no overage to the draft.
 
+On a project divided between a company-wide agreement and the project's own
+([cadence billing](cadence-billing.md)), any unbilled hour in a period its
+agreement has charged is late, whenever it was logged. Work there changes hands
+without being logged again, when the project's agreement is ended in the past or
+the invoice that held the hour is voided, and no other period would bill it.
+
 New work and approvals are ordered against the first issue by per-company commit
 sequence, including operations in the same stored second. Entry creation,
 approval, system release and changes to its eligibility record explicit events;
