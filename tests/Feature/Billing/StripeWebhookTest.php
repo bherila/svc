@@ -672,6 +672,25 @@ class StripeWebhookTest extends TestCase
         $this->assertDatabaseHas('stripe_payment_method_states', ['provider_id_hash' => hash('sha256', 'pm_synthetic_sepa'), 'workspace_id' => $workspace->id, 'state' => 'detached']);
     }
 
+    /**
+     * The event names the method, and SVC reads it as it is now: removed before
+     * the event arrived, it belongs to no customer. That is not a conflict.
+     */
+    public function test_a_setup_event_for_a_method_already_removed_is_acknowledged_and_saves_nothing(): void
+    {
+        $removed = ['id' => 'pm_already_removed', 'customer' => null, 'type' => 'card'];
+        $setup = $this->eventPayload('evt_setup_after_removal', 'setup_intent.succeeded', ['id' => 'seti_removed', 'customer' => 'cus_removed', 'payment_method' => $removed], 100);
+        $this->webhookPost($setup, $this->signature($setup))->assertOk();
+        $this->assertDatabaseHas('client_stripe_events', ['stripe_event_id' => 'evt_setup_after_removal', 'status' => 'processed']);
+        $this->assertSame(0, ClientStripePaymentMethod::query()->withTrashed()->count());
+
+        // A setup that never had a customer, or an attach without one, is still refused.
+        $foreign = $this->eventPayload('evt_setup_no_customer', 'setup_intent.succeeded', ['id' => 'seti_foreign', 'payment_method' => $removed], 101);
+        $this->webhookPost($foreign, $this->signature($foreign))->assertConflict();
+        $attached = $this->eventPayload('evt_attach_no_customer', 'payment_method.attached', $removed, 102);
+        $this->webhookPost($attached, $this->signature($attached))->assertConflict();
+    }
+
     public function test_detach_tombstone_blocks_an_older_attach_event(): void
     {
         [, $workspace, $company] = $this->tenant('method-tombstone');
