@@ -291,6 +291,9 @@ final class AgentInvoiceOperationsParityTest extends TestCase
             $excluded = $agreement->replicate(['public_id']);
             $excluded->forceFill($facts)->save();
         }
+        $unbilled = $agreement->replicate(['public_id'])->forceFill(['billing_cadence' => 'one_time']);
+        $unbilled->save();
+        $unbilled->recurringItems()->create(['workspace_id' => $workspace->id, 'description' => 'Synthetic hosting', 'cadence' => 'monthly', 'amount' => 5000, 'quantity' => 1, 'currency' => 'USD', 'is_active' => true]);
         $covered = $agreement->replicate(['public_id']);
         $covered->save();
         $legacy = $draft->replicate(['public_id']);
@@ -303,6 +306,8 @@ final class AgentInvoiceOperationsParityTest extends TestCase
         $this->assertSame([$draft->public_id, $eur->public_id], $rest['data']['stale_draft_ids']);
         $this->assertSame(1, $rest['data']['missing_period_count']);
         $this->assertSame([['agreement_id' => $agreement->public_id, 'period_start' => '2026-10-01', 'period_end' => '2026-10-31']], $rest['data']['missing_periods']);
+        // Nothing drafts it and no period of it is missing, so it is named on its own.
+        $this->assertSame(['count' => 1, 'agreements' => [['agreement_id' => $unbilled->public_id, 'recurring_item_count' => 1]], 'truncated' => false], $rest['data']['unbilled_recurring_items']);
         $session = $this->initialize();
         $mcp = $this->callTool($session, 'billing_audit.stale_and_missing', ['workspace_id' => $workspace->public_id]);
         $this->assertSame($rest, $mcp['result']['structuredContent']);
