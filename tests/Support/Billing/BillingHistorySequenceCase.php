@@ -465,7 +465,7 @@ abstract class BillingHistorySequenceCase extends TestCase
         return "#{$draft->id}";
     }
 
-    /** A buy-down of work that is no longer its agreement's cannot be rebuilt: the refusal says to discard it, and its hours are bought down where they now belong. */
+    /** A buy-down of work that is no longer its agreement's cannot be rebuilt: the refusal says to discard its draft, and its hours are bought down where they now belong. */
     private function issueOrDiscard(ClientInvoice $draft): string
     {
         try {
@@ -474,10 +474,41 @@ abstract class BillingHistorySequenceCase extends TestCase
             if (! str_contains($moved->getMessage(), 'Discard the draft')) {
                 throw $moved;
             }
-            app(InvoiceLifecycleService::class)->discardDraft($draft->fresh() ?? $draft, $this->workspace, 'Synthetic discard');
+            $discarded = $this->discardWithLaterDrafts($draft);
 
-            return "#{$draft->id} discarded, its work moved";
+            return '#'.implode(', #', $discarded).' discarded, its work moved';
         }
+    }
+
+    /**
+     * A cadence draft that later ones were sized against is discarded after
+     * them, latest first, as its refusal says. Each discarded period is there
+     * to be generated again.
+     *
+     * @return list<int> the discarded drafts
+     */
+    private function discardWithLaterDrafts(ClientInvoice $draft): array
+    {
+        $discarded = [];
+        $later = isset($this->generatedFor[$draft->id])
+            ? $this->invoices(InvoiceStatus::Draft->value)
+                ->filter(fn (ClientInvoice $other): bool => $other->client_agreement_id === $draft->client_agreement_id
+                    && ($this->generatedFor[$other->id] ?? '') > $this->generatedFor[$draft->id])
+                ->sortByDesc(fn (ClientInvoice $other): string => $this->generatedFor[$other->id])
+            : collect();
+        foreach ([...$later, $draft] as $unwanted) {
+            app(InvoiceLifecycleService::class)->discardDraft($unwanted->fresh() ?? $unwanted, $this->workspace, 'Synthetic discard');
+            // What a discarded draft held waits like work logged now: a draft
+            // already priced issues without it, whatever its history.
+            $this->markDraftsBehind();
+            if (isset($this->generatedFor[$unwanted->id])) {
+                $this->periods[$unwanted->client_agreement_id][] = $this->generatedFor[$unwanted->id];
+                sort($this->periods[$unwanted->client_agreement_id]);
+            }
+            $discarded[] = $unwanted->id;
+        }
+
+        return $discarded;
     }
 
     private function regenerate(ClientInvoice $draft): string
@@ -603,7 +634,10 @@ abstract class BillingHistorySequenceCase extends TestCase
 
         // Work rolled forward onto a draft after the last period was generated
         // needs one more period to land on.
-        $this->periods = array_map(static fn (ClientAgreement $agreement): array => [$agreement->billing_cadence === 'quarterly' ? '2027-01-01' : '2026-09-01'], $this->agreements);
+        // So does each period whose draft was discarded on the way.
+        foreach ($this->agreements as $agreementId => $agreement) {
+            $this->periods[$agreementId][] = $agreement->billing_cadence === 'quarterly' ? '2027-01-01' : '2026-09-01';
+        }
         $this->generateTheRest();
         $this->issueEverything();
 
@@ -642,6 +676,9 @@ abstract class BillingHistorySequenceCase extends TestCase
     {
         foreach ($this->invoices(InvoiceStatus::Draft->value) as $draft) {
             $current = $draft->fresh() ?? $draft;
+            if ($current->status !== InvoiceStatus::Draft->value) {
+                continue; // Discarded with an earlier one.
+            }
             if ($this->isRegenerable($draft)) {
                 try {
                     $rebuilt = app(ClientInvoicingService::class)->regenerateDraftInvoice($current);

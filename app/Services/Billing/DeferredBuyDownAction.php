@@ -114,7 +114,7 @@ final class DeferredBuyDownAction
                 $this->assertStatementMembershipKnown($invoice);
                 // Who bills which of the client's work (#819), from the locked
                 // agreements: the basis below reads through it.
-                $ownership = app(ProjectWorkOwnershipReader::class)->fromSegments((int) $workspace->id, (int) $locked->client_company_id, $segments, locking: true);
+                $ownership = app(ProjectWorkOwnershipReader::class)->fromLockedSegments((int) $workspace->id, (int) $locked->client_company_id, $segments);
                 // A target priced from disputed work that has since moved is
                 // regenerated first (docs/ux-overhaul.md 7b″): attaching to
                 // it would add a charge to stale ones, and could make its

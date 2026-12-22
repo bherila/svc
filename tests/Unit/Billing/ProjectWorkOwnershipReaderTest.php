@@ -96,7 +96,7 @@ final class ProjectWorkOwnershipReaderTest extends TestCase
 
         $reader = new ProjectWorkOwnershipReader;
         $segments = ClientAgreement::query()->where('client_company_id', $company->id)->get();
-        foreach ([$reader->forAgreement($wide), $reader->fromSegments($this->workspace->id, $company->id, $segments, locking: true)] as $ownership) {
+        foreach ([$reader->forAgreement($wide), $reader->fromLockedSegments($this->workspace->id, $company->id, $segments)] as $ownership) {
             foreach ($entries as $label => [$entry, $isWide, $isOwn]) {
                 $day = $entry->worked_on->toDateString();
                 $this->assertSame($isWide, $ownership->scopeFor($wide)->bills($project->id, $day, $entry->id), $label);
@@ -151,8 +151,9 @@ final class ProjectWorkOwnershipReaderTest extends TestCase
         $grammar = $connection->getQueryGrammar();
         $connection->setQueryGrammar(new MariaDbGrammar($connection));
         try {
-            $sent = fn (bool $locking): array => array_column($connection->pretend(fn () => (new ProjectWorkOwnershipReader)->fromSegmentsByCompany($this->workspace->id, [7 => $segments], $locking)), 'query');
-            [$read, $locked] = [$sent(false), $sent(true)];
+            $reader = new ProjectWorkOwnershipReader;
+            $read = array_column($connection->pretend(fn () => $reader->fromSegmentsByCompany($this->workspace->id, [7 => $segments])), 'query');
+            $locked = array_column($connection->pretend(fn () => $reader->fromLockedSegments($this->workspace->id, 7, $segments)), 'query');
         } finally {
             $connection->setQueryGrammar($grammar);
         }

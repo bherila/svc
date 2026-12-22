@@ -1066,7 +1066,7 @@ final class InvoiceLifecycleService
             return ProjectWorkOwnership::of([]);
         }
 
-        return app(ProjectWorkOwnershipReader::class)->fromSegments($draft->workspace_id, $draft->client_company_id, $segments, locking: true);
+        return app(ProjectWorkOwnershipReader::class)->fromLockedSegments($draft->workspace_id, $draft->client_company_id, $segments);
     }
 
     /**

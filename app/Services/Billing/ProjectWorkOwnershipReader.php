@@ -9,6 +9,7 @@ use App\Support\Billing\AgreementWorkScope;
 use App\Support\Billing\InvoiceStatus;
 use App\Support\Billing\ProjectWorkOwnership;
 use App\Support\Concurrency\Locks;
+use Closure;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -53,29 +54,40 @@ final class ProjectWorkOwnershipReader
             $byCompany[$companyId] = $segments[$companyId] ?? new Collection;
         }
 
-        return $this->fromSegmentsByCompany($workspaceId, $byCompany, locking: false);
+        return $this->fromSegmentsByCompany($workspaceId, $byCompany);
     }
 
     /**
-     * From agreements the caller read itself - with row locks, at issue and at a
-     * buy-down, so the answer is the current one whatever snapshot the caller's
-     * transaction holds ({@see DeferredBacklogReader::lockedSegments()}).
+     * From agreements the caller locked itself, at issue and at a buy-down, so
+     * the answer is the current one whatever snapshot the caller's transaction
+     * holds ({@see DeferredBacklogReader::lockedSegments()}). It locks the
+     * charged time too: ask after the draft and its lines are locked, and
+     * before any other time is.
      *
      * @param  Collection<int, ClientAgreement>  $segments  the client's agreements
-     * @param  bool  $locking  read the charged time with row locks too, after the draft and its lines and before any other time
      */
-    public function fromSegments(int $workspaceId, int $companyId, Collection $segments, bool $locking): ProjectWorkOwnership
+    public function fromLockedSegments(int $workspaceId, int $companyId, Collection $segments): ProjectWorkOwnership
     {
-        return $this->fromSegmentsByCompany($workspaceId, [$companyId => $segments], $locking)[$companyId];
+        return $this->divide($workspaceId, [$companyId => $segments], Locks::forUpdate())[$companyId];
     }
 
     /**
-     * {@see self::fromSegments()} for several clients, in one read of the charged time.
+     * From agreements the caller has read, for several clients.
      *
      * @param  array<int, Collection<int, ClientAgreement>>  $segmentsByCompany
      * @return array<int, ProjectWorkOwnership> by company, every one given
      */
-    public function fromSegmentsByCompany(int $workspaceId, array $segmentsByCompany, bool $locking): array
+    public function fromSegmentsByCompany(int $workspaceId, array $segmentsByCompany): array
+    {
+        return $this->divide($workspaceId, $segmentsByCompany, null);
+    }
+
+    /**
+     * @param  array<int, Collection<int, ClientAgreement>>  $segmentsByCompany
+     * @param  Closure|null  $lock  how to lock the charged time; null reads it through the transaction's own view
+     * @return array<int, ProjectWorkOwnership>
+     */
+    private function divide(int $workspaceId, array $segmentsByCompany, ?Closure $lock): array
     {
         $ownerships = array_map(
             static fn (Collection $segments): ProjectWorkOwnership => ProjectWorkOwnership::of($segments->map(AgreementSpan::of(...))),
@@ -88,7 +100,7 @@ final class ProjectWorkOwnershipReader
         if ($divided === []) {
             return $ownerships;
         }
-        $charged = $this->chargedAgainstTheRule($workspaceId, $divided, $locking);
+        $charged = $this->chargedAgainstTheRule($workspaceId, $divided, $lock);
 
         return array_map(static fn (ProjectWorkOwnership $ownership): ProjectWorkOwnership => $ownership->withCharged($charged), $ownerships);
     }
@@ -126,7 +138,7 @@ final class ProjectWorkOwnershipReader
      * @param  non-empty-array<int, ProjectWorkOwnership>  $divided  by company
      * @return array<int, int> entry id => the agreement that charged it
      */
-    private function chargedAgainstTheRule(int $workspaceId, array $divided, bool $locking): array
+    private function chargedAgainstTheRule(int $workspaceId, array $divided, ?Closure $lock): array
     {
         $query = DB::table('client_invoices')
             ->join('client_invoice_lines as line', 'line.client_invoice_id', '=', 'client_invoices.id')
@@ -152,11 +164,11 @@ final class ProjectWorkOwnershipReader
                     }
                 }
             });
-        if ($locking) {
+        if ($lock !== null) {
             // Exclusive, though only read: the join reaches time rows the
             // caller locks next, and a share lock there would have to be
             // upgraded, which two issues holding it each wait on for ever.
-            $query->tap(Locks::forUpdate());
+            $query->tap($lock);
         }
 
         $charged = [];
