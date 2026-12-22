@@ -176,6 +176,11 @@ concurrent acceptance finds the proposal accepted and creates nothing. A
 proposal no request links, or one that names a project, is accepted as it
 always was.
 
+The agreement bills on the shortest cadence its items recur on
+(`AcceptedAgreementCadence`), and is one-time only when none recurs. Its drafts
+charge each item on its own cadence and a one-time item once, on the first
+draft; an operator still issues them.
+
 `AcceptedWorkPlacement` decides, database-free, and `AcceptedWorkProjects`
 carries it out:
 

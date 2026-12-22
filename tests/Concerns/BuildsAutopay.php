@@ -16,6 +16,7 @@ use Closure;
 use Stripe\ApiRequestor;
 use Stripe\HttpClient\ClientInterface;
 use Stripe\HttpClient\CurlClient;
+use Tests\Support\StripeSdkParameters;
 
 /**
  * Synthetic autopay fixtures (#636): reserved domains, obvious test
@@ -62,7 +63,7 @@ trait BuildsAutopay
                 }
                 $path = (string) parse_url($absUrl, PHP_URL_PATH);
                 ($this->record)(['method' => (string) $method, 'path' => $path, 'params' => $params, 'idempotency' => $key]);
-                $answer = ($this->answer)((string) $method, $path, $params, $headers);
+                $answer = StripeSdkParameters::refusal((string) $method, $path, $params) ?? ($this->answer)((string) $method, $path, $params, $headers);
 
                 return [json_encode($answer[0], JSON_THROW_ON_ERROR), $answer[1] ?? 200, $answer[2] ?? []];
             }

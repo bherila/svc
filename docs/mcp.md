@@ -2707,7 +2707,15 @@ their period must end before the successor. No automatic truncation is introduce
 invoice coverage crossing a handover, with a total count and at most 100 rows.
 Stored dates are evidence to review: a row may already have been prorated, and
 this audit neither infers a financial overcharge nor rewrites an issued invoice.
-The operator equivalent is `svc:billing:audit-handovers --workspace=<public-id>
+`billing_audit.stale_and_missing.unbilled_recurring_items` lists active agreements
+that hold a recurring item while the agreement itself bills on no recurring
+cadence and has no active billing schedule. Nothing drafts their periods and
+`missing_periods` does not count them. Accepting a proposal that mixed one-time and
+recurring items used to write such agreements (#820); it now takes the shortest
+recurring cadence. Existing ones are not changed: settle what is owed, then give
+each a recurring billing cadence (`agreements.update`, or the terms form).
+
+The operator equivalent of the handover audit is `svc:billing:audit-handovers --workspace=<public-id>
 --format=json`; omitting the workspace audits all tenants as an operator.
 
 ### Deferred backlog settlement

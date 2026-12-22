@@ -12,6 +12,7 @@ use App\Services\Activity\ClientActivityRecorder;
 use App\Services\Requests\RequestWorkflow;
 use App\Services\WorkspaceAuthorization;
 use App\Support\Concurrency\Locks;
+use App\Support\Engagement\AcceptedAgreementCadence;
 use App\Support\Engagement\ProposalStatus;
 use App\Support\Requests\RequestSide;
 use App\Support\WorkspaceClock;
@@ -181,7 +182,7 @@ class ProposalWorkflow
                         'agreement_text' => $this->agreementText($locked->summary, $locked->terms),
                         'is_visible_to_client' => $locked->is_visible_to_client,
                         'currency' => $locked->currency,
-                        'billing_cadence' => $this->agreementCadence($locked),
+                        'billing_cadence' => AcceptedAgreementCadence::of($locked->items->pluck('cadence')),
                         'activated_at' => $acceptedAt->utc(),
                         'signed_at' => $acceptedAt->utc(),
                         'signed_by_user_id' => $acceptingUser?->id,
@@ -353,12 +354,5 @@ class ProposalWorkflow
     {
         return collect([$summary, $terms])->filter(static fn (?string $value): bool => $value !== null && $value !== '')
             ->implode("\n\n");
-    }
-
-    private function agreementCadence(ClientProposal $proposal): string
-    {
-        $cadences = $proposal->items->pluck('cadence')->filter()->unique()->values();
-
-        return $cadences->count() === 1 ? (string) $cadences->first() : 'one_time';
     }
 }

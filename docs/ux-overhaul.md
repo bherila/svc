@@ -1865,8 +1865,9 @@ Answers the owner gave in an interview on 2026-11-06.
     can still remove a method or change the default, and is told adding is
     unavailable.
   - **Stripe's own Payment Element, never SVC's fields.** The server creates a
-    SetupIntent (`usage: off_session`, `payment_method_types: card, us_bank_account`,
-    bank verification `automatic`) and returns only its client secret. Financial
+    SetupIntent (`usage: off_session`, `allowed_payment_method_types: card,
+    us_bank_account`; it was `payment_method_types` until 2026-12-21, which Stripe
+    refuses from `2026-09-30.endive`) and returns only its client secret. Financial
     Connections permissions are not requested (the flag in the docs is not
     implemented in this checkout), so a bank account verifies by Stripe's
     instant or micro-deposit flow, whichever it offers; a micro-deposit method

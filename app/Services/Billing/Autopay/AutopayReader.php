@@ -17,6 +17,7 @@ use App\Support\Billing\Autopay\AutopayInvoiceView;
 use App\Support\Billing\Autopay\AutopayVerdict;
 use App\Support\Billing\Autopay\AutopayWording;
 use App\Support\Billing\InvoicePaymentStatus;
+use App\Support\Billing\PaymentMethods\SavedMethodType;
 use App\Support\WorkspaceClock;
 use Illuminate\Support\Collection;
 
@@ -34,13 +35,14 @@ final class AutopayReader
         private readonly WorkspaceClock $clock = new WorkspaceClock,
     ) {}
 
-    /** The company's default saved method, if it has one that is still saved. */
+    /** The company's default saved method, if it has one that is still saved and of a type autopay charges. */
     public function defaultMethod(int $workspaceId, int $companyId): ?ClientStripePaymentMethod
     {
         return ClientStripePaymentMethod::query()
             ->where('workspace_id', $workspaceId)
             ->where('client_company_id', $companyId)
             ->where('is_default', true)
+            ->whereIn('type', SavedMethodType::values())
             ->with('customer')
             ->orderBy('id')
             ->first();

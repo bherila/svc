@@ -7,6 +7,7 @@ use App\Models\ClientCompany;
 use App\Models\ClientCompanyActivity;
 use App\Models\ClientInvoice;
 use App\Models\ClientInvoicePayment;
+use App\Models\ClientStripePaymentMethod;
 use App\Models\InvoiceAutopayAttempt;
 use App\Models\Workspace;
 use App\Services\Billing\Autopay\AutopayChargeService;
@@ -165,6 +166,20 @@ final class AutopayChargeTest extends TestCase
         $this->fakeAutopayStripe();
 
         $this->assertSame([], app(AutopayChargeService::class)->run(50, true));
+    }
+
+    public function test_a_default_of_a_type_svc_does_not_save_is_never_charged(): void
+    {
+        $this->dueInvoice();
+        ClientStripePaymentMethod::query()->where('is_default', true)->update(['type' => 'link']);
+        $this->fakeAutopayStripe();
+
+        $this->assertSame([], app(AutopayChargeService::class)->run(50, true));
+        $this->assertSame([], $this->autopayCharges());
+        $this->assertSame(0, InvoiceAutopayAttempt::query()->count());
+
+        ClientStripePaymentMethod::query()->where('is_default', true)->update(['type' => 'us_bank_account']);
+        $this->assertCount(1, app(AutopayChargeService::class)->run(50, true));
     }
 
     public function test_a_declined_card_is_one_failed_attempt_and_is_never_retried(): void
