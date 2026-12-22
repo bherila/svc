@@ -1,4 +1,6 @@
 import { Head, Link } from '@inertiajs/react';
+import { UnpricedTimeNotice } from '@/components/agreements/unpriced-time-notice';
+import type { UnpricedTime } from '@/components/agreements/unpriced-time-notice';
 import { TaskCreateDialog } from '@/components/tasks/task-create-dialog';
 import type { TaskEditorProject } from '@/components/tasks/task-editor';
 import { Badge } from '@/components/ui/badge';
@@ -60,6 +62,7 @@ export default function ClientProjectDetail({
     tasks_next_href = null,
     organization_href = null,
     log_time_href = null,
+    unpriced_time = null,
 }: {
     workspace: { id: string };
     company: { id: string; name: string };
@@ -79,6 +82,8 @@ export default function ClientProjectDetail({
     organization_href?: string | null;
     /** The time sheet with its log form open on this project; null when the viewer cannot log time here. */
     log_time_href?: string | null;
+    /** This project's billable time has no price yet; owners and admins only. */
+    unpriced_time?: UnpricedTime | null;
     time: TimeByStatus[];
     agreements: CompanyAgreement[];
 }) {
@@ -114,6 +119,10 @@ export default function ClientProjectDetail({
                         </p>
                     )}
                 </header>
+
+                {unpriced_time !== null && (
+                    <UnpricedTimeNotice notice={unpriced_time} />
+                )}
 
                 <Card>
                     <CardHeader>

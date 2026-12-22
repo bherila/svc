@@ -106,18 +106,22 @@ final class DeferredBuyDownAction
             // A target invoice ranks between the agreement and the time it will
             // claim, so it is locked here, ahead of both.
             $invoice = $target === null ? null : $this->lockTarget($workspace, $company, $locked, $target);
+            $ownership = null;
             if ($invoice !== null) {
                 // Its lines rank after it and before the time: locked now, so
                 // the current read that totals them below takes nothing new.
                 $this->currentLines($invoice);
                 $this->assertStatementMembershipKnown($invoice);
+                // Who bills which of the client's work (#819), from the locked
+                // agreements: the basis below reads through it.
+                $ownership = app(ProjectWorkOwnershipReader::class)->fromLockedSegments((int) $workspace->id, (int) $locked->client_company_id, $segments);
                 // A target priced from disputed work that has since moved is
                 // regenerated first (docs/ux-overhaul.md 7b″): attaching to
                 // it would add a charge to stale ones, and could make its
                 // recorded basis match again. Read before the selected time,
                 // since the basis reads the lines first.
                 abort_if(
-                    $invoice->held_work_basis !== null && ! app(HeldWorkBasisRecorder::class)->isCurrent($invoice),
+                    $invoice->held_work_basis !== null && ! app(HeldWorkBasisRecorder::class)->isCurrent($invoice, $ownership),
                     409,
                     'A client dispute changed the work this draft was priced from. Regenerate the draft, then attach the buy-down.',
                 );
@@ -146,7 +150,7 @@ final class DeferredBuyDownAction
                 // settled entry's held-work basis records; the basis was
                 // current above, so it is renewed with the link - from the
                 // current rows, not the caller's snapshot, which can be older.
-                app(HeldWorkBasisRecorder::class)->renewCurrent($invoice);
+                app(HeldWorkBasisRecorder::class)->renewCurrent($invoice, $ownership);
                 $this->removeSettledWorkFromStatement($invoice, $selection);
                 // Totalled from the current lines for the same reason: the
                 // snapshot can still hold lines a regeneration has replaced.

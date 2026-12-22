@@ -5,7 +5,9 @@ namespace App\Services\Billing;
 use App\Exceptions\DisputedWorkChanged;
 use App\Models\ClientAgreement;
 use App\Models\ClientInvoice;
+use App\Support\Billing\AgreementWorkScope;
 use App\Support\Billing\HeldWorkBasis;
+use App\Support\Billing\ProjectWorkOwnership;
 use App\Support\Billing\SubcontractorBillingMode;
 use App\Support\Concurrency\Locks;
 use Illuminate\Database\Query\Builder;
@@ -32,7 +34,7 @@ final class HeldWorkBasisRecorder
         $basis = $through === null ? null : HeldWorkBasis::of(
             $agreement->client_project_id,
             $through,
-            $this->rows($invoice, $agreement->client_project_id, $through, false),
+            $this->rows($invoice, app(ProjectWorkOwnershipReader::class)->scopeOf($agreement), $through, false),
         );
         $invoice->forceFill(['held_work_basis' => $basis?->toStored()])->save();
     }
@@ -46,14 +48,14 @@ final class HeldWorkBasisRecorder
      * A draft with no basis this version can read - generated before it
      * existed, or not a cadence draft - is issued as before.
      */
-    public function isCurrent(ClientInvoice $locked): bool
+    public function isCurrent(ClientInvoice $locked, ?ProjectWorkOwnership $ownership = null): bool
     {
         $stored = HeldWorkBasis::fromStored($locked->held_work_basis);
         if (! $stored instanceof HeldWorkBasis) {
             return true;
         }
 
-        return $stored->matches(HeldWorkBasis::of($stored->projectId, $stored->through, $this->rows($locked, $stored->projectId, $stored->through, true)));
+        return $stored->matches(HeldWorkBasis::of($stored->projectId, $stored->through, $this->rows($locked, $this->scopeOf($locked, $stored, $ownership), $stored->through, true)));
     }
 
     /**
@@ -66,14 +68,26 @@ final class HeldWorkBasisRecorder
      *
      * A draft with no basis this version can read is left without one.
      */
-    public function renewCurrent(ClientInvoice $locked): void
+    public function renewCurrent(ClientInvoice $locked, ?ProjectWorkOwnership $ownership = null): void
     {
         $stored = HeldWorkBasis::fromStored($locked->held_work_basis);
         if (! $stored instanceof HeldWorkBasis) {
             return;
         }
-        $current = HeldWorkBasis::of($stored->projectId, $stored->through, $this->rows($locked, $stored->projectId, $stored->through, true));
+        $current = HeldWorkBasis::of($stored->projectId, $stored->through, $this->rows($locked, $this->scopeOf($locked, $stored, $ownership), $stored->through, true));
         $locked->forceFill(['held_work_basis' => $current->toStored()])->save();
+    }
+
+    /**
+     * The work the draft's agreement bills now.
+     *
+     * @param  ProjectWorkOwnership|null  $ownership  the client's, from agreements the caller locked; null reads it
+     */
+    private function scopeOf(ClientInvoice $locked, HeldWorkBasis $stored, ?ProjectWorkOwnership $ownership): AgreementWorkScope
+    {
+        $ownership ??= app(ProjectWorkOwnershipReader::class)->forCompany($locked->workspace_id, $locked->client_company_id);
+
+        return $ownership->scopeOf((int) $locked->client_agreement_id, $stored->projectId);
     }
 
     /** The later of the work period's end and the sold cycle's: the ledger reads through both. */
@@ -109,11 +123,11 @@ final class HeldWorkBasisRecorder
      *
      * @return list<array{int, bool, string|null, bool, string, bool}>
      */
-    private function rows(ClientInvoice $invoice, ?int $projectId, string $through, bool $locking): array
+    private function rows(ClientInvoice $invoice, AgreementWorkScope $work, string $through, bool $locking): array
     {
-        $allocations = $this->allocations($invoice, $projectId, $through, $locking);
+        $allocations = $this->allocations($invoice, $work, $through, $locking);
         $query = DB::table('client_time_entries')
-            ->tap(self::scope($invoice, $projectId, $through))
+            ->tap(self::scope($invoice, $work, $through))
             ->orderBy('client_time_entries.id')
             ->select([
                 'client_time_entries.id', 'client_time_entries.client_disputed_at',
@@ -143,7 +157,7 @@ final class HeldWorkBasisRecorder
     }
 
     /** @return array<int, list<string>> each scoped row's allocations, as `type@placement` */
-    private function allocations(ClientInvoice $invoice, ?int $projectId, string $through, bool $locking): array
+    private function allocations(ClientInvoice $invoice, AgreementWorkScope $work, string $through, bool $locking): array
     {
         $workspaceId = $invoice->workspace_id;
         $query = DB::table('client_invoice_lines')
@@ -153,7 +167,7 @@ final class HeldWorkBasisRecorder
             })
             ->join('client_time_entries', 'client_time_entries.id', '=', 'allocation.client_time_entry_id')
             ->where('client_invoice_lines.workspace_id', $workspaceId)
-            ->tap(self::scope($invoice, $projectId, $through))
+            ->tap(self::scope($invoice, $work, $through))
             ->orderBy('client_invoice_lines.id')
             ->select([
                 'client_time_entries.id as entry_id', 'client_invoice_lines.type',
@@ -180,12 +194,12 @@ final class HeldWorkBasisRecorder
      *
      * @return \Closure(Builder): void
      */
-    private static function scope(ClientInvoice $invoice, ?int $projectId, string $through): \Closure
+    private static function scope(ClientInvoice $invoice, AgreementWorkScope $work, string $through): \Closure
     {
-        return static function ($query) use ($invoice, $projectId, $through): void {
+        return static function ($query) use ($invoice, $work, $through): void {
             $query->where('client_time_entries.workspace_id', $invoice->workspace_id)
                 ->where('client_time_entries.client_company_id', $invoice->client_company_id)
-                ->when($projectId !== null, fn ($scoped) => $scoped->where('client_time_entries.client_project_id', $projectId))
+                ->tap(fn (Builder $scoped) => $work->constrain($scoped, 'client_time_entries.client_project_id', 'client_time_entries.worked_on', 'client_time_entries.id'))
                 ->whereDate('client_time_entries.worked_on', '<=', $through)
                 ->where(fn ($touched) => $touched
                     ->whereNotNull('client_time_entries.client_disputed_at')

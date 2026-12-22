@@ -2,6 +2,7 @@
 
 namespace App\Services\Approval;
 
+use App\Models\ClientAgreement;
 use App\Models\ClientCompany;
 use App\Models\ClientExpense;
 use App\Models\ClientInvoice;
@@ -13,12 +14,14 @@ use App\Models\Workspace;
 use App\Services\Activity\ClientActivityRecorder;
 use App\Services\Authorization\ProjectAccess;
 use App\Services\Billing\BillingMaintenance;
+use App\Services\Billing\ProjectWorkOwnershipReader;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Approval\DisputeSettlement;
 use App\Support\Approval\LateAnswer;
 use App\Support\Billing\InvoiceKind;
 use App\Support\Billing\InvoiceLineType;
 use App\Support\Billing\InvoiceStatus;
+use App\Support\Billing\ProjectWorkOwnership;
 use App\Support\Concurrency\Locks;
 use App\Support\WorkspaceClock;
 use Illuminate\Database\Eloquent\Builder;
@@ -60,6 +63,7 @@ final class DisputeSettlements
         private readonly ProjectAccess $access,
         private readonly DisputedDraftRebuilder $drafts,
         private readonly ClientActivityRecorder $activities,
+        private readonly ProjectWorkOwnershipReader $ownership,
         private readonly WorkspaceClock $clock = new WorkspaceClock,
     ) {}
 
@@ -184,26 +188,35 @@ final class DisputeSettlements
     }
 
     /**
-     * Whether a charged cadence invoice of the entry's agreement scope covers
-     * its date: the invoice that reconciled its period. An ordinary read - it
-     * decides only how the answered hour waits, and the hour's own lock is
-     * what this transaction serialises on.
+     * Whether a charged cadence invoice of an agreement that bills this entry
+     * covers its date: the invoice that reconciled its period. A company-wide
+     * agreement's invoice says nothing about a day the project's own agreement
+     * bills, nor the reverse ({@see ProjectWorkOwnership}, #819). An ordinary
+     * read - it decides only how the answered hour waits, and the hour's own
+     * lock is what this transaction serialises on.
      */
     private function periodCharged(Workspace $workspace, ClientTimeEntry $entry): bool
     {
         $day = $entry->worked_on->toDateString();
-
-        return ClientInvoice::query()
+        $charging = ClientAgreement::query()
             ->where('workspace_id', $workspace->id)
             ->where('client_company_id', $entry->client_company_id)
-            ->whereIn('status', InvoiceStatus::charged())
-            ->where(fn ($kind) => $kind->whereNull('invoice_kind')->orWhere('invoice_kind', InvoiceKind::CadencePeriod->value))
-            ->whereHas('agreement', fn ($agreement) => $agreement
+            ->whereIn('id', ClientInvoice::query()
+                ->select('client_agreement_id')
                 ->where('workspace_id', $workspace->id)
-                ->where(fn ($scope) => $scope->whereNull('client_project_id')->orWhere('client_project_id', $entry->client_project_id)))
-            ->whereDate('service_period_start', '<=', $day)
-            ->whereDate('service_period_end', '>=', $day)
-            ->exists();
+                ->where('client_company_id', $entry->client_company_id)
+                ->whereNotNull('client_agreement_id')
+                ->whereIn('status', InvoiceStatus::charged())
+                ->where(fn ($kind) => $kind->whereNull('invoice_kind')->orWhere('invoice_kind', InvoiceKind::CadencePeriod->value))
+                ->whereDate('service_period_start', '<=', $day)
+                ->whereDate('service_period_end', '>=', $day))
+            ->get(['id', 'client_project_id']);
+        if ($charging->isEmpty()) {
+            return false;
+        }
+        $ownership = $this->ownership->forCompany($workspace->id, $entry->client_company_id);
+
+        return $charging->contains(static fn (ClientAgreement $agreement): bool => $ownership->scopeFor($agreement)->bills($entry->client_project_id, $day, $entry->id));
     }
 
     private function assertOpen(ClientTimeEntry|ClientExpense $row, string $expectedVersion): void

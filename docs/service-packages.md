@@ -592,10 +592,13 @@ Slice 4 (automatic recurring invoices) settled these:
   agreement's lock). So it now ignores an invoice only when that invoice names
   an agreement of the same company on a *different* project and this
   agreement is project-scoped too (`ClientInvoice::scopeSharingWorkWith()`).
-  Everything else still refuses: a company-wide agreement (its selectors read
-  every project's work) against any agreement of the company in either
-  direction, another agreement on the same project, an invoice naming no
-  agreement, and one naming an agreement the company cannot account for. Tested
+  Everything else still refused: another agreement on the same project, an
+  invoice naming no agreement, one naming an agreement the company cannot
+  account for, and, until #819, a company-wide agreement (its selectors read
+  every project's work) against any agreement of the company. Since #819 a
+  company-wide agreement leaves a project to the project's own agreement, day by
+  day ([cadence billing](client-management/cadence-billing.md)), so the two
+  bill side by side. Tested
   on monthly and quarterly cadences (`ProjectScopedOverlapGuardTest`), with a
   new history in `BillingHistoryInvariantTest` (two project agreements billing
   the same periods each price exactly as they would alone, no hour charged
@@ -605,22 +608,18 @@ Slice 4 (automatic recurring invoices) settled these:
   Before the change that history lost the second agreement's revenue: the bulk
   walk skipped its periods with the overlap error. Consequence: a client's
   second package (its own project, its own agreement) is invoiced on the same
-  days as the first. A client with a *company-wide* agreement on a cadence
-  still cannot have a package period invoiced over the same dates; that
-  refusal is surfaced (below), not hidden.
-- **A company-wide agreement keeps its dates.** The guard is symmetric:
-  between a company-wide agreement and a package, whichever invoice is written
-  first refuses the other, so an hourly automatic run could take the dates of
-  a client's main retainer before its own draft is made, every period. The
-  issuer therefore refuses a package period (`company_wide_agreement`, shown
-  to the owner) while any company-wide agreement of the client that bills on
-  a recurring cadence is in force or ended no earlier than the work that
-  period reconciles (its final invoice still needs those dates). It is asked
-  with a share lock before the package agreement's own lock. The owner's
-  options are to scope that agreement to a project, or to bill the package
-  by hand. The acceptance-time first period (slice 3b) does not defer this
-  way; a company-wide agreement activated after a package period was issued
-  can still find its first period refused by the engine, as before.
+  days as the first, and beside a *company-wide* agreement both are drafted.
+- **Beside a company-wide agreement, a package is not issued automatically.**
+  Until #819 the two refused each other's dates, so an hourly automatic run
+  could have taken the dates of a client's main retainer before its own draft
+  was made. The issuer therefore refuses a package period
+  (`company_wide_agreement`, shown to the owner) while any company-wide
+  agreement of the client that bills on a recurring cadence is in force or
+  ended no earlier than the work that period reconciles. It is asked with a
+  share lock before the package agreement's own lock. The overlap is gone, but
+  the refusal stays until someone decides otherwise: lifting it would start
+  issuing, and where the client has autopay charging, invoices nobody has
+  reviewed. The owner generates the package's draft by hand meanwhile.
 - **`svc:packages:issue-invoices`** (hourly, behind the feature flag, in
   process) issues INV-1. For each workspace with an active enrollment whose
   *signed* version issues automatically, it reads the current period of each

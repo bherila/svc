@@ -4,6 +4,9 @@ namespace Tests\Unit\Billing;
 
 use App\Models\ClientAgreement;
 use App\Models\ClientCompany;
+use App\Models\ClientProject;
+use App\Models\ClientTimeEntry;
+use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Billing\DeferredBacklogReader;
 use Carbon\CarbonImmutable;
@@ -40,6 +43,30 @@ final class DeferredBacklogReaderTest extends TestCase
         $elsewhere = Workspace::query()->create(['name' => 'Synthetic elsewhere', 'slug' => 'synthetic-elsewhere']);
         $this->expectException(LogicException::class);
         $reader->settlementEnd($elsewhere, $agreement, $today);
+    }
+
+    /** Deferred work waits with the agreement that bills its day (#819). */
+    public function test_a_divided_projects_deferred_work_waits_in_one_backlog(): void
+    {
+        $workspace = Workspace::query()->create(['name' => 'Synthetic divided', 'slug' => 'synthetic-divided']);
+        $company = ClientCompany::query()->create(['workspace_id' => $workspace->id, 'name' => 'Synthetic client', 'slug' => 'synthetic-client']);
+        $project = ClientProject::query()->create(['workspace_id' => $workspace->id, 'client_company_id' => $company->id, 'name' => 'Synthetic project']);
+        $terms = ['workspace_id' => $workspace->id, 'client_company_id' => $company->id, 'currency' => 'USD', 'hourly_rate_amount' => 10000, 'status' => 'active', 'billing_cadence' => 'monthly'];
+        $wide = ClientAgreement::query()->create($terms + ['title' => 'Synthetic company-wide', 'starts_on' => '2026-01-01']);
+        $own = ClientAgreement::query()->create($terms + ['title' => 'Synthetic own', 'starts_on' => '2026-03-01', 'client_project_id' => $project->id]);
+        $user = User::factory()->create();
+        foreach (['2026-02-10' => 30, '2026-03-10' => 45] as $day => $minutes) {
+            ClientTimeEntry::query()->create([
+                'workspace_id' => $workspace->id, 'client_company_id' => $company->id, 'client_project_id' => $project->id, 'user_id' => $user->id,
+                'worked_on' => $day, 'minutes' => $minutes, 'description' => 'Synthetic deferred work', 'status' => 'approved',
+                'is_billable' => true, 'is_deferred' => true, 'billing_rate_amount' => 10000, 'currency' => 'USD',
+            ]);
+        }
+        $reader = new DeferredBacklogReader;
+
+        $backlogs = $reader->forAgreements($workspace, collect([$wide, $own]), CarbonImmutable::parse('2026-06-15'));
+        $this->assertSame([30, 45], [$backlogs[$wide->id]->minutes, $backlogs[$own->id]->minutes]);
+        $this->assertSame([$wide->id, $own->id], $reader->segments($workspace->id, [$company->id])[$company->id]->pluck('id')->all());
     }
 
     /** @return iterable<string, array{string|null, string}> */

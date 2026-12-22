@@ -100,7 +100,8 @@ money, so they are named here rather than left to be rediscovered:
   and produced catch-up charges to restore it.
 - **A project-scoped agreement** counts only its own project's work. The
   original pooled the whole company, so two project agreements each counted the
-  other's hours.
+  other's hours. A company-wide agreement leaves a project to the project's own
+  agreement on the days that one is in force ([cadence billing](cadence-billing.md)).
 - **A recurring item's start-date fallback** applies only in the item's own first
   month. The original applied it whenever a cycle opened mid-month, re-billing an
   anchor the previous cycle had already charged.

@@ -31,6 +31,7 @@ Unlike regular entries, deferred entries:
 
 - **Are never split.** If only 5h of retainer capacity remains and a deferred entry is 7h, it stays unbilled — it is *not* split into 5h+2h.
 - **Never trigger catch-up billing.** The Minimum Availability Rule (see [billing.md](billing.md#minimum-availability-rule-catch-up-billing)) is computed ignoring deferred entries; they cannot push the agreement into debt.
+- **Belong to one agreement.** On a project with its own agreement beside a company-wide one, a deferred entry waits in the backlog of the agreement that bills its day ([cadence billing](cadence-billing.md)).
 - **Never expire on their own.** A deferred entry may sit unbilled for many months if capacity doesn't open up. It carries forward indefinitely.
 - **Are force-billed on agreement termination.** When an agreement is terminated, the final invoice includes every outstanding deferred entry billed at the **hourly rate**. This guarantees the client is never left with unbilled work after the relationship ends.
 

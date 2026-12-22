@@ -7,12 +7,15 @@ use App\Contracts\WorkspaceOwned;
 use App\Models\Concerns\BelongsToWorkspace;
 use App\Models\Concerns\HasPublicId;
 use App\Models\Concerns\IncrementsAgentRevision;
+use App\Services\Billing\ProjectWorkOwnershipReader;
 use App\Support\Approval\ConsultantTimeRelease;
 use App\Support\Approval\DisputeHold;
 use App\Support\Approval\DisputeSettlement;
+use App\Support\Billing\AgreementWorkScope;
 use App\Support\Billing\DeferredWorkDisposition;
 use App\Support\Billing\InvoiceLineType;
 use App\Support\Billing\InvoiceStatus;
+use App\Support\Billing\ProjectWorkOwnership;
 use App\Support\Billing\SubcontractorBillingMode;
 use App\Support\Submission\SubmissionRules;
 use Carbon\CarbonImmutable;
@@ -234,29 +237,30 @@ class ClientTimeEntry extends Model implements WorkspaceOwned
      * An agreement scoped to one project has its own retainer, and the
      * company's other projects draw on theirs. Pooling them makes each ledger
      * count work the other is paying for, and lets whichever agreement
-     * generates first claim every project's time.
+     * generates first claim every project's time. A company-wide agreement
+     * draws on every project but the days another project's own agreement bills:
+     * {@see ProjectWorkOwnership} holds that rule, and
+     * every reader of an agreement's work reads it through here.
      *
      * @param  Builder<self>  $query
+     * @param  AgreementWorkScope|null  $scope  when the caller has it - from locked agreements, at issue; null reads it
      * @return Builder<self>
      */
-    public function scopeForAgreementScope(Builder $query, ClientAgreement $agreement): Builder
+    public function scopeForAgreementScope(Builder $query, ClientAgreement $agreement, ?AgreementWorkScope $scope = null): Builder
     {
-        return $query->when(
-            $agreement->client_project_id !== null,
-            fn (Builder $scoped): Builder => $scoped->where('client_project_id', $agreement->client_project_id),
-        );
+        return ($scope ?? app(ProjectWorkOwnershipReader::class)->scopeOf($agreement))
+            ->constrain($query, 'client_project_id', 'worked_on', 'id');
     }
 
     /**
      * The in-memory counterpart of {@see scopeForAgreementScope()}, with the
      * workspace and company keys that query's callers apply around it.
      */
-    public function isWithinAgreementScope(ClientAgreement $agreement): bool
+    public function isWithinAgreementScope(ClientAgreement $agreement, AgreementWorkScope $scope): bool
     {
         return (int) $this->workspace_id === (int) $agreement->workspace_id
             && (int) $this->client_company_id === (int) $agreement->client_company_id
-            && ($agreement->client_project_id === null
-                || (int) $this->client_project_id === (int) $agreement->client_project_id);
+            && $scope->bills($this->client_project_id, $this->worked_on->toDateString(), $this->id);
     }
 
     /**

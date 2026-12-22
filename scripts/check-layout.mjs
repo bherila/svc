@@ -3019,6 +3019,20 @@ try {
                     '?log_project=',
                 );
                 await capture(screen, 'log-time-link', width);
+                // Its billable time has no price: the notice's link opens
+                // the agreement's terms with the rate to fill in (#819).
+                const setRate = page.getByRole('link', {
+                    name: 'Set the hourly rate',
+                    exact: true,
+                });
+                await expect(setRate).toBeVisible();
+                await setRate.click();
+                await expect(
+                    page.getByLabel('Hourly rate', { exact: true }),
+                ).toBeInViewport();
+                await capture(screen, 'unpriced-agreement', width);
+                await page.goBack();
+                await expect(setRate).toBeVisible();
             }
 
             if (engagementOnly && screen === 'client_overview') {

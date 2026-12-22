@@ -21,6 +21,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Queries\ClientHome\ClientOverviewQuery;
 use App\Queries\ClientHome\OperatorClientHomeQuery;
+use App\Queries\Engagement\UnpricedTimeNotice;
 use App\Services\Access\PortalInvitations;
 use App\Services\AgentApi\AgentClientContactReadService;
 use App\Services\AgentApi\AgentClientReadService;
@@ -34,6 +35,7 @@ use App\Services\Billing\InvoiceCorrectionService;
 use App\Services\Billing\InvoiceDocumentService;
 use App\Services\Billing\InvoiceEmailService;
 use App\Services\Billing\OverpaymentCreditService;
+use App\Services\Billing\ProjectWorkOwnershipReader;
 use App\Services\Clients\CompanyProfile;
 use App\Services\Engagement\OperatorCancellationPanel;
 use App\Services\Engagement\ProposalLinks;
@@ -70,6 +72,7 @@ use App\Support\AgentApi\Presenters\AgreementReadPresenter;
 use App\Support\AgentApi\Presenters\AutopayPresenter;
 use App\Support\AgentApi\Presenters\PaymentReminderPresenter;
 use App\Support\AgentApi\Presenters\SquareLinkPresenter;
+use App\Support\Billing\AgreementWorkScope;
 use App\Support\Billing\Autopay\AutopayWording;
 use App\Support\Billing\Document\ReceiptDetail;
 use App\Support\Billing\InvoiceKind;
@@ -105,7 +108,10 @@ use Inertia\Response;
  */
 class ClientDirectoryController extends Controller
 {
-    public function __construct(private readonly AgreementReadPresenter $agreements) {}
+    public function __construct(
+        private readonly AgreementReadPresenter $agreements,
+        private readonly ProjectWorkOwnershipReader $workOwnership,
+    ) {}
 
     public function index(Request $request, Workspace $workspace, ProjectAccess $access, RevenueReadService $revenue): Response
     {
@@ -671,6 +677,10 @@ class ClientDirectoryController extends Controller
             'files' => $filePage->files,
             'files_next_href' => $filePage->nextHref,
             'files_previous_href' => $filePage->previousHref,
+            // Billable time this agreement cannot price yet, and the link that
+            // opens these terms at the rate (#819).
+            'unpriced_time' => $manages ? app(UnpricedTimeNotice::class)->forAgreement($workspace, $clientCompany, $clientAgreement) : null,
+            'editing_terms' => $request->query('edit') === 'terms',
             'agreement' => $this->agreements->present($clientAgreement, $projectNames->get((int) $clientAgreement->client_project_id)) + [
                 'version' => AgentApiVersion::for($clientAgreement),
                 // Terms the summary has no room for. Hours rather than minutes
@@ -870,6 +880,8 @@ class ClientDirectoryController extends Controller
                 'comment_thread_url' => route('collaboration.comments.index', [$workspace, $clientCompany, 'task', $task->public_id], absolute: false),
             ])->values()->all(),
             'tasks_next_href' => $moreTasks ? route('clients.tasks', [$workspace, $clientCompany, 'project' => $clientProject->public_id]) : null,
+            // Said to who can set the rate: this project's billable time has no price yet (#819).
+            'unpriced_time' => $access->isWorkspaceManager($user, $workspace) ? app(UnpricedTimeNotice::class)->forProject($workspace, $clientCompany, $clientProject) : null,
             // The time sheet opens its log form on this project. Null for a
             // viewer who may read the project but not log time on it, so the
             // page never offers a link the sheet would refuse with a 404.
@@ -1466,6 +1478,10 @@ class ClientDirectoryController extends Controller
             $projectIdsByCompany[$project->client_company_id][] = $project->id;
         }
 
+        // And days of a project another agreement of the client bills: a
+        // company-wide retainer is not drawn on by them (#819).
+        $ownerships = $this->workOwnership->forCompanies($workspace->id, array_keys($agreements));
+
         $windows = [];
         $periods = [];
 
@@ -1494,6 +1510,7 @@ class ClientDirectoryController extends Controller
                 'start' => $period['start'],
                 'end' => $period['end'],
                 'projects' => $companyProjectIds,
+                'work' => $ownerships[$companyId]->scopeFor($agreement),
             ];
         }
 
@@ -1594,7 +1611,7 @@ class ClientDirectoryController extends Controller
      * predicate names the company, its own projects and its own window
      * together, so nothing reaches a total on the strength of a single key.
      *
-     * @param  array<int, array{start: string, end: string, projects: list<int>}>  $windows
+     * @param  array<int, array{start: string, end: string, projects: list<int>, work: AgreementWorkScope}>  $windows
      * @return array<int, int>
      */
     private function usedMinutes(Workspace $workspace, array $windows): array
@@ -1613,7 +1630,8 @@ class ClientDirectoryController extends Controller
                         ->where('client_time_entries.client_company_id', $companyId)
                         ->whereIn('client_time_entries.client_project_id', $window['projects'])
                         ->where('client_time_entries.worked_on', '>=', $window['start'])
-                        ->where('client_time_entries.worked_on', '<=', $window['end']));
+                        ->where('client_time_entries.worked_on', '<=', $window['end'])
+                        ->tap(fn (Builder $drawn): Builder => $window['work']->constrain($drawn, 'client_time_entries.client_project_id', 'client_time_entries.worked_on', 'client_time_entries.id')));
                 }
             })
             ->groupBy('client_time_entries.client_company_id')

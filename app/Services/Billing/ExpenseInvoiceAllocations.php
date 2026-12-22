@@ -28,8 +28,6 @@ final class ExpenseInvoiceAllocations
             throw new DomainException('The expense invoice agreement has inconsistent ownership.');
         }
 
-        $projectId = $agreement?->client_project_id;
-
         return ClientExpense::query()->where('workspace_id', $company->workspace_id)
             ->where('client_company_id', $company->id)->where('status', 'approved')
             // A client's dispute holds the expense until the provider settles
@@ -41,7 +39,10 @@ final class ExpenseInvoiceAllocations
                 ->orWhere('client_dispute_settlement', '!=', DisputeSettlement::WrittenOff->value))
             ->whereNull('client_invoice_line_id')->where('currency', $currency)
             ->whereDate('spent_on', '<=', $through)
-            ->when($projectId !== null, fn (Builder $query): Builder => $query->where('client_project_id', $projectId))
+            // The same rule as time, by the day it was spent. An expense filed
+            // under no project is company-wide, so no project's agreement bills it.
+            ->when($agreement, fn (Builder $query, ClientAgreement $billing): Builder => app(ProjectWorkOwnershipReader::class)
+                ->scopeOf($billing)->constrain($query, 'client_project_id', 'spent_on'))
             ->where(fn (Builder $query): Builder => $query->whereNull('client_project_id')
                 ->orWhereIn('client_project_id', ClientProject::query()->where('workspace_id', $company->workspace_id)->where('client_company_id', $company->id)->select('id')));
     }

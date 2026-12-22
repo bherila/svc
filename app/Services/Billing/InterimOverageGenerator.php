@@ -19,6 +19,7 @@ use App\Support\Billing\InvoiceKind;
 use App\Support\Billing\InvoiceLineType;
 use App\Support\Billing\InvoiceStatus;
 use App\Support\Billing\PeriodLabel;
+use App\Support\Billing\ProjectWorkOwnership;
 use App\Support\Billing\Unattributable;
 use App\Support\Concurrency\Locks;
 use App\Support\WorkspaceClock;
@@ -422,11 +423,11 @@ final class InterimOverageGenerator
      * lines and before the company - so {@see self::assertClaimIssuable()} can
      * tell whether the snapshot it reads that ledger through is current.
      */
-    public function lockTimeFingerprint(ClientInvoice $draft, ClientAgreement $agreement, BillingCycle $cycle): string
+    public function lockTimeFingerprint(ClientInvoice $draft, ClientAgreement $agreement, BillingCycle $cycle, ?ProjectWorkOwnership $ownership = null): string
     {
         BillingMaintenance::share($draft->workspace_id);
 
-        return $this->timeFingerprint($draft, $agreement, $cycle, locking: true);
+        return $this->timeFingerprint($draft, $agreement, $cycle, locking: true, ownership: $ownership);
     }
 
     /**
@@ -463,12 +464,12 @@ final class InterimOverageGenerator
      *
      * @param  list<int>  $draftLineIds  the draft's already-locked lines
      */
-    public function lockLedgerAllocations(ClientInvoice $draft, InterimLedgerFingerprint $ledger, ClientAgreement $agreement, BillingCycle $cycle, array $draftLineIds): InterimLedgerFingerprint
+    public function lockLedgerAllocations(ClientInvoice $draft, InterimLedgerFingerprint $ledger, ClientAgreement $agreement, BillingCycle $cycle, array $draftLineIds, ?ProjectWorkOwnership $ownership = null): InterimLedgerFingerprint
     {
         // Capacity placement follows any same-workspace allocation, while the
         // fingerprint only covers this company's invoices. Legacy/imported
         // allocations outside that locked set cannot be priced safely.
-        $timeIds = $this->ledgerTime($draft, $agreement, $cycle, locking: true)
+        $timeIds = $this->ledgerTime($draft, $agreement, $cycle, locking: true, ownership: $ownership)
             ->pluck('id')->all();
         $outside = DB::table('client_invoice_line_time_entries')
             ->where('workspace_id', $draft->workspace_id)
@@ -719,9 +720,9 @@ final class InterimOverageGenerator
      * column the ledger's arithmetic depends on. Read with a lock for the current value
      * and without one for the snapshot's.
      */
-    private function timeFingerprint(ClientInvoice $draft, ClientAgreement $agreement, BillingCycle $cycle, bool $locking): string
+    private function timeFingerprint(ClientInvoice $draft, ClientAgreement $agreement, BillingCycle $cycle, bool $locking, ?ProjectWorkOwnership $ownership = null): string
     {
-        $query = $this->ledgerTime($draft, $agreement, $cycle, $locking)
+        $query = $this->ledgerTime($draft, $agreement, $cycle, $locking, $ownership)
             ->select([
                 'id', 'client_project_id', 'client_task_id', 'worked_on', 'minutes', 'status', 'is_billable',
                 'is_deferred', 'split_from_time_entry_id', 'subcontractor_billing_mode', 'deleted_at',
@@ -737,8 +738,13 @@ final class InterimOverageGenerator
         ))->all(), JSON_THROW_ON_ERROR));
     }
 
-    /** @return Builder<ClientTimeEntry> */
-    private function ledgerTime(ClientInvoice $draft, ClientAgreement $agreement, BillingCycle $cycle, bool $locking): Builder
+    /**
+     * @param  ProjectWorkOwnership|null  $ownership  who bills the client's work, from locked agreements; null reads it
+     *                                                through the snapshot, as the claim's ledger does - so a difference
+     *                                                between the two shows as a difference in the time
+     * @return Builder<ClientTimeEntry>
+     */
+    private function ledgerTime(ClientInvoice $draft, ClientAgreement $agreement, BillingCycle $cycle, bool $locking, ?ProjectWorkOwnership $ownership = null): Builder
     {
         $query = ClientTimeEntry::query()
             ->withTrashed()
@@ -747,7 +753,7 @@ final class InterimOverageGenerator
             // The ledger's own scope: time it never reads cannot change the
             // claim, and fingerprinting it would refuse issues - and lock rows
             // - over unrelated work.
-            ->forAgreementScope($agreement)
+            ->forAgreementScope($agreement, $ownership?->scopeFor($agreement))
             ->whereDate('worked_on', '>=', Carbon::parse((string) $agreement->starts_on)->startOfMonth()->toDateString())
             ->whereDate('worked_on', '<=', $cycle->end->toDateString())
             ->orderBy('id');

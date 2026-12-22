@@ -130,11 +130,12 @@ final class InvoiceFromTimeService
                     throw new DomainException('This generated draft cannot be regenerated from an agreement and complete service period.');
                 }
                 $agreement = ClientAgreement::query()->where('workspace_id', $workspace->id)->whereKey($locked->client_agreement_id)->firstOrFail();
+                $scope = app(ProjectWorkOwnershipReader::class)->scopeOf($agreement);
                 $entries = ClientTimeEntry::query()->where('workspace_id', $workspace->id)->whereIn('public_id', $timeEntryIds)->get();
                 foreach ($entries as $entry) {
                     if ($entry->worked_on->lt($locked->service_period_start) || $entry->worked_on->gt($locked->service_period_end)
-                        || ($agreement->client_project_id !== null && $entry->client_project_id !== $agreement->client_project_id)) {
-                        throw new DomainException('Selected time is outside this generated invoice service period or agreement project.');
+                        || ! $scope->bills($entry->client_project_id, $entry->worked_on->toDateString(), $entry->id)) {
+                        throw new DomainException('Selected time is outside this generated invoice service period or the work its agreement bills.');
                     }
                 }
                 $regenerated = app(ClientInvoicingService::class)->regenerateDraftInvoice($locked);

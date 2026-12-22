@@ -2,6 +2,7 @@
 
 namespace Tests\Support\Billing;
 
+use App\Exceptions\WorkOutsideAgreementSegment;
 use App\Models\ClientAgreement;
 use App\Models\ClientCompany;
 use App\Models\ClientInvoice;
@@ -47,8 +48,9 @@ use Throwable;
  * nobody had written down, so this test writes the orderings by seeded chance:
  * logging, deferring, generating, disputing, answering, writing off, issuing,
  * regenerating, voiding, reopening and buying down, in any order, with a
- * dispute's rebuild sometimes lost, on five agreement shapes. A refusal is a legal outcome of a step. Breaking one of
- * these is not:
+ * dispute's rebuild sometimes lost, on five agreement shapes and on two pairs of
+ * a company-wide agreement and one project's own (#819). A refusal is a legal
+ * outcome of a step. Breaking one of these is not:
  *
  * - **Every minute is accounted for.** Splitting a row never creates or loses time.
  * - **Charged once.** No hour is allocated by two live invoices.
@@ -58,7 +60,9 @@ use Throwable;
  * - **Stale is refused.** A draft regeneration would change cannot issue.
  * - **Issued is final.** An issued invoice changes only by being voided or reopened.
  * - **Lines add up.** An invoice's total is the sum of its lines.
- * - **Sold once.** No retainer cycle is sold twice by live invoices.
+ * - **Sold once.** No retainer cycle of an agreement is sold twice by live invoices.
+ * - **Each bills its own.** What a generated draft takes on is work its
+ *   agreement bills on that day, by a statement of the rule written here.
  *
  * Then the history is closed out - every dispute answered, every period
  * generated, every draft issued, the backlog bought down - and the money is
@@ -72,7 +76,9 @@ use Throwable;
  * agreement at a period close or mid-period, and must rebuild the drafts it
  * makes stale in the same request (#699), so none issues as it was. Successor
  * agreements are left out: their handovers are scripted in
- * BillingHistoryInvariantTest. Deferred work after termination is explicitly
+ * BillingHistoryInvariantTest. In a pair either agreement can end, and in every
+ * other history the project's own is only written part-way through, after the
+ * company-wide one has billed some of its project's work. Deferred work after termination is explicitly
  * settled at close-out too: termination must leave no work unreachable (#703).
  *
  * A failure prints its seed and steps. Replay one with
@@ -102,7 +108,20 @@ abstract class BillingHistorySequenceCase extends TestCase
         'retainer with rollover, quarterly' => [
             'billing_cadence' => 'quarterly', 'bill_overage_interim' => false, 'retainer_minutes' => 600, 'retainer_amount' => 60000, 'rollover_months' => 3,
         ],
+        'company-wide beside a project, hourly monthly' => ['retainer_minutes' => 0, 'retainer_amount' => 0],
+        'company-wide beside a project, quarterly beside monthly' => [
+            'billing_cadence' => 'quarterly', 'bill_overage_interim' => false, 'retainer_minutes' => 600, 'retainer_amount' => 60000, 'rollover_months' => 3,
+        ],
     ];
+
+    /** @var array<string, array<string, mixed>> the terms of the project's own agreement, in the worlds that have one */
+    private const array OWN_AGREEMENTS = [
+        'company-wide beside a project, hourly monthly' => ['retainer_minutes' => 0, 'retainer_amount' => 0],
+        'company-wide beside a project, quarterly beside monthly' => ['retainer_minutes' => 300, 'retainer_amount' => 30000, 'rollover_months' => 1],
+    ];
+
+    /** Inside a cycle, so one month's work belongs to both. */
+    private const string OWN_STARTS_ON = '2026-02-10';
 
     private Randomizer $random;
 
@@ -112,17 +131,22 @@ abstract class BillingHistorySequenceCase extends TestCase
 
     private ClientProject $project;
 
-    private ClientAgreement $agreement;
+    private ClientProject $elsewhere;
+
+    /** @var array<int, ClientAgreement> by id: one, or a company-wide one and the project's own */
+    private array $agreements = [];
+
+    private int $companyWide;
+
+    /** @var array<string, mixed>|null the project's own agreement, while it is still to be written */
+    private ?array $ownAgreementToCome = null;
 
     private User $owner;
 
     private bool $hourly;
 
-    /** @var list<string> the periods still to generate, earliest first */
+    /** @var array<int, list<string>> the periods still to generate by agreement, earliest first */
     private array $periods = [];
-
-    /** The period after the last, which rolled-forward work can land on at close-out. */
-    private string $onePeriodMore = '';
 
     private int $loggedMinutes = 0;
 
@@ -137,8 +161,8 @@ abstract class BillingHistorySequenceCase extends TestCase
 
     private int $logsLeft = 3;
 
-    /** the backdated end, once the history has terminated the agreement */
-    private ?string $endsOn = null;
+    /** @var array<int, string> the backdated end of each agreement the history has terminated */
+    private array $endsOn = [];
 
     /** @var list<string> */
     private array $trace = [];
@@ -210,11 +234,15 @@ abstract class BillingHistorySequenceCase extends TestCase
                 return $this->logHours();
             };
         }
-        if ($this->periods !== []) {
-            $operations['generate the next period'] = fn (): string => $this->generateNextPeriod();
+        $toGenerate = array_keys(array_filter($this->periods));
+        if ($toGenerate !== []) {
+            $operations['generate the next period'] = fn (): string => $this->generateNextPeriod($this->pickAgreement($toGenerate));
         }
-        if ($this->endsOn === null) {
-            $operations['terminate, backdated'] = fn (): string => $this->terminateBackdated();
+        if ($this->endsOn === []) {
+            $operations['terminate, backdated'] = fn (): string => $this->terminateBackdated($this->pickAgreement(array_keys($this->agreements)));
+        }
+        if ($this->ownAgreementToCome !== null) {
+            $operations['write the project\'s own agreement'] = fn (): string => $this->writeTheProjectsOwnAgreement();
         }
 
         $entries = $this->entries();
@@ -288,6 +316,35 @@ abstract class BillingHistorySequenceCase extends TestCase
         return $rows->values()->all()[$this->random->getInt(0, $rows->count() - 1)];
     }
 
+    /**
+     * Draws nothing where there is no choice, so a one-agreement history is the
+     * one its seed always gave.
+     *
+     * @param  non-empty-list<int>  $ids
+     */
+    private function pickAgreement(array $ids): int
+    {
+        return count($ids) === 1 ? $ids[0] : $ids[$this->random->getInt(0, count($ids) - 1)];
+    }
+
+    /** The agreement that bills an hour on this project and day, stated apart from the engine. */
+    private function billedBy(int $projectId, string $day): int
+    {
+        $own = array_key_last($this->agreements);
+        if ($own === $this->companyWide || $projectId !== $this->project->id) {
+            return $this->companyWide;
+        }
+        $ownEnd = $this->endsOn[$own] ?? null;
+        $wideEnd = $this->endsOn[$this->companyWide] ?? null;
+        if ($day < self::OWN_STARTS_ON) {
+            // At most one agreement ends per history: a company-wide one that
+            // ended first left the days before the project's own as its gap.
+            return $this->companyWide;
+        }
+
+        return $ownEnd !== null && $day > $ownEnd && $wideEnd === null ? $this->companyWide : $own;
+    }
+
     // ---- the operations ----
 
     private function logHours(): string
@@ -295,21 +352,44 @@ abstract class BillingHistorySequenceCase extends TestCase
         $day = sprintf('2026-%02d-%02d', $this->random->getInt(1, 6), $this->random->getInt(1, 28));
         $minutes = 30 * $this->random->getInt(1, 40);
         $deferred = $this->random->getInt(1, 5) === 1;
-        $this->hours($day, $minutes, $deferred);
+        $elsewhere = $this->isAPair() && $this->random->getInt(0, 1) === 1;
+        $this->hours($elsewhere ? $this->elsewhere : $this->project, $day, $minutes, $deferred);
         $this->markDraftsBehind();
 
-        return "{$minutes}m on {$day}".($deferred ? ', deferred' : '');
+        return "{$minutes}m on {$day}".($deferred ? ', deferred' : '').($elsewhere ? ', on another project' : '');
     }
 
-    private function generateNextPeriod(): string
+    private function isAPair(): bool
     {
-        $period = $this->periods[0];
-        $invoice = app(ClientInvoicingService::class)->generateCadencePeriod($this->company, $this->agreement->fresh() ?? $this->agreement, Carbon::parse($period));
-        array_shift($this->periods);
+        return $this->ownAgreementToCome !== null || count($this->agreements) > 1;
+    }
+
+    private function generateNextPeriod(int $agreementId): string
+    {
+        $period = $this->periods[$agreementId][0];
+        $agreement = $this->agreements[$agreementId];
+        $invoice = app(ClientInvoicingService::class)->generateCadencePeriod($this->company, $agreement->fresh() ?? $agreement, Carbon::parse($period));
+        array_shift($this->periods[$agreementId]);
         $this->generatedFor[$invoice->id] = $period;
         $this->assertGeneratedDraftTakesNoHeldWork($invoice, "generating {$period}");
+        $this->assertTakesItsAgreementsWork($invoice, "generating {$period}");
 
-        return "{$period} as #{$invoice->id}, total {$invoice->total_amount}";
+        return "{$period} as #{$invoice->id}, total {$invoice->total_amount}".($this->isAPair() ? ($agreementId === $this->companyWide ? ', company-wide' : ', the project\'s') : '');
+    }
+
+    /**
+     * The project's own agreement, written while the company-wide one runs and
+     * dated from the past: work the latter already charged stays charged, and a
+     * draft of it holding the project's work must not issue as it is.
+     */
+    private function writeTheProjectsOwnAgreement(): string
+    {
+        $terms = $this->ownAgreementToCome ?? [];
+        $this->ownAgreementToCome = null;
+        $own = $this->agreement($terms + ['client_project_id' => $this->project->id, 'title' => 'Synthetic project agreement', 'starts_on' => self::OWN_STARTS_ON]);
+        $this->periods[$own->id] = ['2026-03-01', '2026-04-01', '2026-05-01', '2026-06-01', '2026-07-01', '2026-08-01'];
+
+        return 'from '.self::OWN_STARTS_ON;
     }
 
     /**
@@ -319,16 +399,17 @@ abstract class BillingHistorySequenceCase extends TestCase
      * the termination rebuilds them in the request, and the stale-draft
      * invariant asks every one of them after this step.
      */
-    private function terminateBackdated(): string
+    private function terminateBackdated(int $agreementId): string
     {
-        $ends = ($this->agreement->billing_cadence === 'quarterly')
+        $agreement = $this->agreements[$agreementId];
+        $ends = ($agreement->billing_cadence === 'quarterly')
             ? ['2026-03-31', '2026-05-15', '2026-06-30']
             : ['2026-03-31', '2026-04-15', '2026-05-31', '2026-06-10'];
         $end = $ends[$this->random->getInt(0, count($ends) - 1)];
-        app(AgreementWorkflow::class)->terminate($this->agreement->fresh() ?? $this->agreement, $end);
-        $this->endsOn = $end;
+        app(AgreementWorkflow::class)->terminate($agreement->fresh() ?? $agreement, $end);
+        $this->endsOn[$agreementId] = $end;
 
-        return "on {$end}";
+        return "on {$end}".($this->isAPair() ? ($agreementId === $this->companyWide ? ', the company-wide one' : ', the project\'s') : '');
     }
 
     /**
@@ -361,6 +442,7 @@ abstract class BillingHistorySequenceCase extends TestCase
     {
         // As LateAnswer decides: its period already charged, the row can only wait.
         $periodCharged = ClientInvoice::query()->where('workspace_id', $this->workspace->id)->where('client_company_id', $this->company->id)
+            ->where('client_agreement_id', $this->billedBy($entry->client_project_id, $entry->worked_on->toDateString()))
             ->where('status', InvoiceStatus::Issued->value)
             ->whereDate('service_period_start', '<=', $entry->worked_on->toDateString())->whereDate('service_period_end', '>=', $entry->worked_on->toDateString())->exists();
         $defer = $periodCharged || $this->random->getInt(0, 1) === 1;
@@ -374,7 +456,8 @@ abstract class BillingHistorySequenceCase extends TestCase
 
     private function issue(ClientInvoice $draft): string
     {
-        app(InvoiceLifecycleService::class)->issue($draft->fresh() ?? $draft, $this->workspace);
+        $issued = app(InvoiceLifecycleService::class)->issue($draft->fresh() ?? $draft, $this->workspace);
+        $this->assertTakesItsAgreementsWork($issued, "issuing #{$draft->id}", buyDowns: true);
         // Whatever is logged next arrives after this was issued.
         $later = CarbonImmutable::now()->addMinute();
         Carbon::setTestNow($later);
@@ -383,12 +466,59 @@ abstract class BillingHistorySequenceCase extends TestCase
         return "#{$draft->id}";
     }
 
+    /** A buy-down of work that is no longer its agreement's cannot be rebuilt: the refusal says to discard its draft, and its hours are bought down where they now belong. */
+    private function issueOrDiscard(ClientInvoice $draft): string
+    {
+        try {
+            return $this->issue($draft);
+        } catch (WorkOutsideAgreementSegment $moved) {
+            if (! str_contains($moved->getMessage(), 'Discard the draft')) {
+                throw $moved;
+            }
+            $discarded = $this->discardWithLaterDrafts($draft);
+
+            return '#'.implode(', #', $discarded).' discarded, its work moved';
+        }
+    }
+
+    /**
+     * A cadence draft that later ones were sized against is discarded after
+     * them, latest first, as its refusal says. Each discarded period is there
+     * to be generated again.
+     *
+     * @return list<int> the discarded drafts
+     */
+    private function discardWithLaterDrafts(ClientInvoice $draft): array
+    {
+        $discarded = [];
+        $later = isset($this->generatedFor[$draft->id])
+            ? $this->invoices(InvoiceStatus::Draft->value)
+                ->filter(fn (ClientInvoice $other): bool => $other->client_agreement_id === $draft->client_agreement_id
+                    && ($this->generatedFor[$other->id] ?? '') > $this->generatedFor[$draft->id])
+                ->sortByDesc(fn (ClientInvoice $other): string => $this->generatedFor[$other->id])
+            : collect();
+        foreach ([...$later, $draft] as $unwanted) {
+            app(InvoiceLifecycleService::class)->discardDraft($unwanted->fresh() ?? $unwanted, $this->workspace, 'Synthetic discard');
+            // What a discarded draft held waits like work logged now: a draft
+            // already priced issues without it, whatever its history.
+            $this->markDraftsBehind();
+            if (isset($this->generatedFor[$unwanted->id])) {
+                $this->periods[$unwanted->client_agreement_id][] = $this->generatedFor[$unwanted->id];
+                sort($this->periods[$unwanted->client_agreement_id]);
+            }
+            $discarded[] = $unwanted->id;
+        }
+
+        return $discarded;
+    }
+
     private function regenerate(ClientInvoice $draft): string
     {
         $rebuilt = app(ClientInvoicingService::class)->regenerateDraftInvoice($draft->fresh() ?? $draft);
         $this->markCaughtUp($draft);
         if ($rebuilt !== null) {
             $this->assertGeneratedDraftTakesNoHeldWork($rebuilt, "regenerating #{$draft->id}");
+            $this->assertTakesItsAgreementsWork($rebuilt, "regenerating #{$draft->id}");
         }
 
         return "#{$draft->id}";
@@ -413,8 +543,8 @@ abstract class BillingHistorySequenceCase extends TestCase
         }
         // Voiding a period's invoice hands the period back to be billed again.
         if (isset($this->generatedFor[$invoice->id])) {
-            $this->periods[] = $this->generatedFor[$invoice->id];
-            sort($this->periods);
+            $this->periods[$invoice->client_agreement_id][] = $this->generatedFor[$invoice->id];
+            sort($this->periods[$invoice->client_agreement_id]);
         }
 
         return "#{$invoice->id}";
@@ -453,6 +583,9 @@ abstract class BillingHistorySequenceCase extends TestCase
     private function markCaughtUp(ClientInvoice $draft): void
     {
         foreach ($this->invoices(InvoiceStatus::Draft->value) as $earlier) {
+            if ($earlier->client_agreement_id !== $draft->client_agreement_id) {
+                continue;
+            }
             if ($earlier->id === $draft->id) {
                 unset($this->behindNewWork[$draft->id]);
 
@@ -475,7 +608,8 @@ abstract class BillingHistorySequenceCase extends TestCase
     private function buyDown(?ClientInvoice $target): string
     {
         $billing = app(DeferredBuyDownAction::class);
-        $agreement = $this->agreement->fresh() ?? $this->agreement;
+        $chosen = $this->agreements[$target->client_agreement_id ?? $this->pickAgreement(array_keys($this->agreements))];
+        $agreement = $chosen->fresh() ?? $chosen;
         $request = DeferredBuyDownRequest::from(['hours' => 0.5 * $this->random->getInt(1, 40), 'round_up' => true]);
         $invoice = $billing->create($this->workspace, $agreement, $request, $billing->preview($this->workspace, $agreement, $request)->version, $target?->fresh());
 
@@ -490,6 +624,9 @@ abstract class BillingHistorySequenceCase extends TestCase
      */
     private function closeOut(): void
     {
+        if ($this->ownAgreementToCome !== null) {
+            $this->attemptStep('close: write the project\'s own agreement', fn (): string => $this->writeTheProjectsOwnAgreement());
+        }
         foreach ($this->entries()->filter(fn (ClientTimeEntry $entry): bool => $entry->client_disputed_at !== null) as $entry) {
             $this->attemptStep('close: answer', fn (): string => $this->settle($entry, DisputeSettlement::Answered));
         }
@@ -498,14 +635,21 @@ abstract class BillingHistorySequenceCase extends TestCase
 
         // Work rolled forward onto a draft after the last period was generated
         // needs one more period to land on.
-        $this->periods = [$this->onePeriodMore];
+        // So does each period whose draft was discarded on the way.
+        foreach ($this->agreements as $agreementId => $agreement) {
+            $this->periods[$agreementId][] = $agreement->billing_cadence === 'quarterly' ? '2027-01-01' : '2026-09-01';
+        }
         $this->generateTheRest();
         $this->issueEverything();
 
-        $waiting = (int) $this->deferredForSettlement()->sum('minutes');
-        if ($waiting > 0) {
+        foreach ($this->agreements as $agreementId => $agreement) {
+            $waiting = (int) $this->deferredForSettlement()->get()
+                ->filter(fn (ClientTimeEntry $entry): bool => $this->billedBy($entry->client_project_id, $entry->worked_on->toDateString()) === $agreementId)->sum('minutes');
+            if ($waiting === 0) {
+                continue;
+            }
             $billing = app(DeferredBuyDownAction::class);
-            $agreement = $this->agreement->fresh() ?? $this->agreement;
+            $agreement = $agreement->fresh() ?? $agreement;
             $request = DeferredBuyDownRequest::from(['hours' => $waiting / 60, 'round_up' => true]);
             $invoice = $billing->create($this->workspace, $agreement, $request, $billing->preview($this->workspace, $agreement, $request)->version);
             $this->trace[] = "close: buy down {$waiting}m on #{$invoice->id}, total {$invoice->total_amount}";
@@ -518,11 +662,13 @@ abstract class BillingHistorySequenceCase extends TestCase
 
     private function generateTheRest(): void
     {
-        while ($this->periods !== []) {
-            $count = count($this->periods);
-            $this->attemptStep('close: generate', fn (): string => $this->generateNextPeriod());
-            if (count($this->periods) === $count) {
-                array_shift($this->periods);
+        foreach (array_keys($this->agreements) as $agreementId) {
+            while ($this->periods[$agreementId] !== []) {
+                $count = count($this->periods[$agreementId]);
+                $this->attemptStep('close: generate', fn (): string => $this->generateNextPeriod($agreementId));
+                if (count($this->periods[$agreementId]) === $count) {
+                    array_shift($this->periods[$agreementId]);
+                }
             }
         }
     }
@@ -531,6 +677,9 @@ abstract class BillingHistorySequenceCase extends TestCase
     {
         foreach ($this->invoices(InvoiceStatus::Draft->value) as $draft) {
             $current = $draft->fresh() ?? $draft;
+            if ($current->status !== InvoiceStatus::Draft->value) {
+                continue; // Discarded with an earlier one.
+            }
             if ($this->isRegenerable($draft)) {
                 try {
                     $rebuilt = app(ClientInvoicingService::class)->regenerateDraftInvoice($current);
@@ -544,7 +693,7 @@ abstract class BillingHistorySequenceCase extends TestCase
                 // Review settlement again after each preceding issue. No
                 // work is selected or removed by a credit refresh.
                 app(OverpaymentCreditService::class)->applyCreditsToDraftInvoice($current);
-                $this->attemptStep('close: issue #'.$current->id, fn (): string => $this->issue($current));
+                $this->attemptStep('close: issue #'.$current->id, fn (): string => $this->issueOrDiscard($current));
             }
         }
     }
@@ -569,6 +718,20 @@ abstract class BillingHistorySequenceCase extends TestCase
             ->where('invoice.id', $invoice->id)->where('line.type', '!=', InvoiceLineType::DeferredBuyDown->value)
             ->whereNotNull('entry.client_disputed_at')->pluck('entry.id')->all();
         $this->assertSame([], $held, "{$step} put disputed work on draft #{$invoice->id}.");
+    }
+
+    /**
+     * A buy-down's line is an operator's, so a refresh keeps it even when its
+     * hours have become the other agreement's. Issuing is what refuses it, so
+     * an issued invoice is held to every line.
+     */
+    private function assertTakesItsAgreementsWork(ClientInvoice $invoice, string $step, bool $buyDowns = false): void
+    {
+        $taken = $this->allocations()->join('client_time_entries as entry', 'entry.id', '=', 'allocation.client_time_entry_id')
+            ->when(! $buyDowns, fn (Builder $lines): Builder => $lines->where('line.type', '!=', InvoiceLineType::DeferredBuyDown->value))
+            ->where('invoice.id', $invoice->id)->get(['entry.id', 'entry.client_project_id', 'entry.worked_on']);
+        $others = $taken->filter(fn (object $entry): bool => $this->billedBy((int) $entry->client_project_id, substr((string) $entry->worked_on, 0, 10)) !== $invoice->client_agreement_id);
+        $this->assertSame([], $others->pluck('id')->all(), "{$step} put the other agreement's work on draft #{$invoice->id}.");
     }
 
     private function assertEveryMinuteIsAccountedFor(string $step): void
@@ -652,7 +815,7 @@ abstract class BillingHistorySequenceCase extends TestCase
     private function assertEachCycleIsSoldOnce(string $step): void
     {
         $sold = $this->lines()->where('line.type', InvoiceLineType::Retainer->value)
-            ->groupBy('line.line_date')->havingRaw('count(*) > 1')->pluck('line.line_date')->all();
+            ->groupBy('invoice.client_agreement_id', 'line.line_date')->havingRaw('count(*) > 1')->pluck('line.line_date')->all();
         $this->assertSame([], $sold, "After {$step}, a retainer cycle is sold twice by live invoices.");
     }
 
@@ -774,26 +937,40 @@ abstract class BillingHistorySequenceCase extends TestCase
         $this->company = ClientCompany::query()->create(['workspace_id' => $this->workspace->id, 'name' => 'Synthetic sequence client', 'slug' => $slug.'-client']);
         $this->project = ClientProject::query()->create(['workspace_id' => $this->workspace->id, 'client_company_id' => $this->company->id, 'name' => 'Synthetic sequence project']);
         $terms = self::WORLDS[$world];
-        $this->agreement = ClientAgreement::query()->create($terms + [
-            'workspace_id' => $this->workspace->id, 'client_company_id' => $this->company->id, 'title' => 'Synthetic agreement', 'status' => 'active',
-            'starts_on' => '2026-01-01', 'billing_cadence' => 'monthly', 'currency' => 'USD', 'hourly_rate_amount' => self::RATE,
-            'rollover_months' => 0, 'catch_up_threshold_minutes' => 0,
-        ]);
+        $this->companyWide = $this->agreement($terms)->id;
         $this->hourly = $terms['retainer_minutes'] === 0;
-        $this->periods = ($terms['billing_cadence'] ?? 'monthly') === 'quarterly'
+        $this->periods[$this->companyWide] = ($terms['billing_cadence'] ?? 'monthly') === 'quarterly'
             ? ['2026-04-01', '2026-07-01', '2026-10-01']
             : ['2026-02-01', '2026-03-01', '2026-04-01', '2026-05-01', '2026-06-01', '2026-07-01', '2026-08-01'];
-        $this->onePeriodMore = ($terms['billing_cadence'] ?? 'monthly') === 'quarterly' ? '2027-01-01' : '2026-09-01';
+        $this->ownAgreementToCome = self::OWN_AGREEMENTS[$world] ?? null;
+        if ($this->ownAgreementToCome !== null) {
+            $this->elsewhere = ClientProject::query()->create(['workspace_id' => $this->workspace->id, 'client_company_id' => $this->company->id, 'name' => 'Synthetic other project']);
+            if ($seed % 2 === 0) {
+                $this->writeTheProjectsOwnAgreement();
+            }
+        }
 
         foreach (range(1, 9) as $_) {
             $this->logHours();
         }
     }
 
-    private function hours(string $day, int $minutes, bool $deferred): int
+    /** @param  array<string, mixed>  $terms */
+    private function agreement(array $terms): ClientAgreement
+    {
+        $agreement = ClientAgreement::query()->create($terms + [
+            'workspace_id' => $this->workspace->id, 'client_company_id' => $this->company->id, 'title' => 'Synthetic agreement', 'status' => 'active',
+            'starts_on' => '2026-01-01', 'billing_cadence' => 'monthly', 'currency' => 'USD', 'hourly_rate_amount' => self::RATE,
+            'rollover_months' => 0, 'catch_up_threshold_minutes' => 0,
+        ]);
+
+        return $this->agreements[$agreement->id] = $agreement;
+    }
+
+    private function hours(ClientProject $project, string $day, int $minutes, bool $deferred): int
     {
         $entry = ClientTimeEntry::query()->create([
-            'workspace_id' => $this->workspace->id, 'client_company_id' => $this->company->id, 'client_project_id' => $this->project->id,
+            'workspace_id' => $this->workspace->id, 'client_company_id' => $this->company->id, 'client_project_id' => $project->id,
             'user_id' => $this->owner->id, 'worked_on' => $day, 'minutes' => $minutes, 'description' => 'Synthetic work',
             'client_visible_description' => 'Synthetic client text', 'is_visible_to_client' => true,
             'status' => 'approved', 'is_billable' => true, 'is_deferred' => $deferred, 'billing_rate_amount' => self::RATE, 'currency' => 'USD',

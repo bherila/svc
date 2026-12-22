@@ -153,6 +153,7 @@ final class LockOrderConformanceTest extends TestCase
         'App\\Services\\Billing\\InvoiceFromTimeService::prepareLines',
         'App\\Services\\Billing\\InvoiceFromTimeService::regenerateDraftSelection',
         'App\\Services\\Billing\\InvoiceLifecycleService::assertChargesNoDisputedRows',
+        'App\\Services\\Billing\\InvoiceLifecycleService::assertChargesOnlyWorkItsAgreementBills',
         'App\\Services\\Billing\\InvoiceLifecycleService::lockDeferredCandidates',
         'App\\Services\\Billing\\InvoiceLifecycleService::releaseAllocations',
         'App\\Services\\Billing\\InvoiceLineComposer::addBillableMilestoneTasks',
@@ -349,6 +350,7 @@ final class LockOrderConformanceTest extends TestCase
         $this->driveOneLongGenerationTransaction();
         $this->drivePeriodPreview();
         $this->driveMaintenanceWriterSites();
+        $this->driveACompanyWideAgreementBesideAProjects();
 
         // Fragment recombination on its own, which locks a lineage group.
         $split = $this->approvedEntry('2026-10-05', 180);
@@ -844,6 +846,40 @@ final class LockOrderConformanceTest extends TestCase
             $claims = $generator->lockCycleClaims($draft->fresh(), $agreement->fresh());
             $this->assertMatchesRegularExpression('/^[a-f0-9]{64}$/', $generator->lockTimeFingerprint($draft->fresh(), $agreement->fresh(), $claims[0]));
         });
+    }
+
+    /**
+     * A company-wide agreement beside a project's own (#819): the two draft the
+     * same period, and each issue reads who bills what from the agreements it
+     * locked, the time the other has charged, and every row its draft charges.
+     */
+    private function driveACompanyWideAgreementBesideAProjects(): void
+    {
+        [$company, $project] = $this->secondaryCompany('beside');
+        $wide = $this->agreement('monthly', $company);
+        app(AgreementWorkflow::class)->activate($wide);
+        $this->approvedEntry('2026-07-14', 60, $company, $project);
+        $cadence = app(ClientInvoicingService::class);
+        $lifecycle = app(InvoiceLifecycleService::class);
+        $clock = Carbon::getTestNow();
+        Carbon::setTestNow('2026-09-05');
+        try {
+            $lifecycle->issue($cadence->generateCadencePeriod($company, $wide->refresh(), Carbon::parse('2026-08-01')), $this->workspace);
+
+            $own = $this->agreement('monthly', $company);
+            $own->forceFill(['client_project_id' => $project->id, 'starts_on' => '2026-07-01'])->save();
+            app(AgreementWorkflow::class)->activate($own);
+            $elsewhere = ClientProject::query()->create(['workspace_id' => $this->workspace->id, 'client_company_id' => $company->id, 'name' => 'Locks beside elsewhere']);
+            foreach ([$project, $elsewhere] as $worked) {
+                $this->approvedEntry('2026-08-14', 600, $company, $worked);
+                $this->milestone($worked, '2026-08-20');
+            }
+            foreach ([$wide, $own] as $agreement) {
+                $lifecycle->issue($cadence->generateCadencePeriod($company, $agreement->refresh(), Carbon::parse('2026-09-01')), $this->workspace);
+            }
+        } finally {
+            Carbon::setTestNow($clock);
+        }
     }
 
     private function driveMaintenanceWriterSites(): void

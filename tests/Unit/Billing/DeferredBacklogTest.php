@@ -6,6 +6,7 @@ use App\Models\ClientAgreement;
 use App\Models\ClientInvoice;
 use App\Models\ClientInvoiceLine;
 use App\Models\ClientTimeEntry;
+use App\Support\Billing\AgreementWorkScope;
 use App\Support\Billing\DeferredBacklog;
 use App\Support\Billing\DeferredBacklogIssue;
 use App\Support\Billing\DeferredBacklogMonth;
@@ -196,8 +197,8 @@ final class DeferredBacklogTest extends TestCase
         $entry = $this->entry(1, 60, '2026-03-01');
         $entry->setRawAttributes(['workspace_id' => '3', 'client_company_id' => '5', 'client_project_id' => '11'] + $entry->getAttributes(), true);
 
-        $this->assertTrue($entry->isWithinAgreementScope($agreement));
-        $this->assertTrue($this->entry(2, 60, '2026-03-01')->isWithinAgreementScope($stringly));
+        $this->assertTrue($entry->isWithinAgreementScope($agreement, new AgreementWorkScope(11)));
+        $this->assertTrue($this->entry(2, 60, '2026-03-01')->isWithinAgreementScope($stringly, new AgreementWorkScope(11)));
     }
 
     public function test_an_empty_shelf_is_zero_rather_than_unknown(): void
@@ -328,12 +329,12 @@ final class DeferredBacklogTest extends TestCase
         $projectScoped = $this->agreement(15000, projectId: 11);
         $entry = $this->entry(1, 60, '2026-03-01');
 
-        $this->assertTrue($entry->isWithinAgreementScope($companyWide));
-        $this->assertTrue($entry->isWithinAgreementScope($projectScoped));
-        $this->assertFalse($this->entry(2, 60, '2026-03-01', projectId: 12)->isWithinAgreementScope($projectScoped));
-        $this->assertTrue($this->entry(2, 60, '2026-03-01', projectId: 12)->isWithinAgreementScope($companyWide));
-        $this->assertFalse($this->entry(3, 60, '2026-03-01', companyId: 6)->isWithinAgreementScope($companyWide));
-        $this->assertFalse($this->entry(4, 60, '2026-03-01', workspaceId: 4)->isWithinAgreementScope($companyWide));
+        $this->assertTrue($entry->isWithinAgreementScope($companyWide, new AgreementWorkScope(null)));
+        $this->assertTrue($entry->isWithinAgreementScope($projectScoped, new AgreementWorkScope(11)));
+        $this->assertFalse($this->entry(2, 60, '2026-03-01', projectId: 12)->isWithinAgreementScope($projectScoped, new AgreementWorkScope(11)));
+        $this->assertTrue($this->entry(2, 60, '2026-03-01', projectId: 12)->isWithinAgreementScope($companyWide, new AgreementWorkScope(null)));
+        $this->assertFalse($this->entry(3, 60, '2026-03-01', companyId: 6)->isWithinAgreementScope($companyWide, new AgreementWorkScope(null)));
+        $this->assertFalse($this->entry(4, 60, '2026-03-01', workspaceId: 4)->isWithinAgreementScope($companyWide, new AgreementWorkScope(null)));
     }
 
     public function test_the_allocation_date_is_the_lines_never_before_the_work(): void

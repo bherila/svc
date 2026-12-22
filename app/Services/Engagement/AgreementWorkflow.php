@@ -355,10 +355,12 @@ class AgreementWorkflow
             // falls in is prorated, the final reconciliation collects the
             // deferred work, and a draft written while it was open sells a
             // cycle after it. They are rebuilt in this request, once the end
-            // has committed, under the generators' own locks (#699).
+            // has committed, under the generators' own locks (#699) - and with
+            // them the drafts of an agreement the end hands work to (#819).
             $workspaceId = (int) $locked->workspace_id;
+            $companyId = (int) $locked->client_company_id;
             $agreementId = (int) $locked->id;
-            DB::afterCommit(fn () => app(ClientInvoicingService::class)->regenerateAgreementDrafts($workspaceId, $agreementId));
+            DB::afterCommit(fn () => app(ClientInvoicingService::class)->regenerateDraftsMovedByTheEndOf($workspaceId, $companyId, $agreementId));
             $this->activities->record(
                 $locked->workspace,
                 $locked->clientCompany,

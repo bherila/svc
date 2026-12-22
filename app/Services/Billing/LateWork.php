@@ -31,6 +31,12 @@ use LogicException;
  * Only this agreement's own charged invoices make a row late, and only a row that
  * was logged or approved after that invoice was issued: a period nobody has charged
  * yet still bills its own work, and imported history is not billed twice.
+ *
+ * On a project that a company-wide agreement and the project's own divide (#819)
+ * the invoice alone makes it late. Work there changes hands without being logged
+ * again: the project's agreement ends in the past, or the other agreement's invoice
+ * that held it is voided. When it arrived says nothing, and it is on no invoice, so
+ * no period but the next would ever bill it.
  */
 final class LateWork
 {
@@ -68,7 +74,8 @@ final class LateWork
 
         $entries = $work->where('workspace_id', $agreement->workspace_id)->where('client_company_id', $agreement->client_company_id)
             ->whereDate('worked_on', '<', $before->toDateString())
-            ->get(['id', 'worked_on', 'created_at', 'approved_at', 'billing_eligibility_event_id']);
+            ->get(['id', 'client_project_id', 'worked_on', 'created_at', 'approved_at', 'billing_eligibility_event_id']);
+        $ownership = app(ProjectWorkOwnershipReader::class)->forAgreement($agreement);
         $ids = [];
         foreach ($entries as $entry) {
             if ($entry->billing_eligibility_event_id !== null) {
@@ -88,28 +95,37 @@ final class LateWork
 
         return array_values($entries
             ->filter(fn (ClientTimeEntry $entry): bool => $charged->contains(
-                fn (ClientInvoice $invoice): bool => $this->arrivedAfter($entry, $invoice, $positions),
+                fn (ClientInvoice $invoice): bool => $this->covers($invoice, $entry)
+                    && ($ownership->divides($entry->client_project_id) || $this->arrivedAfter($entry, $invoice, $positions)),
             ))
             ->map(static fn (ClientTimeEntry $entry): int => (int) $entry->id)
             ->all());
     }
 
     /**
-     * Did the invoice cover this row's date, and charge before it could be billed?
+     * Did the invoice cover this row's date?
      * The public query requires both period bounds; removing either nullsafe
      * operator here is equivalent. Public admission tests exercise null bounds.
      *
      * @infection-ignore NullSafeMethodCall
+     */
+    private function covers(ClientInvoice $invoice, ClientTimeEntry $entry): bool
+    {
+        $day = $entry->worked_on->toDateString();
+
+        return $day >= $invoice->service_period_start?->toDateString()
+            && $day <= $invoice->service_period_end?->toDateString();
+    }
+
+    /**
+     * Did an invoice covering this row's date charge before it could be billed?
      *
      * @param  array<int, BillingEligibilityPosition>  $positions
      */
     private function arrivedAfter(ClientTimeEntry $entry, ClientInvoice $invoice, array $positions): bool
     {
-        $day = $entry->worked_on->toDateString();
         $issued = $invoice->issued_at;
-
-        if ($issued === null || $day < $invoice->service_period_start?->toDateString()
-            || $day > $invoice->service_period_end?->toDateString()) {
+        if ($issued === null) {
             return false;
         }
         if ($entry->billing_eligibility_event_id !== null && $invoice->billing_eligibility_event_id !== null) {

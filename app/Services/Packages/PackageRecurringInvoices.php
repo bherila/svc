@@ -364,11 +364,11 @@ final class PackageRecurringInvoices
             return AutoInvoiceResult::skipped(AutoInvoiceResult::WAITS_FOR_MOVE);
         }
 
-        // A company-wide agreement on a cadence reaches this project's work
-        // too, so its invoices and this one refuse each other over the same
-        // dates, whichever is written first. Automation never takes those
-        // dates from it: the period is refused for an owner to decide, and
-        // the company-wide agreement bills as it always has.
+        // Beside a company-wide agreement on a cadence, automation issues
+        // nothing: the period is refused for an owner to decide. The engine
+        // would bill both - each its own work (#819) - but these clients have
+        // never had this invoice issued for them, and one issued here may be
+        // charged to a saved card. The owner can generate it by hand.
         // Asked first, with a share lock, before this agreement's lock and the
         // invoice claims: an agreement found in force stays as it is until
         // this commits, and nothing here waits on it while holding invoices.
@@ -428,12 +428,9 @@ final class PackageRecurringInvoices
      * Whether another agreement of the company, scoped to no project and
      * billing on a recurring cadence, still has periods to bill over the work
      * this period reconciles - the cycle before it, as the engine reckons it.
-     * Its periods reach every project's work, this package's included
-     * ({@see ClientInvoice::scopeSharingWorkWith()}). In force, or ended no
-     * earlier than that work began: an ended agreement's final invoice
-     * reconciles its last work, and must not find those dates taken. One
-     * that starts only after the period this invoice sells has no dates here
-     * yet (Codex P2 on #671).
+     * In force, or ended no earlier than that work began: an ended agreement's
+     * final invoice reconciles its last work. One that starts only after the
+     * period this invoice sells has no dates here yet (Codex P2 on #671).
      */
     private function companyWideCadenceAgreementInForce(Workspace $workspace, ClientAgreement $agreement, string $periodStart): bool
     {

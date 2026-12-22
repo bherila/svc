@@ -3,6 +3,7 @@
 namespace Tests\Feature\Billing;
 
 use App\Models\ClientAgreement;
+use App\Models\ClientBillingSchedule;
 use App\Models\ClientCompany;
 use App\Models\ClientInvoice;
 use App\Models\ClientProject;
@@ -10,6 +11,7 @@ use App\Models\ClientTimeEntry;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Billing\ClientInvoicingService;
+use App\Support\Billing\ProjectWorkOwnership;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -25,10 +27,12 @@ use Tests\TestCase;
  *
  * Every selector a period reconciles reads through the agreement's project
  * scope, so two agreements of one company on two different projects bill the
- * same dates on disjoint work, and each bills its own periods. A company-wide
- * agreement reaches every project's work, so it and a project agreement still
- * refuse each other; so do invoices naming no agreement, or one this company
- * cannot account for.
+ * same dates on disjoint work, and each bills its own periods. So do a
+ * company-wide agreement and a project's own: the project's bills its project,
+ * the company-wide one the rest (#819, {@see ProjectWorkOwnership}). Until then
+ * a company-wide agreement reached every project's work and the two refused each
+ * other. An agreement that rule leaves out still refuses; so do invoices naming
+ * no agreement, or one this company cannot account for.
  */
 final class ProjectScopedOverlapGuardTest extends TestCase
 {
@@ -79,12 +83,13 @@ final class ProjectScopedOverlapGuardTest extends TestCase
         $this->assertSame(2, ClientInvoice::query()->where('workspace_id', $this->workspace->id)->where('invoice_kind', 'cadence_period')->count());
     }
 
-    /** A company-wide agreement reaches the project's work: whichever bills first, the other is refused. */
+    /** The project's work goes on its own agreement's invoice and nothing else does: whichever bills first, both bill. */
     #[DataProvider('cadences')]
-    public function test_a_company_wide_agreement_and_a_project_agreement_still_refuse_each_other(string $cadence, string $period): void
+    public function test_a_company_wide_agreement_and_a_project_agreement_each_bill_the_same_period(string $cadence, string $period): void
     {
-        $project = $this->project('Hosting');
+        [$project, $other] = [$this->project('Hosting'), $this->project('Care')];
         $this->hours($project, '2026-01-20', 600);
+        $this->hours($other, '2026-01-21', 300);
         foreach ([[true, false], [false, true]] as $round => [$wideFirst]) {
             DB::table('client_invoice_line_time_entries')->delete();
             DB::table('client_invoice_lines')->delete();
@@ -92,11 +97,38 @@ final class ProjectScopedOverlapGuardTest extends TestCase
             ClientAgreement::query()->delete();
             $wide = $this->agreement($cadence, null);
             $scoped = $this->agreement($cadence, $project);
-            [$winner, $loser] = $wideFirst ? [$wide, $scoped] : [$scoped, $wide];
+            $billed = [];
+            foreach ($wideFirst ? [$wide, $scoped] : [$scoped, $wide] as $agreement) {
+                $billed[$agreement->id] = $this->allocated($this->generate($agreement, $period));
+            }
 
-            $this->generate($winner, $period);
-            $this->assertRefused($loser, $period, "round {$round}");
+            $this->assertSame([[$project->id], 600], $billed[$scoped->id], "round {$round}");
+            $this->assertSame([[$other->id], 300], $billed[$wide->id], "round {$round}");
         }
+    }
+
+    /**
+     * A project agreement with an active billing schedule is billed by that
+     * schedule, not its cadence, so the rule gives it no work and the
+     * company-wide agreement still reaches its project: the two still refuse.
+     */
+    #[DataProvider('cadences')]
+    public function test_a_company_wide_agreement_and_one_the_rule_leaves_out_still_refuse_each_other(string $cadence, string $period): void
+    {
+        $project = $this->project('Hosting');
+        $wide = $this->agreement($cadence, null);
+        $scheduled = $this->agreement($cadence, $project);
+        ClientBillingSchedule::query()->create([
+            'workspace_id' => $this->workspace->id, 'client_company_id' => $this->company->id, 'client_agreement_id' => $scheduled->id,
+            'cadence' => $cadence, 'next_run_on' => '2027-01-01', 'due_days' => 14, 'currency' => 'USD', 'line_template' => [],
+        ]);
+        [$from, $to] = $this->workPeriodOf($cadence, $period);
+
+        $charged = $this->invoice($scheduled, 'SYN-SCHEDULED', $from, $to);
+        $this->assertRefused($wide, $period, 'the scheduled agreement billed first');
+        $charged->forceFill(['status' => 'void'])->save();
+        $this->invoice($wide, 'SYN-WIDE', $from, $to);
+        $this->assertRefused($scheduled, $period, 'the company-wide agreement billed first');
     }
 
     /**

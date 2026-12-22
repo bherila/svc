@@ -43,6 +43,7 @@ use App\Support\Billing\PaymentVersionChanged;
 use App\Support\Billing\PricingBasis;
 use App\Support\Billing\PricingBasisChanged;
 use App\Support\Billing\PricingBasisMissing;
+use App\Support\Billing\ProjectWorkOwnership;
 use App\Support\Billing\ServicePeriodRequirement;
 use App\Support\Billing\SubcontractorBillingMode;
 use App\Support\Concurrency\LockResource;
@@ -499,21 +500,26 @@ final class InvoiceLifecycleService
                 // for the credit check that follows.
                 $lines = $this->lockLines($locked);
                 $lineIds = array_values($lines->map(fn (ClientInvoiceLine $line): int => $line->id)->all());
+                // Who bills which of the client's work (#819), from the
+                // agreements locked above: before any time is locked, since it
+                // reads what other invoices of the client have charged.
+                $ownership = $this->lockWorkOwnership($locked, $handoverSegments);
                 // The interim claim's ledger lines, then its time fingerprint:
                 // locking reads of other invoices' lines and of time entries,
                 // after the draft's lines and before the company.
                 if ($interimClaims !== null) {
                     $interimLedger = $this->interimOverageGenerator()->lockLedgerLines($locked, $interimLedger);
-                    $interimTime = $this->interimOverageGenerator()->lockTimeFingerprint($locked, $agreement, $interimClaims[0]);
+                    $interimTime = $this->interimOverageGenerator()->lockTimeFingerprint($locked, $agreement, $interimClaims[0], $ownership);
                     // Allocations rank after time and before the disputed
                     // expenses the next check locks.
-                    $interimLedger = $this->interimOverageGenerator()->lockLedgerAllocations($locked, $interimLedger, $agreement, $interimClaims[0], $lineIds);
+                    $interimLedger = $this->interimOverageGenerator()->lockLedgerAllocations($locked, $interimLedger, $agreement, $interimClaims[0], $lineIds, $ownership);
                 }
                 // Every ledger input the draft was priced from, read with
                 // share locks at the time phase (#718). A moved basis is
                 // refused last: the checks below say more precisely what moved.
-                $staleBasis = $this->pricedFromCurrentInputs($locked, $basisAgreement, $handoverSegments);
-                $this->assertChargesNoDisputedRows($locked, $lineIds);
+                $staleBasis = $this->pricedFromCurrentInputs($locked, $basisAgreement, $handoverSegments, $ownership);
+                $this->assertChargesOnlyWorkItsAgreementBills($locked, $lines, $lineIds, $handoverSegments, $ownership);
+                $this->assertChargesNoDisputedRows($locked, $lineIds, $ownership);
                 $deferredCandidates = $this->lockDeferredCandidates($locked);
                 $company = $this->overpaymentCreditService->lockForSpending(
                     (int) $locked->workspace_id,
@@ -1046,6 +1052,74 @@ final class InvoiceLifecycleService
     }
 
     /**
+     * Who bills which of the client's work now, from the agreements this issue
+     * locked. A draft bounded by no agreement's segment reads none: hand-picked
+     * time is charged wherever its operator put it. One whose client or
+     * agreement changed after the caller read it has no segments of its own
+     * here, and the checks that need them refuse it.
+     *
+     * @param  SupportCollection<int, ClientAgreement>|null  $segments  the client's agreements, locked
+     */
+    private function lockWorkOwnership(ClientInvoice $draft, ?SupportCollection $segments): ProjectWorkOwnership
+    {
+        if ($segments === null || ! $segments->contains('id', (int) $draft->client_agreement_id)) {
+            return ProjectWorkOwnership::of([]);
+        }
+
+        return app(ProjectWorkOwnershipReader::class)->fromLockedSegments($draft->workspace_id, $draft->client_company_id, $segments);
+    }
+
+    /**
+     * Refuse a draft charging work that another of the client's agreements now
+     * bills (#819): a project's own agreement that started, or was given
+     * earlier dates, after the company-wide agreement's draft took its work, or
+     * one that ended and gave its later work back. Time, milestones and
+     * expenses alike, since each is selected by the same rule. The draft's
+     * pricing basis covers only time.
+     *
+     * Asked only where a company-wide and a project agreement meet. Row locks,
+     * in the registry's order, so each row is judged as it is now.
+     *
+     * @param  SupportCollection<int, ClientInvoiceLine>  $lines  the draft's locked lines
+     * @param  list<int>  $lineIds  their ids
+     * @param  SupportCollection<int, ClientAgreement>|null  $segments  the client's agreements, locked
+     */
+    private function assertChargesOnlyWorkItsAgreementBills(ClientInvoice $draft, SupportCollection $lines, array $lineIds, ?SupportCollection $segments, ProjectWorkOwnership $ownership): void
+    {
+        $agreement = $segments?->firstWhere('id', (int) $draft->client_agreement_id);
+        if (! $ownership->isDivided() || ! $agreement instanceof ClientAgreement) {
+            return;
+        }
+        $scope = $ownership->scopeFor($agreement);
+        $refuse = static function (?int $projectId, ?string $day, ?int $entryId = null, bool $boughtDown = false) use ($scope): void {
+            if ($day !== null && ! $scope->bills($projectId, $day, $entryId)) {
+                throw WorkOutsideAgreementSegment::billedByAnotherAgreement($day, $boughtDown);
+            }
+        };
+        $buyDowns = $lines->where('type', InvoiceLineType::DeferredBuyDown->value);
+
+        foreach (ClientTimeEntry::query()
+            ->join('client_invoice_line_time_entries as allocation', 'allocation.client_time_entry_id', '=', 'client_time_entries.id')
+            ->where('allocation.workspace_id', $draft->workspace_id)
+            ->whereIn('allocation.client_invoice_line_id', $lineIds)
+            ->where('client_time_entries.workspace_id', $draft->workspace_id)
+            ->orderBy('client_time_entries.id')
+            ->select(['client_time_entries.id', 'client_time_entries.client_project_id', 'client_time_entries.worked_on', 'allocation.client_invoice_line_id as charged_line_id'])
+            ->tap(Locks::forUpdate())
+            ->get() as $entry) {
+            $refuse($entry->client_project_id, $entry->worked_on->toDateString(), $entry->id, $buyDowns->contains('id', $entry->getAttribute('charged_line_id')));
+        }
+        foreach (ClientTask::query()->where('workspace_id', $draft->workspace_id)->whereIn('client_invoice_line_id', $lineIds)
+            ->orderBy('id')->tap(Locks::forUpdate())->get(['id', 'client_project_id', 'completed_at']) as $task) {
+            $refuse($task->client_project_id, $task->completed_at?->toDateString());
+        }
+        foreach (ClientExpense::query()->where('workspace_id', $draft->workspace_id)->whereIn('client_invoice_line_id', $lineIds)
+            ->orderBy('id')->tap(Locks::forUpdate())->get(['id', 'client_project_id', 'spent_on']) as $expense) {
+            $refuse($expense->client_project_id, $expense->spent_on->toDateString());
+        }
+    }
+
+    /**
      * The time a cadence draft's *Still deferred* statement may list, read with
      * row locks - which see the current rows, whatever snapshot the caller's
      * transaction holds - and held until the issue commits.
@@ -1146,7 +1220,7 @@ final class InvoiceLifecycleService
      * says.
      */
     /** @param  SupportCollection<int, ClientAgreement>|null  $segments  the client's agreements, locked */
-    private function pricedFromCurrentInputs(ClientInvoice $locked, ?ClientAgreement $basisAgreement, ?SupportCollection $segments): ?PricingBasisChanged
+    private function pricedFromCurrentInputs(ClientInvoice $locked, ?ClientAgreement $basisAgreement, ?SupportCollection $segments, ProjectWorkOwnership $ownership): ?PricingBasisChanged
     {
         $recorder = app(PricingBasisRecorder::class);
         if (! $recorder->appliesTo($locked)) {
@@ -1164,7 +1238,7 @@ final class InvoiceLifecycleService
             throw new DomainException('This invoice changed after it was loaded. Reload it and issue it again.');
         }
         try {
-            $recorder->assertCurrent($locked, $basisAgreement, $segments);
+            $recorder->assertCurrent($locked, $basisAgreement, $segments, $ownership);
         } catch (PricingBasisChanged $changed) {
             return $changed;
         }
@@ -1180,13 +1254,13 @@ final class InvoiceLifecycleService
      * and the locks are held until the issue commits.
      */
     /** @param  list<int>  $lineIds  from {@see self::lockLineIds()} */
-    private function assertChargesNoDisputedRows(ClientInvoice $draft, array $lineIds): void
+    private function assertChargesNoDisputedRows(ClientInvoice $draft, array $lineIds, ProjectWorkOwnership $ownership): void
     {
         // Disputed work the draft does not link: it left the ledger, or came
         // back, and the capacity these charges were sized against moved with
         // it. First, because its allocations are read from the lines, which
         // rank before the time the hours below lock.
-        $basisCurrent = app(HeldWorkBasisRecorder::class)->isCurrent($draft);
+        $basisCurrent = app(HeldWorkBasisRecorder::class)->isCurrent($draft, $ownership);
         if ($lineIds === []) {
             if (! $basisCurrent) {
                 throw new DisputedWorkChanged;

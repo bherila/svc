@@ -46,6 +46,14 @@ workflow. It is intentionally provider-neutral and contains no production data.
 - billable approval snapshots the rate/currency from the most recently effective
   active project agreement, falling back to a company-wide agreement; an
   explicit manager override is required when no applicable rate exists
+- the same order decides which agreement bills a project's work on a day, so an
+  hour is billed by the agreement that priced it
+  ([cadence billing](client-management/cadence-billing.md))
+- an agreement created from a proposal states no hourly rate, so billable time
+  it covers has no price. Its page and its project's page say so to workspace
+  owners and admins, with a link to the rate; the client is not told. An
+  agreement that grants retainer hours, or has a rate (zero included), shows
+  no notice
 - time-derived invoice totals use integer `minutes * hourly_rate / 60` rounding;
   decimal hours are display metadata and never the authoritative amount
 - workspace managers see workspace time; project owners/managers see team time in
