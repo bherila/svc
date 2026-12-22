@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Approval\DisputedDraftRebuilder;
 use App\Services\Approval\DisputeSettlements;
+use App\Services\Billing\BillingEligibilityOrder;
 use App\Services\Billing\ClientInvoicingService;
 use App\Services\Billing\CreditPurchase;
 use App\Services\Billing\DeferredBuyDownAction;
@@ -969,12 +970,13 @@ abstract class BillingHistorySequenceCase extends TestCase
 
     private function hours(ClientProject $project, string $day, int $minutes, bool $deferred): int
     {
-        $entry = ClientTimeEntry::query()->create([
+        // Recorded as every writer that logs time records it (TimeEntryWorkflow).
+        $entry = DB::transaction(fn (): ClientTimeEntry => tap(ClientTimeEntry::query()->create([
             'workspace_id' => $this->workspace->id, 'client_company_id' => $this->company->id, 'client_project_id' => $project->id,
             'user_id' => $this->owner->id, 'worked_on' => $day, 'minutes' => $minutes, 'description' => 'Synthetic work',
             'client_visible_description' => 'Synthetic client text', 'is_visible_to_client' => true,
             'status' => 'approved', 'is_billable' => true, 'is_deferred' => $deferred, 'billing_rate_amount' => self::RATE, 'currency' => 'USD',
-        ]);
+        ]), fn (ClientTimeEntry $logged) => app(BillingEligibilityOrder::class)->recordEntry($logged)));
         $this->loggedMinutes += $minutes;
 
         return (int) $entry->id;

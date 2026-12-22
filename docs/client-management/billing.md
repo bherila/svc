@@ -263,6 +263,23 @@ agreement has charged is late, whenever it was logged. Work there changes hands
 without being logged again, when the project's agreement is ended in the past or
 the invoice that held the hour is voided, and no other period would bill it.
 
+An hour that becomes billable after a period's draft was generated and before it is
+issued is not on that invoice either (#824). The issue does not refuse the draft:
+its own charges are still right. It records each such hour as eligible after itself,
+so the hour rolls forward by the same rules. A later draft written after the hour was
+logged is refused until it is regenerated; one written before it issues without it, and
+the draft after that takes it. When the agreement ends within the draft's period there
+is no later draft, so the issue is refused while any unbilled hour that arrived since
+the draft was priced is left, one dated in an earlier period included, and regenerating
+the draft takes it. An hour with no recorded
+eligibility event (an imported one) is left alone. Hours missed before this are
+never billed by themselves, because they may have been billed by hand:
+`billing_audit.stale_and_missing.time_left_off_invoices` lists them, and
+unapproving and approving one rolls it forward by the rules above: onto the next draft
+if priced alone, into the deferred backlog if it draws on a retainer. An agreement that
+has ended may write no further draft; invoice its hours from selected time. See
+[WorkLeftOffAtIssue](../../app/Services/Billing/WorkLeftOffAtIssue.php).
+
 New work and approvals are ordered against the first issue by per-company commit
 sequence, including operations in the same stored second. Entry creation,
 approval, system release and changes to its eligibility record explicit events;

@@ -199,7 +199,7 @@ final class BillingEligibilityOrderConcurrencyTest extends TestCase
     public static function creationOrders(): iterable
     {
         yield 'issue before creation' => ['issue'];
-        yield 'creation before issue control' => ['create'];
+        yield 'creation before issue' => ['create'];
     }
 
     #[DataProvider('creationOrders')]
@@ -245,7 +245,9 @@ final class BillingEligibilityOrderConcurrencyTest extends TestCase
         $this->assertSame('approved', $entry->status);
         $this->assertSame('issued', $invoice->status);
         $this->assertSame($entry->created_at?->format('Y-m-d H:i:s'), $invoice->issued_at?->format('Y-m-d H:i:s'));
-        $this->assertSame($heldMode === 'issue' ? [$entry->id] : [], app(LateWork::class)->ids(
+        // The draft was priced before either ran, so whichever commits first the
+        // hour is not on it, and must be left for the next draft to take (#824).
+        $this->assertSame([$entry->id], app(LateWork::class)->ids(
             ClientTimeEntry::query()->whereKey($entry->id)->unbilled(), $agreement, Carbon::parse('2026-03-01'),
         ));
     }

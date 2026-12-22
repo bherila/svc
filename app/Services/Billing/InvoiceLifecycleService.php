@@ -476,6 +476,7 @@ final class InvoiceLifecycleService
             // other invoice of the company moved the pool.
             $company = null;
             $creditLine = null;
+            $leftOff = null;
             if ($locked->status === 'draft') {
                 $creditLines = ClientInvoiceLine::query()
                     ->where('workspace_id', $locked->workspace_id)
@@ -521,6 +522,14 @@ final class InvoiceLifecycleService
                 $this->assertChargesOnlyWorkItsAgreementBills($locked, $lines, $lineIds, $handoverSegments, $ownership);
                 $this->assertChargesNoDisputedRows($locked, $lineIds, $ownership);
                 $deferredCandidates = $this->lockDeferredCandidates($locked);
+                // Work that became billable since the draft was priced (#824).
+                if ($basisAgreement instanceof ClientAgreement && $handoverSegments instanceof SupportCollection) {
+                    $arrivals = app(WorkLeftOffAtIssue::class);
+                    $leftOff = $arrivals->lock($locked, $basisAgreement, $lineIds, $handoverSegments, $ownership->scopeFor($basisAgreement));
+                    if ($arrivals->strands($leftOff, $locked, $basisAgreement, $handoverSegments)) {
+                        $staleBasis ??= new PricingBasisChanged;
+                    }
+                }
                 $company = $this->overpaymentCreditService->lockForSpending(
                     (int) $locked->workspace_id,
                     (int) $locked->client_company_id,
@@ -712,6 +721,11 @@ final class InvoiceLifecycleService
                 $locked->setAttribute('billing_eligibility_event_id', app(BillingEligibilityOrder::class)->record(
                     (int) $locked->workspace_id, (int) $locked->client_company_id,
                 ));
+                // After the event above, so each is later than this issue. A
+                // reissue keeps its first issue's event, which these already follow.
+                if ($leftOff !== null) {
+                    app(WorkLeftOffAtIssue::class)->rollForward($leftOff, $locked);
+                }
             }
 
             $locked->forceFill([

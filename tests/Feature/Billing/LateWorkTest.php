@@ -107,8 +107,8 @@ final class LateWorkTest extends TestCase
         $allocated = $this->hours('2026-01-10', 60);
         $awaiting = $this->hours('2026-01-16', 30, ['status' => 'draft', 'approved_at' => null, 'subcontractor_billing_mode' => 'retainer']);
         $firstDraft = $this->generate($agreement, $first);
-        // Eligible before issue but deliberately absent from the already priced
-        // draft: equal timestamps alone must never make this old work late.
+        // Billable before the issue but absent from the already priced draft,
+        // which the issue leaves off and rolls forward (#824).
         $earlier = $this->orderedHours('2026-01-17', 30);
         Carbon::setTestNow('2027-02-01 12:00:00.100000');
         CarbonImmutable::setTestNow('2027-02-01 12:00:00.100000');
@@ -123,17 +123,16 @@ final class LateWorkTest extends TestCase
         $this->hours($nextWork, 60);
 
         $draft = $this->generate($agreement, $next);
-        $this->assertSame(20000, (int) $draft->total_amount);
+        $this->assertSame(25000, (int) $draft->total_amount);
         $this->assertSame([$issued->id], $this->invoicesCarrying($allocated));
-        $this->assertSame([], $this->invoicesCarrying($earlier));
-        foreach ([$late, $awaiting] as $entry) {
+        foreach ([$earlier, $late, $awaiting] as $entry) {
             $this->assertSame([$draft->id], $this->invoicesCarrying($entry));
         }
         $rebuilt = app(ClientInvoicingService::class)->regenerateDraftInvoice($draft);
         $this->assertNotNull($rebuilt);
-        $this->assertSame(20000, (int) $rebuilt->total_amount);
+        $this->assertSame(25000, (int) $rebuilt->total_amount);
         app(InvoiceLifecycleService::class)->issue($rebuilt, $this->workspace);
-        foreach ([$late, $awaiting] as $entry) {
+        foreach ([$earlier, $late, $awaiting] as $entry) {
             $this->assertSame([$draft->id], $this->invoicesCarrying($entry));
             $this->assertSame('invoiced', $entry->fresh()?->status);
         }
@@ -148,6 +147,8 @@ final class LateWorkTest extends TestCase
         $firstDraft = $this->generate($agreement, $first);
         $control = $this->orderedHours('2026-01-15', 30);
         app(InvoiceLifecycleService::class)->issue($firstDraft, $this->workspace);
+        // As an issue before #824 left it: missed, and never billed by itself.
+        ClientTimeEntry::query()->whereKey($control->id)->update(['billing_eligibility_event_id' => $control->billing_eligibility_event_id]);
         $this->hours($nextWork, 60);
         $stale = $this->generate($agreement, $next);
         $this->assertSame(10000, (int) $stale->total_amount);
@@ -192,6 +193,32 @@ final class LateWorkTest extends TestCase
         app(InvoiceLifecycleService::class)->issue($rebuilt, $this->workspace);
         $this->assertSame([$draft->id], $this->invoicesCarrying($late));
         $this->assertSame($event, $late->fresh()?->billing_eligibility_event_id);
+    }
+
+    /**
+     * Approved between the draft and its issue (#824), it waits as deferred work
+     * exactly as an hour approved after the issue does.
+     *
+     * @param  array<string, mixed>  $terms
+     */
+    #[DataProvider('retainerCadences')]
+    public function test_a_retainer_hour_approved_before_the_issue_but_after_the_draft_is_deferred_and_billed_once(array $terms, string $first, string $next, string $nextWork): void
+    {
+        $agreement = $this->agreement($terms);
+        $this->hours('2026-01-10', $this->pool($terms));
+        $firstDraft = $this->generate($agreement, $first);
+        $between = $this->orderedHours('2026-01-15', 120);
+        app(InvoiceLifecycleService::class)->issue($firstDraft, $this->workspace);
+        $this->assertSame([], $this->invoicesCarrying($between));
+        $this->hours($nextWork, 60);
+
+        $draft = $this->generate($agreement, $next);
+
+        $this->assertTrue((bool) $between->fresh()?->is_deferred);
+        $this->assertSame([$draft->id], $this->invoicesCarrying($between));
+        $this->assertSame($this->retainerCharge($terms), (int) $draft->total_amount);
+        app(InvoiceLifecycleService::class)->issue($draft->fresh() ?? $draft, $this->workspace);
+        $this->assertSame([$draft->id], $this->invoicesCarrying($between));
     }
 
     /** @param array<string, mixed> $terms */
@@ -448,7 +475,7 @@ final class LateWorkTest extends TestCase
         $this->assertFalse((bool) $held->fresh()?->is_deferred, 'Only its answer decides how it waits.');
     }
 
-    /** Logged before the invoice was issued and simply left off it: not this rule's to move. */
+    /** No recorded eligibility, as an imported row has none: it may have been billed where it came from. */
     public function test_an_hour_already_there_when_the_invoice_issued_is_not_late(): void
     {
         $agreement = $this->agreement(self::HOURLY);
