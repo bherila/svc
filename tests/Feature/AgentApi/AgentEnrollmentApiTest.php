@@ -312,6 +312,8 @@ final class AgentEnrollmentApiTest extends TestCase
         $answers[] = json_encode($this->callTool($session, 'client_services.list', ['workspace_id' => $workspace->public_id]), JSON_THROW_ON_ERROR);
 
         foreach ($answers as $answer) {
+            // A random public id can contain the card's last four digits.
+            $answer = preg_replace('/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i', 'public-id', (string) $answer);
             foreach (['sk_test', 'pk_test', 'client_secret', 'whsec', 'cus_synthetic', 'pm_synthetic', 'pi_', '4242', 'fp_synthetic', 'fingerprint', 'last4', 'invitation'] as $secret) {
                 $this->assertStringNotContainsString($secret, strtolower((string) $answer), $secret);
             }
