@@ -321,11 +321,20 @@ final class StripeWebhookService
                 if ($paymentMethod === null) {
                     throw new \DomainException('The Stripe event does not identify a payment method.');
                 }
-                if (! is_string($paymentMethod['id'] ?? null) || $paymentMethod['id'] === ''
-                    || ! is_string($paymentMethod['customer'] ?? null) || $paymentMethod['customer'] === '') {
+                // The method is read as it is now, so one the client removed
+                // before this event arrived has no customer any more: there is
+                // nothing to save, and its detached event records the removal.
+                $alreadyRemoved = $event->type === 'setup_intent.succeeded'
+                    && is_string($object['customer'] ?? null) && $object['customer'] !== ''
+                    && is_string($paymentMethod['id'] ?? null) && $paymentMethod['id'] !== ''
+                    && ($paymentMethod['customer'] ?? null) === null;
+                if (! $alreadyRemoved && (! is_string($paymentMethod['id'] ?? null) || $paymentMethod['id'] === ''
+                    || ! is_string($paymentMethod['customer'] ?? null) || $paymentMethod['customer'] === '')) {
                     throw new \DomainException('The Stripe payment method does not identify its customer.');
                 }
-                $method = $this->paymentMethods->attach($paymentMethod, (string) $event->id, $providerCreatedAt, $this->route());
+                $method = $alreadyRemoved
+                    ? null
+                    : $this->paymentMethods->attach($paymentMethod, (string) $event->id, $providerCreatedAt, $this->route());
                 $ledger->workspace_id = $method instanceof ClientStripePaymentMethod && $method->workspace_id > 0
                     ? $method->workspace_id
                     : null;

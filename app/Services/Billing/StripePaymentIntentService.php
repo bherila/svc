@@ -14,7 +14,10 @@ use App\Support\Billing\InvoiceStatus;
 use App\Support\Concurrency\Locks;
 use App\Support\WorkspaceClock;
 use DomainException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Stripe\Exception\ApiErrorException;
+use Stripe\PaymentIntent;
 
 final class StripePaymentIntentService
 {
@@ -35,6 +38,8 @@ final class StripePaymentIntentService
         if ($workspace !== null && ! $this->workspaceAuthorization->isOwnedBy($workspace, $invoice)) {
             throw new DomainException('Invoice does not belong to this workspace.');
         }
+
+        $this->cancelOutdatedAttempt($invoice, $workspace);
 
         return DB::transaction(function () use ($invoice, $workspace, $paymentMethodId, $idempotencyKey): array {
             $workspaceId = $workspace->id ?? $invoice->workspace_id;
@@ -103,13 +108,25 @@ final class StripePaymentIntentService
         // Pending intents reserve balance: without this, two concurrent requests with
         // distinct client-supplied idempotency keys each mint a full-balance intent
         // and the customer is charged twice.
-        $reservedPending = (int) $invoice->payments()
-            ->where('workspace_id', $invoice->workspace_id)
-            ->where('status', InvoicePaymentStatus::Pending->value)
-            ->get(['amount', 'refunded_amount'])
-            ->sum(fn (ClientInvoicePayment $payment): int => max(0, $payment->amount - $payment->refunded_amount));
+        $pending = $this->pendingPayments($invoice);
+        $reservedPending = (int) $pending->sum(fn (ClientInvoicePayment $payment): int => max(0, $payment->amount - $payment->refunded_amount));
         $chargeAmount = $invoice->balance_amount - $reservedPending;
         if ($chargeAmount <= 0) {
+            // The client opened the card form and left without paying. Handing
+            // back the same intent lets them finish and cannot charge twice:
+            // one intent succeeds at most once, whichever tab confirms it.
+            $payment = $pending->count() === 1 ? $pending->first() : null;
+            $unfinished = $payment !== null && $payment->amount === $invoice->balance_amount && ($paymentMethodId === null || $paymentMethodId === '')
+                ? $this->unfinishedIntent($invoice, $payment)
+                : null;
+            if ($payment !== null && $unfinished !== null) {
+                return [
+                    'payment_intent_id' => (string) $unfinished->id,
+                    'client_secret' => $unfinished->client_secret,
+                    'payment' => $payment,
+                ];
+            }
+
             throw new DomainException('A pending payment already reserves the remaining invoice balance.');
         }
 
@@ -171,5 +188,87 @@ final class StripePaymentIntentService
             'client_secret' => is_string($intent->client_secret ?? null) ? $intent->client_secret : null,
             'payment' => $payment,
         ];
+    }
+
+    /**
+     * Cancel an unfinished card form whose amount is no longer what the invoice
+     * owes, say because part of it was paid by check in the meantime. Left
+     * alone it could still collect the old amount, and it blocks the new one.
+     *
+     * Runs before the transaction above: Stripe decides first, and a payment is
+     * locked before its invoice, the reverse of what {@see createLocked()}
+     * holds. An intent the client confirms at the same moment cannot be
+     * canceled, so it keeps its reservation and the new attempt is refused.
+     */
+    private function cancelOutdatedAttempt(ClientInvoice $invoice, ?Workspace $workspace): void
+    {
+        $current = ClientInvoice::query()->where('workspace_id', $workspace->id ?? $invoice->workspace_id)->whereKey($invoice->id)->first();
+        if ($current === null || $current->balance_amount <= 0) {
+            return;
+        }
+        $pending = $this->pendingPayments($current);
+        $payment = $pending->count() === 1 ? $pending->first() : null;
+        if ($payment === null || $payment->amount <= $current->balance_amount) {
+            return;
+        }
+        $intent = $this->unfinishedIntent($current, $payment);
+        $access = $intent === null || $current->workspace === null ? null : $this->gateway->access($current->workspace);
+        if ($intent === null || $access === null) {
+            return;
+        }
+        try {
+            $access->client()->paymentIntents->cancel((string) $intent->id, ['cancellation_reason' => 'abandoned']);
+        } catch (ApiErrorException) {
+            return;
+        }
+        $this->invoices->setPaymentStatus($payment, InvoicePaymentStatus::Canceled->value, $workspace);
+    }
+
+    /** @return Collection<int, ClientInvoicePayment> */
+    private function pendingPayments(ClientInvoice $invoice): Collection
+    {
+        return $invoice->payments()
+            ->where('workspace_id', $invoice->workspace_id)
+            ->where('status', InvoicePaymentStatus::Pending->value)
+            ->get();
+    }
+
+    /**
+     * The payment's Stripe intent when it is this invoice's own card form and
+     * is still waiting for the client, or null. Anything Stripe is already
+     * collecting, an autopay charge, an intent of another Stripe account and an
+     * intent Stripe could not show are all null, and keep their reservation.
+     */
+    private function unfinishedIntent(ClientInvoice $invoice, ClientInvoicePayment $payment): ?PaymentIntent
+    {
+        $intentId = (string) $payment->provider_payment_identifier;
+        $access = $invoice->workspace === null ? null : $this->gateway->access($invoice->workspace);
+        if ($payment->provider !== 'stripe' || $intentId === '' || $access === null) {
+            return null;
+        }
+        try {
+            $intent = $access->client()->paymentIntents->retrieve($intentId, []);
+        } catch (ApiErrorException) {
+            return null;
+        }
+        $facts = $intent->toArray();
+        $metadata = is_array($facts['metadata'] ?? null) ? $facts['metadata'] : [];
+        $waiting = match ($facts['status'] ?? null) {
+            'requires_payment_method', 'requires_confirmation' => true,
+            // A 3-D Secure check the client walked away from. Other next
+            // actions, such as confirming bank micro-deposits, are finished
+            // somewhere else and must not be replaced from this form.
+            'requires_action' => in_array($facts['next_action']['type'] ?? null, ['use_stripe_sdk', 'redirect_to_url'], true),
+            default => false,
+        };
+
+        return $waiting
+            && ($facts['amount'] ?? null) === $payment->amount
+            && ($facts['currency'] ?? null) === strtolower($invoice->currency)
+            && ($metadata['invoice_public_id'] ?? null) === $invoice->public_id
+            && ! isset($metadata['autopay_attempt_public_id'])
+            && is_string($facts['client_secret'] ?? null) && $facts['client_secret'] !== ''
+                ? $intent
+                : null;
     }
 }
