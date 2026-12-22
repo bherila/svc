@@ -265,8 +265,9 @@ final class WorkLeftOffAtIssueTest extends TestCase
     public function test_the_audit_lists_what_earlier_issues_left_off_and_nothing_else(): void
     {
         $agreement = $this->agreement();
-        $atGeneration = $this->hours('2026-01-09', ['is_billable' => false]);
         $this->hours('2026-01-10');
+        // The last entry the draft saw: its id is the bound the draft recorded.
+        $atGeneration = $this->hours('2026-01-09', ['is_billable' => false]);
         $draft = $this->generate($agreement, '2026-02-01');
         $missed = $this->hours('2026-01-20', ['minutes' => 90]);
         $alsoMissed = $this->hours('2026-01-21', ['minutes' => 30]);
