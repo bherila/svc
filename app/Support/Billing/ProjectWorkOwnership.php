@@ -207,7 +207,6 @@ final readonly class ProjectWorkOwnership
                 $changes[] = CarbonImmutable::parse($span->endsOn)->addDay()->toDateString();
             }
         }
-        $changes = array_values(array_unique($changes));
         sort($changes);
 
         $windows = ['own' => [], 'companyWide' => []];

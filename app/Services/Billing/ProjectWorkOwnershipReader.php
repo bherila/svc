@@ -53,7 +53,7 @@ final class ProjectWorkOwnershipReader
             $byCompany[$companyId] = $segments[$companyId] ?? new Collection;
         }
 
-        return $this->fromSegmentsByCompany($workspaceId, $byCompany);
+        return $this->fromSegmentsByCompany($workspaceId, $byCompany, locking: false);
     }
 
     /**
@@ -64,7 +64,7 @@ final class ProjectWorkOwnershipReader
      * @param  Collection<int, ClientAgreement>  $segments  the client's agreements
      * @param  bool  $locking  read the charged time with row locks too, after the draft and its lines and before any other time
      */
-    public function fromSegments(int $workspaceId, int $companyId, Collection $segments, bool $locking = false): ProjectWorkOwnership
+    public function fromSegments(int $workspaceId, int $companyId, Collection $segments, bool $locking): ProjectWorkOwnership
     {
         return $this->fromSegmentsByCompany($workspaceId, [$companyId => $segments], $locking)[$companyId];
     }
@@ -75,7 +75,7 @@ final class ProjectWorkOwnershipReader
      * @param  array<int, Collection<int, ClientAgreement>>  $segmentsByCompany
      * @return array<int, ProjectWorkOwnership> by company, every one given
      */
-    public function fromSegmentsByCompany(int $workspaceId, array $segmentsByCompany, bool $locking = false): array
+    public function fromSegmentsByCompany(int $workspaceId, array $segmentsByCompany, bool $locking): array
     {
         $ownerships = array_map(
             static fn (Collection $segments): ProjectWorkOwnership => ProjectWorkOwnership::of($segments->map(AgreementSpan::of(...))),
@@ -161,6 +161,7 @@ final class ProjectWorkOwnershipReader
 
         $charged = [];
         foreach ($query->orderBy('entry.id')->pluck('client_invoices.client_agreement_id', 'entry.id') as $entryId => $agreementId) {
+            /** @infection-ignore-all PHP makes an array key of digits an integer; the cast tells the analyser. */
             $charged[(int) $entryId] = MoneyService::nonNegativeInteger($agreementId, 'client_agreement_id');
         }
 

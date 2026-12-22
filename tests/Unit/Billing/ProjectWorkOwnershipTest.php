@@ -93,6 +93,27 @@ final class ProjectWorkOwnershipTest extends TestCase
             [['2026-02-01', '2026-02-06'], ['2026-04-01', null]],
             [[null, '2026-02-01'], ['2026-02-06', '2026-04-01']],
         ];
+        yield 'a second company-wide term takes its days back from a gap' => [
+            [[1, null, '2026-01-01', '2026-01-31'], [2, null, '2026-06-01', null], [11, 5, '2026-03-01', '2026-03-31']],
+            [['2026-03-01', '2026-06-01']],
+            [[null, '2026-03-01'], ['2026-06-01', null]],
+        ];
+        // Terminated before it started: in force on no day, but it has an end.
+        yield 'a project agreement that never began leaves a running company-wide one every day' => [
+            [[1, null, '2026-01-01', null], [11, 5, '2026-06-01', '2026-03-01']],
+            [],
+            [[null, null]],
+        ];
+        yield 'a project agreement that never began holds only the gap after its end' => [
+            [[1, null, '2026-05-01', null], [2, null, '2026-01-01', '2026-02-28'], [11, 5, '2026-06-01', '2026-03-01']],
+            [['2026-03-02', '2026-05-01']],
+            [[null, '2026-03-02'], ['2026-05-01', null]],
+        ];
+        yield 'one that never began, with nothing before it, too' => [
+            [[1, null, '2026-05-01', null], [11, 5, '2026-06-01', '2026-03-01']],
+            [['2026-03-02', '2026-05-01']],
+            [[null, '2026-03-02'], ['2026-05-01', null]],
+        ];
         yield 'an end that has not come yet does not decide a gap before it' => [
             // On 1 March neither is in force. The project's own later term ends
             // in December, and the one that ended last by then is company-wide.

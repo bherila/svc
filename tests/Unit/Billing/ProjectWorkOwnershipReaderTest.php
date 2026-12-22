@@ -12,7 +12,11 @@ use App\Models\ClientTimeEntry;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Billing\ProjectWorkOwnershipReader;
+use App\Support\Billing\AgreementWorkScope;
+use App\Support\Billing\WorkWindow;
+use Illuminate\Database\Query\Grammars\MariaDbGrammar;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Tests\Concerns\WritesLegacyCrossTenantRows;
@@ -100,6 +104,12 @@ final class ProjectWorkOwnershipReaderTest extends TestCase
             }
             $this->assertTrue($ownership->scopeFor($wide)->bills($elsewhere->id, '2026-03-05', $other->id));
         }
+        // Only what the rule would give the other scope is carried.
+        $moved = array_values(array_map(static fn (array $row): int => $row[0]->id, array_intersect_key($entries, ['wide charged the project\'s day' => 1, 'paid in part' => 1])));
+        $this->assertEquals(
+            new AgreementWorkScope(null, [$project->id => [new WorkWindow(null, '2026-03-01')]], $moved, [$entries['own charged the company-wide day'][0]->id]),
+            $reader->scopeOf($wide),
+        );
         // The query form, through the model, agrees.
         $of = static fn (ClientAgreement $agreement): array => ClientTimeEntry::query()->where('client_company_id', $company->id)
             ->forAgreementScope($agreement)->orderBy('id')->pluck('id')->all();
@@ -124,6 +134,32 @@ final class ProjectWorkOwnershipReaderTest extends TestCase
 
         $schedule->update(['is_active' => false]);
         $this->assertFalse($reader->scopeOf($wide)->bills($project->id, '2026-03-05'));
+    }
+
+    /**
+     * At issue the charged time is read with row locks, which the unit suite's
+     * SQLite has no clause for: the statement is compiled for MariaDB, unsent.
+     */
+    public function test_charged_time_is_locked_only_when_the_caller_asks(): void
+    {
+        $terms = ['status' => 'active', 'billing_cadence' => 'monthly', 'starts_on' => '2026-01-01'];
+        $segments = new Collection([
+            (new ClientAgreement)->forceFill(['id' => 1, 'client_project_id' => null] + $terms),
+            (new ClientAgreement)->forceFill(['id' => 2, 'client_project_id' => 5] + $terms),
+        ]);
+        $connection = DB::connection();
+        $grammar = $connection->getQueryGrammar();
+        $connection->setQueryGrammar(new MariaDbGrammar($connection));
+        try {
+            $sent = fn (bool $locking): array => array_column($connection->pretend(fn () => (new ProjectWorkOwnershipReader)->fromSegmentsByCompany($this->workspace->id, [7 => $segments], $locking)), 'query');
+            [$read, $locked] = [$sent(false), $sent(true)];
+        } finally {
+            $connection->setQueryGrammar($grammar);
+        }
+
+        $this->assertCount(2, $read, 'schedules, then charged time');
+        $this->assertStringNotContainsString('for update', implode(';', $read));
+        $this->assertSame([$read[0], $read[1].' for update'], $locked);
     }
 
     /** Another workspace's rows never move this one's, whatever keys they carry. */

@@ -102,9 +102,9 @@ final class DeferredBacklogReader
         $segments = $this->segmentsFor($segmentsByCompany, $workspaceId, $companyIds);
 
         $backlogs = [];
-        $ownerships = app(ProjectWorkOwnershipReader::class)->fromSegmentsByCompany($workspaceId, $segments);
+        $ownerships = app(ProjectWorkOwnershipReader::class)->fromSegmentsByCompany($workspaceId, $segments, locking: false);
         foreach ($agreements as $agreement) {
-            $companyId = (int) $agreement->client_company_id;
+            $companyId = $agreement->client_company_id;
             $clientSegments = $segments[$companyId] ?? new Collection;
             $scope = ($ownerships[$companyId] ?? ProjectWorkOwnership::of([]))->scopeFor($agreement);
             $backlogs[(int) $agreement->id] = DeferredBacklog::calculate(

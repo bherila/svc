@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Billing;
 
+use App\Models\ClientAgreement;
 use App\Models\ClientTimeEntry;
 use App\Support\Billing\AgreementWorkScope;
 use App\Support\Billing\WorkWindow;
@@ -17,6 +18,7 @@ use Tests\TestCase;
  * every row, on a `date` and on a `datetime` column (#819).
  */
 #[CoversClass(AgreementWorkScope::class)]
+#[CoversClass(ClientTimeEntry::class)]
 #[CoversClass(WorkWindow::class)]
 final class AgreementWorkScopeTest extends TestCase
 {
@@ -70,6 +72,35 @@ final class AgreementWorkScopeTest extends TestCase
         $this->assertTrue($scope->bills(5, '2026-02-28'));
         $this->rows();
         $this->assertSame([2, 3], $scope->constrain(DB::table('synthetic_work'), 'project', 'worked_on')->orderBy('id')->pluck('id')->all());
+    }
+
+    /**
+     * With no charged time to except, or no id to except it by, the days are
+     * the whole condition, stated once.
+     */
+    public function test_the_statement_names_charged_time_only_where_there_is_some(): void
+    {
+        $days = [5 => [new WorkWindow('2026-02-01', '2026-03-01')]];
+        $sql = static fn (AgreementWorkScope $scope, ?string $entry): string => $scope->constrain(DB::table('synthetic_work'), 'project', 'worked_on', $entry)->toRawSql();
+        $plain = 'select * from "synthetic_work" where "project" = 5 and (("worked_on" >= \'2026-02-01\' and "worked_on" < \'2026-03-01\'))';
+
+        $this->assertSame($plain, str_replace('`', '"', $sql(new AgreementWorkScope(5, $days), 'id')));
+        $this->assertSame($plain, str_replace('`', '"', $sql(new AgreementWorkScope(5, $days, [1], [3]), null)));
+        $this->assertStringContainsString('"id" in (1)', str_replace('`', '"', $sql(new AgreementWorkScope(5, $days, [1]), 'id')));
+        $this->assertStringContainsString('"id" not in (3)', str_replace('`', '"', $sql(new AgreementWorkScope(5, $days, [], [3]), 'id')));
+    }
+
+    /** At issue the scope comes from locked agreements, and must not be read again. */
+    public function test_time_is_read_in_the_scope_its_caller_gives(): void
+    {
+        $agreement = (new ClientAgreement)->forceFill(['workspace_id' => 1, 'client_company_id' => 1, 'client_project_id' => null]);
+        $given = new AgreementWorkScope(5);
+        $plain = ClientTimeEntry::query();
+
+        DB::enableQueryLog();
+        $scoped = (new ClientTimeEntry)->scopeForAgreementScope(clone $plain, $agreement, $given);
+        $this->assertSame($given->constrain(clone $plain, 'client_project_id', 'worked_on', 'id')->toRawSql(), $scoped->toRawSql());
+        $this->assertSame([], DB::getQueryLog());
     }
 
     public function test_a_scope_says_whether_any_of_its_work_is_divided(): void
