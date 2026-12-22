@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Engagement\StoreProposalRequest;
 use App\Models\AgentPrincipal;
 use App\Models\ClientRequest;
 use App\Models\ClientRequestFile;
@@ -202,15 +203,17 @@ final class AgentClientRequestController extends Controller
             'expected_version' => ['required', 'string', 'size:64'],
             'project' => ['sometimes', 'nullable', 'string', 'uuid'],
             'currency' => ['sometimes', 'string', 'size:3', 'regex:/^[A-Z]{3}$/'],
+            'hourly_rate_amount' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:'.StoreProposalRequest::AMOUNT_MAX],
             'valid_until' => ['sometimes', 'nullable', 'date_format:Y-m-d', 'after_or_equal:'.$today->toDateString(), 'before_or_equal:'.$today->addDays(RequestProposals::VALID_FOR_DAYS_MAX)->toDateString()],
             'items' => ['required', 'array', 'min:1', 'max:'.RequestProposals::ITEMS_MAX],
             'items.*' => ['required', 'array:description,quantity,unit_amount,cadence'],
             'items.*.description' => ['required', 'string', 'max:1000'],
             'items.*.quantity' => ['required', 'numeric', 'gt:0', 'max:10000'],
-            'items.*.unit_amount' => ['required', 'integer', 'min:0', 'max:900000000000'],
+            'items.*.unit_amount' => ['required', 'integer', 'min:0', 'max:'.StoreProposalRequest::AMOUNT_MAX],
             'items.*.cadence' => ['required', 'string', Rule::enum(ChargeCadence::class)],
         ], [], [
             // The draft form shows a refusal under its field: "The quantity field...", not "The items.0.quantity field...".
+            'hourly_rate_amount' => 'hourly rate',
             'items.*.description' => 'description',
             'items.*.quantity' => 'quantity',
             'items.*.unit_amount' => 'unit amount',

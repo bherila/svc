@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\AgentApi;
 
+use App\Models\ClientAgreement;
 use App\Models\ClientCompany;
 use App\Models\ClientCompanyMembership;
 use App\Models\ClientProject;
@@ -16,6 +17,7 @@ use App\Support\Concurrency\LockOrderRecorder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Mcp\Server\Capability\Discovery\SchemaValidator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\CallsMcp;
@@ -465,6 +467,37 @@ final class AgentProposalApiTest extends TestCase
         $this->callTool($session, 'proposals.accept', $accept);
         $this->assertDatabaseCount('client_agreements', 1);
         $this->assertDatabaseHas('agent_mutation_audits', ['operation' => 'proposals.accept', 'outcome' => 'replay']);
+    }
+
+    /** REST and MCP take the rate, refuse a bad one, and start from the retainer's when it is left out. */
+    public function test_an_hourly_rate_is_optional_and_defaults_to_the_retainers_on_rest_and_mcp(): void
+    {
+        [$workspace, $company, $project, $owner] = $this->fixture();
+        $this->agent($owner, ['mcp:use', 'proposals:read', 'proposals:write', 'proposals:accept', 'clients:read']);
+        $session = $this->initialize();
+        $keys = 0;
+        $rest = function (array $terms) use ($workspace, $company, &$keys): TestResponse {
+            return $this->postJson($this->url($workspace), $this->facts($company) + $terms, ['Idempotency-Key' => 'synthetic-rate-'.$keys++]);
+        };
+        $mcp = function (array $terms) use ($session, $workspace, $company, &$keys): array {
+            return $this->callTool($session, 'proposals.create', $this->facts($company) + $terms + ['workspace_id' => $workspace->public_id, 'idempotency_key' => 'synthetic-rate-'.$keys++])['result'];
+        };
+        $rest([])->assertCreated()->assertJsonPath('data.hourly_rate_amount', null);
+
+        foreach ([[null, 17500], [$project->id, 12500]] as [$projectId, $rate]) {
+            ClientAgreement::query()->create(['workspace_id' => $workspace->id, 'client_company_id' => $company->id, 'client_project_id' => $projectId, 'title' => 'Synthetic retainer', 'status' => 'active',
+                'starts_on' => '2026-01-01', 'billing_cadence' => 'monthly', 'currency' => 'USD', 'retainer_minutes' => 600, 'hourly_rate_amount' => $rate]);
+        }
+        foreach ([[[], 17500], [['project_id' => $project->public_id], 12500], [['hourly_rate_amount' => null], null], [['hourly_rate_amount' => 0], 0], [['hourly_rate_amount' => 900000000000], 900000000000]] as [$terms, $expected]) {
+            $created = $rest($terms)->assertCreated()->assertJsonPath('data.hourly_rate_amount', $expected);
+            $this->schema('proposals.create', $created->json());
+            $this->assertSame($expected, $mcp($terms)['structuredContent']['data']['hourly_rate_amount']);
+        }
+        $written = ClientProposal::query()->count();
+        foreach ([-1, 900000000001, 1.5, 'a lot'] as $bad) {
+            $rest(['hourly_rate_amount' => $bad])->assertUnprocessable()->assertJsonValidationErrors('hourly_rate_amount');
+        }
+        $this->assertSame($written, ClientProposal::query()->count());
     }
 
     public function test_every_proposal_contract_declares_explicit_oauth_and_api_token_alternatives(): void

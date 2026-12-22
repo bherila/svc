@@ -21,8 +21,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use Tests\TestCase;
 
 /**
- * An agreement created from a proposal states no hourly rate, so billable time
- * on its project has no price. The operator is told where the rate is set,
+ * An agreement created from a proposal that stated no hourly rate has none, so
+ * billable time on its project has no price. The operator is told where the rate is set,
  * before invoicing refuses it; the client never is (#819).
  */
 #[CoversClass(UnpricedTimeNotice::class)]

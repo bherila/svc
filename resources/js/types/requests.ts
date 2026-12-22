@@ -208,6 +208,7 @@ export interface RequestProposalCard {
     status: string; // stored enum: draft | sent | accepted | declined | expired | withdrawn; print through statusLabel
     totals_by_cadence: ProposalCadenceTotal[]; // what it comes to; never one sum of them
     currency: string;
+    hourly_rate_amount: number | null; // minor units an hour; null states no rate
     valid_until: string | null; // Y-m-d
     sent_at: string | null;
     accepted_at: string | null;
@@ -224,10 +225,12 @@ export interface RequestWorkDestination {
     terms: string | null; // "6.5 of 10 h left this month"; null for hourly (see hourly_rate)
     hourly_rate: { amount: number; currency: string } | null;
     not_covered: string | null; // why the agreement would not pay for this work, so a proposal is offered
+    proposal_rate: number | null; // the hourly rate a proposal for extra work on it starts with
 }
 export interface RequestWhereWorkGoes {
     destinations: RequestWorkDestination[];
     proposal_url: string | null; // /api/v1 requests.proposal.draft; null while a proposal is out
     currency: string; // the client's, for a new proposal
+    proposal_rate: number | null; // the hourly rate a new engagement's proposal starts with: the client's retainer's
     proposal_items: ProposalItemOptions; // what the draft form offers
 }

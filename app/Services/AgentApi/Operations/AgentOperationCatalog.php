@@ -803,7 +803,7 @@ final class AgentOperationCatalog
             $this->tool(
                 'proposals.create',
                 'Create proposal',
-                'Create a draft proposal as a workspace manager, using the current client company version. Items use minor-unit amounts. Creating does not send it.',
+                'Create a draft proposal as a workspace manager, using the current client company version. Items use minor-unit amounts. hourly_rate_amount, what an hour of time on this work costs, is optional: left out, it starts as the rate on the client\'s active retainer if there is one, so check it in the answer and send null for no rate. Creating does not send it.',
                 [AgentMcpWriteTools::class, 'proposalsCreate'],
                 Effect::LocalWrite,
                 true,

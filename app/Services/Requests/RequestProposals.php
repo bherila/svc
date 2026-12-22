@@ -90,6 +90,8 @@ final class RequestProposals
             'currency' => strtoupper((string) ($input['currency'] ?? $company->currency ?? $workspace->default_currency ?? self::DEFAULT_CURRENCY)),
             'valid_until' => $input['valid_until'] ?? null,
             'items' => $input['items'] ?? [],
+            // Left out, it is the drafting that chooses one: the client's retainer's.
+            ...array_intersect_key($input, ['hourly_rate_amount' => true]),
         ];
 
         try {
@@ -214,7 +216,7 @@ final class RequestProposals
         ];
     }
 
-    /** @return array{id: string, title: string, status: string, totals_by_cadence: list<array{cadence: string, label: string, amount: int}>, currency: string, valid_until: string|null, sent_at: string|null, accepted_at: string|null, declined_at: string|null, decline_reason: string|null} */
+    /** @return array{id: string, title: string, status: string, totals_by_cadence: list<array{cadence: string, label: string, amount: int}>, currency: string, hourly_rate_amount: int|null, valid_until: string|null, sent_at: string|null, accepted_at: string|null, declined_at: string|null, decline_reason: string|null} */
     private function facts(ClientProposal $proposal): array
     {
         return [
@@ -223,6 +225,7 @@ final class RequestProposals
             'status' => $this->expiry->standing($proposal)->value,
             'totals_by_cadence' => $proposal->totals()->toArray(),
             'currency' => $proposal->currency,
+            'hourly_rate_amount' => $proposal->hourly_rate_amount,
             'valid_until' => $proposal->valid_until?->toDateString(),
             'sent_at' => $proposal->sent_at?->toIso8601ZuluString(),
             'accepted_at' => $proposal->accepted_at?->toIso8601ZuluString(),

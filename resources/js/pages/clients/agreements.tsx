@@ -11,6 +11,7 @@ import { formatDay } from '@/lib/datetime';
 import { statusLabel } from '@/lib/labels';
 import { SHELL_CONTAINER } from '@/lib/layout';
 import { proposalPrice } from '@/lib/proposal-items';
+import { hourlyRate } from '@/lib/proposal-rate';
 import { cn } from '@/lib/utils';
 import type { ProposalCadenceTotal } from '@/types/proposals';
 
@@ -26,6 +27,7 @@ type Proposal = {
     /** What it comes to for each cadence; never one sum of them. */
     totals_by_cadence: ProposalCadenceTotal[];
     currency: string;
+    hourly_rate_amount: number | null;
 };
 
 type Agreement = {
@@ -80,6 +82,7 @@ export default function ClientAgreements({
     version,
     timezone,
     create_proposal_href: createProposalHref,
+    proposal_rate: proposalRate,
     proposals,
     agreements,
     billing_schedules: billingSchedules,
@@ -90,6 +93,8 @@ export default function ClientAgreements({
     /** The workspace's calendar; a schedule's first run defaults on it. */
     timezone: string;
     create_proposal_href: string | null;
+    /** The hourly rate a new proposal starts with: the client's active retainer's, in minor units. */
+    proposal_rate: number | null;
     proposals: Proposal[];
     agreements: Agreement[];
     billing_schedules: BillingSchedule[];
@@ -123,6 +128,7 @@ export default function ClientAgreements({
                                     href={createProposalHref}
                                     companyId={company.id}
                                     version={version}
+                                    defaultRate={proposalRate}
                                 />
                             </CardContent>
                         </Card>
@@ -153,6 +159,9 @@ export default function ClientAgreements({
                                                         proposal.totals_by_cadence,
                                                         proposal.currency,
                                                     )}
+                                                    {proposal.hourly_rate_amount !==
+                                                        null &&
+                                                        ` · ${hourlyRate(proposal.hourly_rate_amount, proposal.currency)}`}
                                                     {' · '}
                                                     {statusLabel(
                                                         proposal.status,

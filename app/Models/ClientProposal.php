@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * @property int $lock_version
  * @property string $status
+ * @property int|null $hourly_rate_amount minor units an hour; null is no rate, never zero
  * @property CarbonImmutable|null $valid_until
  * @property CarbonImmutable|null $sent_at
  * @property CarbonImmutable|null $accepted_at
@@ -31,7 +32,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 #[Fillable([
     'public_id', 'workspace_id', 'client_company_id', 'client_project_id', 'created_by_user_id', 'title', 'summary',
-    'terms', 'currency', 'is_visible_to_client', 'valid_until', 'status', 'sent_at', 'accepted_at', 'declined_at',
+    'terms', 'currency', 'hourly_rate_amount', 'is_visible_to_client', 'valid_until', 'status', 'sent_at', 'accepted_at', 'declined_at',
     'expired_at', 'withdrawn_at', 'accepted_by_user_id', 'acceptance_signer_name', 'acceptance_signer_title', 'declined_by_user_id', 'decline_reason',
 ])]
 #[Hidden(['id', 'workspace_id', 'client_company_id', 'client_project_id', 'created_by_user_id', 'accepted_by_user_id', 'declined_by_user_id'])]
@@ -59,6 +60,7 @@ class ClientProposal extends Model implements WorkspaceOwned
     protected function casts(): array
     {
         return [
+            'hourly_rate_amount' => 'integer',
             'is_visible_to_client' => 'boolean',
             'valid_until' => DateOnly::class,
             'sent_at' => 'immutable_datetime',

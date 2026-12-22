@@ -291,6 +291,7 @@ describe('portal request detail', () => {
                             },
                         ],
                         currency: 'USD',
+                        hourly_rate_amount: 15000,
                         valid_until: null,
                         sent_at: '2026-12-12T10:00:00Z',
                         accepted_at: null,

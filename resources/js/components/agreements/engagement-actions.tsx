@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { FormField } from '@/components/form-field';
+import { ProposalRateField } from '@/components/proposals/proposal-rate-field';
 import {
     Dialog,
     DialogContent,
@@ -17,6 +18,7 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { apiRequest, newIdempotencyKey } from '@/lib/api';
+import { RATE_NOT_AN_AMOUNT, rateFrom, rateText } from '@/lib/proposal-rate';
 import { refreshPageProps } from '@/lib/refresh-page-props';
 import { todayIn } from '@/lib/time';
 import { cn } from '@/lib/utils';
@@ -185,23 +187,40 @@ export function ProposalDraftForm({
     href,
     companyId,
     version,
+    defaultRate,
 }: {
     href: string;
     companyId: string;
     version: string;
+    /** The hourly rate on the client's active retainer, in minor units, when it has one. */
+    defaultRate: number | null;
 }) {
     const [title, setTitle] = useState('');
     const [description, setDescription] = useState('');
     const [price, setPrice] = useState('');
+    /** The rate as typed; null until it is, when the retainer's stands. */
+    const [typedRate, setTypedRate] = useState<string | null>(null);
+    const [rateError, setRateError] = useState<string>();
+    const rate = typedRate ?? rateText(defaultRate);
     const mutation = useEngagementMutation(href);
     const submit = (event: FormEvent) => {
         event.preventDefault();
+        const hourly = rateFrom(rate);
+
+        if (hourly === 'invalid') {
+            setRateError(RATE_NOT_AN_AMOUNT);
+
+            return;
+        }
+
+        setRateError(undefined);
         void mutation.submit(
             {
                 company_id: companyId,
                 expected_version: version,
                 title,
                 currency: 'USD',
+                hourly_rate_amount: hourly,
                 items: [
                     {
                         description,
@@ -216,6 +235,7 @@ export function ProposalDraftForm({
                 setTitle('');
                 setDescription('');
                 setPrice('');
+                setTypedRate(null);
             },
         );
     };
@@ -226,7 +246,7 @@ export function ProposalDraftForm({
         <form
             onSubmit={submit}
             aria-label="Draft proposal"
-            className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,10rem)_auto] lg:items-end"
+            className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,10rem)]"
         >
             <FormField label="Proposal title">
                 {(id) => (
@@ -264,6 +284,16 @@ export function ProposalDraftForm({
                     />
                 )}
             </FormField>
+            <div className="max-w-md sm:col-span-2 lg:col-span-3">
+                <ProposalRateField
+                    value={rate}
+                    onChange={setTypedRate}
+                    currency="USD"
+                    retainerRate={defaultRate}
+                    error={rateError}
+                    disabled={locked}
+                />
+            </div>
             <button
                 className={cn(buttonClass, 'justify-self-start')}
                 disabled={mutation.busy}
@@ -273,7 +303,7 @@ export function ProposalDraftForm({
             {mutation.error && (
                 <p
                     role="alert"
-                    className="text-sm wrap-anywhere sm:col-span-2 lg:col-span-4"
+                    className="text-sm wrap-anywhere sm:col-span-2 lg:col-span-3"
                 >
                     {mutation.error}
                 </p>

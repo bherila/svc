@@ -17,6 +17,12 @@ The tab lists the client's proposals, agreements and billing schedules, and hold
 
 Only owners and admins see these controls. Everyone else who can see the client reads the lists.
 
+## A proposal's hourly rate
+
+A proposal can state an **Hourly rate**: what an hour of time on the work costs. If the client is on an active retainer, the form starts with that retainer's rate. Change it, or clear it to state no rate. The client sees the rate on the proposal, and once they accept, time you log on the work bills at it.
+
+If you leave the rate blank, set one on the agreement before you invoice billable time for the work.
+
 ## How a proposal ends
 
 The client accepts or declines a sent proposal in their portal, and can give a reason when they decline; the proposal's page shows it. A sent proposal expires once its valid-until date has passed. If it came from a [client request](help:requests), the request goes back to Reviewing so you can draft another.

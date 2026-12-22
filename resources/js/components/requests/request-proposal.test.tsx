@@ -37,6 +37,7 @@ function proposal(overrides: Partial<Proposal> = {}): Proposal {
         status: 'sent',
         totals_by_cadence: mixedTotals(),
         currency: 'USD',
+        hourly_rate_amount: null,
         valid_until: '2027-01-31',
         sent_at: '2026-12-12T10:00:00Z',
         accepted_at: null,
@@ -60,6 +61,7 @@ function where(
                 terms: '6.5 of 10 h left this month',
                 hourly_rate: null,
                 not_covered: null,
+                proposal_rate: null,
             },
             {
                 project: 'project-public-id-2',
@@ -68,10 +70,12 @@ function where(
                 hourly_rate: null,
                 not_covered:
                     'A fixed fee pays for the work it was sold for. Send a proposal for this extra work.',
+                proposal_rate: null,
             },
         ],
         proposal_url: PROPOSAL_URL,
         currency: 'USD',
+        proposal_rate: null,
         proposal_items: itemOptions(),
         ...overrides,
     };
@@ -125,6 +129,7 @@ describe('where the work goes', () => {
                 terms: null,
                 hourly_rate: { amount: 15000, currency: 'USD' },
                 not_covered: null,
+                proposal_rate: null,
             }),
         ).toBe('Hourly at $150.00');
         expect(destinationTerms(where().destinations[0])).toBe(
@@ -137,6 +142,7 @@ describe('where the work goes', () => {
                 terms: null,
                 hourly_rate: null,
                 not_covered: null,
+                proposal_rate: null,
             }),
         ).toBe('');
         expect(proposalUnavailable(where())).toBeNull();
@@ -211,6 +217,7 @@ describe('where the work goes', () => {
                 data: {
                     expected_version: detail().version,
                     currency: 'USD',
+                    hourly_rate_amount: null,
                     project: 'project-public-id-2',
                     items: [
                         {
@@ -422,6 +429,80 @@ describe('where the work goes', () => {
         ).toHaveAccessibleDescription(refusal);
     });
 
+    it("starts from the retainer's hourly rate and sends the rate on screen", async () => {
+        const user = userEvent.setup();
+        const destinations = where().destinations.map((row, index) => ({
+            ...row,
+            proposal_rate: index === 0 ? null : 12500,
+        }));
+        const rate = () => screen.getByLabelText('Hourly rate (USD, optional)');
+        dialog(where({ proposal_rate: 17500, destinations }));
+
+        // Extra work on a project starts from that project's retainer, a new engagement from the client's.
+        await user.click(screen.getByRole('combobox', { name: 'Project' }));
+        await user.click(
+            await screen.findByRole('option', {
+                name: formOptions().projects[1].label,
+            }),
+        );
+        await user.click(
+            screen.getByRole('button', {
+                name: 'Send a proposal for the extra work',
+            }),
+        );
+        expect(rate()).toHaveValue('125.00');
+        await user.click(
+            screen.getByRole('radio', { name: 'Add to existing work' }),
+        );
+        await user.click(
+            screen.getByRole('radio', {
+                name: 'New engagement — send a proposal',
+            }),
+        );
+        expect(rate()).toHaveValue('175.00');
+        expect(
+            screen.getByText(/This is the client's retainer rate/),
+        ).toBeInTheDocument();
+
+        // A mistyped rate is refused here, never read as none.
+        await user.type(screen.getByLabelText('Price each (USD)'), '900');
+        await user.clear(rate());
+        expect(screen.queryByText(/retainer rate/)).toBeNull();
+        await user.type(rate(), '15O');
+        const draft = screen.getByRole('button', { name: 'Draft proposal' });
+        await user.click(draft);
+        expect(rate()).toHaveAccessibleDescription(
+            'Enter an amount like 150 or 150.50, or clear it for no rate.',
+        );
+        expect(rate()).toHaveFocus();
+        expect(inertia.visits).toHaveLength(0);
+
+        // The server's own refusal lands under the field too.
+        await user.clear(rate());
+        await user.type(rate(), '150.5');
+        inertia.respond(422, {
+            message: 'Synthetic rate refusal.',
+            errors: { hourly_rate_amount: ['Synthetic rate refusal.'] },
+        });
+        await user.click(draft);
+        expect(inertia.visits[0].data).toMatchObject({
+            hourly_rate_amount: 15050,
+        });
+        await waitFor(() =>
+            expect(rate()).toHaveAccessibleDescription(
+                'Synthetic rate refusal.',
+            ),
+        );
+
+        // Cleared, it says so: left out, the server would put the retainer's back.
+        await user.clear(rate());
+        await user.click(draft);
+        await waitFor(() => expect(inertia.reloads).toBe(1));
+        expect(inertia.visits[1].data).toMatchObject({
+            hourly_rate_amount: null,
+        });
+    });
+
     it('still says what no field shows', async () => {
         const user = userEvent.setup();
         await openDraft(user);
@@ -505,6 +586,7 @@ describe('where the work goes', () => {
                         terms: `${'9'.repeat(60)} of ${'9'.repeat(60)} h left this month`,
                         hourly_rate: null,
                         not_covered: 'No'.repeat(120),
+                        proposal_rate: null,
                     },
                 ],
             }),
@@ -530,6 +612,27 @@ describe('request proposal card', () => {
         expect(
             screen.queryByRole('button', { name: 'Send proposal' }),
         ).toBeNull();
+    });
+
+    it('shows the hourly rate only when the proposal states one', () => {
+        const { rerender } = render(
+            <RequestProposalCard proposal={proposal()} side="client" />,
+        );
+        expect(screen.queryByText('Hourly rate')).toBeNull();
+
+        for (const [rate, words] of [
+            [15000, '$150.00 per hour'],
+            [0, '$0.00 per hour'],
+        ] as const) {
+            rerender(
+                <RequestProposalCard
+                    proposal={proposal({ hourly_rate_amount: rate })}
+                    side="client"
+                />,
+            );
+            expect(screen.getByText('Hourly rate')).toBeInTheDocument();
+            expect(screen.getByText(words)).toBeInTheDocument();
+        }
     });
 
     it('gives the team its proposal page and the send for a draft', async () => {

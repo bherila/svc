@@ -383,6 +383,8 @@ The proposal scopes separate reading commercial terms, manager drafting/publishi
 and answering for the client: accepting a legally effective agreement, or declining it. Existing billing/client scopes grant
 none of these actions. Portal acceptance obeys the same company and project scope
 as portal reads. Confirmed sends publish to the portal; they do not email.
+A draft created without `hourly_rate_amount` starts from the client's active
+retainer's rate, as the website's forms do; null states no rate.
 
 Proposal creation also requires `clients:read` to obtain the parent version; send, acceptance, decline and withdrawal require `proposals:read` to obtain the current proposal version.
 

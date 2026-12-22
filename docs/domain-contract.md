@@ -49,8 +49,8 @@ workflow. It is intentionally provider-neutral and contains no production data.
 - the same order decides which agreement bills a project's work on a day, so an
   hour is billed by the agreement that priced it
   ([cadence billing](client-management/cadence-billing.md))
-- an agreement created from a proposal states no hourly rate, so billable time
-  it covers has no price. Its page and its project's page say so to workspace
+- an agreement created from a proposal takes the proposal's hourly rate. When
+  the proposal states none, billable time it covers has no price. Its page and its project's page say so to workspace
   owners and admins, with a link to the rate; the client is not told. An
   agreement that grants retainer hours, or has a rate (zero included), shows
   no notice
@@ -67,6 +67,12 @@ workflow. It is intentionally provider-neutral and contains no production data.
 - status: `draft`, `sent`, `accepted`, `declined`, `withdrawn`, or `expired`; a
   `sent` proposal past its valid-until day reads as `expired` before a write
   stores it
+- an optional hourly rate, in minor units: what an hour of time on the work
+  costs. A draft written without one starts from the client's active retainer:
+  the project's own when the proposal names a project that has one, else the
+  company-wide one, and only a rate in the proposal's currency. An explicit
+  null states no rate. The proposal keeps what it was drafted with, whatever
+  the retainer does later, and acceptance copies it to the agreement
 - a decline records who declined and an optional reason
 - immutable acceptance metadata records the local accepting user when present,
   plus the supplied signer name/title; it never stores an authentication secret

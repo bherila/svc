@@ -23,6 +23,7 @@ import { formatDay, formatTimestamp } from '@/lib/datetime';
 import { statusLabel } from '@/lib/labels';
 import { SHELL_CONTAINER } from '@/lib/layout';
 import { formatMoney } from '@/lib/money';
+import { hourlyRate } from '@/lib/proposal-rate';
 import { cn } from '@/lib/utils';
 import type { AttachmentPanel } from '@/types/files';
 import type { ProposalCadenceTotal } from '@/types/proposals';
@@ -72,6 +73,8 @@ export default function ClientProposalDetail({
         terms: string | null;
         status: string;
         currency: string;
+        /** What an hour of time on this work costs; null when it states no rate. */
+        hourly_rate_amount: number | null;
         valid_until: string | null;
         sent_at: string | null;
         accepted_at: string | null;
@@ -171,6 +174,17 @@ export default function ClientProposalDetail({
                                     totals={proposal.totals_by_cadence}
                                     currency={proposal.currency}
                                 />
+                            </p>
+                        )}
+                        {proposal.hourly_rate_amount !== null && (
+                            <p>
+                                Time billed by the hour{' '}
+                                <span className="font-medium tabular-nums">
+                                    {hourlyRate(
+                                        proposal.hourly_rate_amount,
+                                        proposal.currency,
+                                    )}
+                                </span>
                             </p>
                         )}
                         {proposal.valid_until !== null && (

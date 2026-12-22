@@ -2735,7 +2735,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description The workspace side only, and workspace managers only: start a draft proposal for the request's client, prefilled from the request (its title; a summary of its body, needed_by and budget_band), with the billing terms in items (each a description, quantity, unit_amount in minor units and cadence: one_time for a fixed fee, or monthly, quarterly, semi_annual or annual; one proposal may mix them), an optional currency (the client's, else the workspace's) and valid_until. project, one of the client's projects the caller holds, proposes extra work on that project; left out, it is a new engagement. The request links the draft as its proposal, using its current version, and does not move yet: sending the proposal with proposals.send moves a request in triage to proposal_sent, and accepting it (proposals.accept, or the client signing it in the portal) approves the request, on the proposal's project when it names one. Accepting a new engagement creates a client project named after the proposal, visible to the client, and puts the new agreement and the request on it; a request that already has a project keeps it and no project is created. One proposal is out at a time: a request whose proposal is still a draft or sent is refused with 422, and one whose proposal was declined, was withdrawn (proposals.withdraw, which also discards a draft) or has expired takes a replacement. Answers with the request, whose proposal.totals_by_cadence is what the draft comes to for each cadence and proposal.web_url is the proposal's page. The proposal itself is read and sent with the proposal tools. A workspace member works the requests of the clients they reach (an owner or admin reaches every client; anyone else through the projects they hold) and reads internal notes; a client's portal contact asks, replies and withdraws on their own company's requests (a contact limited to some projects reaches those projects' requests and the ones they asked) and never reads an internal note or a file on one. A person who is both acts as the workspace unless side=client. Any other request, and any other workspace's, is answered as not found. Requires SVC_CLIENT_REQUESTS_ENABLED; while it is off the operation answers 404. Agent writes also need AGENT_API_WRITES_ENABLED and AGENT_API_REQUEST_WRITES_ENABLED. Agent writes also need AGENT_API_PROPOSAL_WRITES_ENABLED. */
+        /** @description The workspace side only, and workspace managers only: start a draft proposal for the request's client, prefilled from the request (its title; a summary of its body, needed_by and budget_band), with the billing terms in items (each a description, quantity, unit_amount in minor units and cadence: one_time for a fixed fee, or monthly, quarterly, semi_annual or annual; one proposal may mix them), an optional currency (the client's, else the workspace's), hourly_rate_amount and valid_until. hourly_rate_amount is what an hour of time on this work costs; left out, it starts as the rate on the client's active retainer if there is one, so check proposal.hourly_rate_amount in the answer and send null for no rate. project, one of the client's projects the caller holds, proposes extra work on that project; left out, it is a new engagement. The request links the draft as its proposal, using its current version, and does not move yet: sending the proposal with proposals.send moves a request in triage to proposal_sent, and accepting it (proposals.accept, or the client signing it in the portal) approves the request, on the proposal's project when it names one. Accepting a new engagement creates a client project named after the proposal, visible to the client, and puts the new agreement and the request on it; a request that already has a project keeps it and no project is created. One proposal is out at a time: a request whose proposal is still a draft or sent is refused with 422, and one whose proposal was declined, was withdrawn (proposals.withdraw, which also discards a draft) or has expired takes a replacement. Answers with the request, whose proposal.totals_by_cadence is what the draft comes to for each cadence and proposal.web_url is the proposal's page. The proposal itself is read and sent with the proposal tools. A workspace member works the requests of the clients they reach (an owner or admin reaches every client; anyone else through the projects they hold) and reads internal notes; a client's portal contact asks, replies and withdraws on their own company's requests (a contact limited to some projects reaches those projects' requests and the ones they asked) and never reads an internal note or a file on one. A person who is both acts as the workspace unless side=client. Any other request, and any other workspace's, is answered as not found. Requires SVC_CLIENT_REQUESTS_ENABLED; while it is off the operation answers 404. Agent writes also need AGENT_API_WRITES_ENABLED and AGENT_API_REQUEST_WRITES_ENABLED. Agent writes also need AGENT_API_PROPOSAL_WRITES_ENABLED. */
         post: operations['requests.proposal.draft'];
         delete?: never;
         options?: never;
@@ -4565,6 +4565,8 @@ export interface components {
             /** @description Not a price: every item added up once whatever its cadence, so a one-time fee and a monthly fee become one figure. It is a price only when every item has the same cadence. Read totals_by_cadence instead. */
             total_amount: number;
             currency: string;
+            /** @description What an hour of time on this work costs, in minor units; null when the proposal states no rate. The agreement made by accepting the proposal takes this rate. */
+            hourly_rate_amount: number | null;
             /** Format: date */
             valid_until: string | null;
             /** Format: date-time */
@@ -4581,6 +4583,8 @@ export interface components {
             /** Format: uuid */
             project?: string | null;
             currency?: string;
+            /** @description What an hour of time on this work costs, in minor units. Left out, it starts as the rate on the client's active retainer: the one on the project the proposal names, else the company-wide one, when it states a rate in the proposal's currency. null states no rate. */
+            hourly_rate_amount?: number | null;
             /** Format: date */
             valid_until?: string | null;
             items: {
@@ -7040,6 +7044,8 @@ export interface components {
             summary: string | null;
             terms: string | null;
             currency: string;
+            /** @description What an hour of time on this work costs, in minor units; null when the proposal states no rate. The agreement made by accepting the proposal takes this rate. */
+            hourly_rate_amount: number | null;
             /** @enum {string} */
             status:
                 | 'draft'
@@ -7103,6 +7109,8 @@ export interface components {
             /** Format: date */
             valid_until?: string | null;
             currency: string;
+            /** @description What an hour of time on this work costs, in minor units. Left out, it starts as the rate on the client's active retainer: the one on the project the proposal names, else the company-wide one, when it states a rate in the proposal's currency. null states no rate. */
+            hourly_rate_amount?: number | null;
             is_visible_to_client?: boolean;
             items?: components['schemas']['ProposalItemInput'][];
         };

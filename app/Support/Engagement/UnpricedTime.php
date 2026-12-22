@@ -12,8 +12,8 @@ use App\Models\ClientAgreement;
  *
  * A null rate is the absence of a price, never a price of zero, and every path
  * that needs one refuses ({@see ClientAgreement::hourlyRateAmountOrFail()}).
- * An agreement created from a proposal states none, so its first billable hour
- * cannot be approved or invoiced. A retainer that grants hours is priced by the
+ * An agreement created from a proposal that stated no rate has none, so its
+ * first billable hour cannot be approved or invoiced. A retainer that grants hours is priced by the
  * retainer and is not reported: it needs a rate only for hours past it.
  *
  * Not asked of a draft, which prices nothing yet, nor of an agreement that has
