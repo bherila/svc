@@ -308,6 +308,7 @@ final class AgentInvoiceOperationsParityTest extends TestCase
         $this->assertSame([['agreement_id' => $agreement->public_id, 'period_start' => '2026-10-01', 'period_end' => '2026-10-31']], $rest['data']['missing_periods']);
         // Nothing drafts it and no period of it is missing, so it is named on its own.
         $this->assertSame(['count' => 1, 'agreements' => [['agreement_id' => $unbilled->public_id, 'recurring_item_count' => 1]], 'truncated' => false], $rest['data']['unbilled_recurring_items']);
+        $this->assertSame(['count' => 0, 'minutes' => 0, 'time_entries' => [], 'truncated' => false], $rest['data']['time_left_off_invoices']);
         $session = $this->initialize();
         $mcp = $this->callTool($session, 'billing_audit.stale_and_missing', ['workspace_id' => $workspace->public_id]);
         $this->assertSame($rest, $mcp['result']['structuredContent']);
@@ -379,8 +380,8 @@ final class AgentInvoiceOperationsParityTest extends TestCase
         $this->assertTrue($result['stale_draft_ids_truncated']);
         $this->assertTrue($result['missing_periods_truncated']);
         $invoiceQueries = array_filter($queries, fn (array $query): bool => str_contains($query['query'], 'from "client_invoices"'));
-        // The issued handover audit adds one bounded invoice scan, even when empty.
-        $this->assertLessThanOrEqual(6, count($invoiceQueries));
+        // The issued handover audit and the left-off time audit each add one bounded invoice scan, even when empty.
+        $this->assertLessThanOrEqual(7, count($invoiceQueries));
     }
 
     /** @return iterable<string, array{array<string, mixed>, string}> */

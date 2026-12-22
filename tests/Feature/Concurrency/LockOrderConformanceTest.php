@@ -160,6 +160,7 @@ final class LockOrderConformanceTest extends TestCase
         'App\\Services\\Billing\\InvoiceLineComposer::pricedEntry',
         'App\\Services\\Billing\\PricingBasisRecorder::time',
         'App\\Services\\Billing\\TimeEntrySplitter::assertCurrent',
+        'App\\Services\\Billing\\WorkLeftOffAtIssue::lock',
         'App\\Services\\Engagement\\TimeDescriptionBackfill::run',
         'App\\Services\\Files\\AttachmentAction::lockedRecord',
         'App\\Services\\Packages\\PackageRecurringInvoices::attempt',

@@ -47,7 +47,12 @@ other application or installed-package `TransactionCommitting` listeners.
 - `TimeEntrySplitter`: copies the original event to every fragment. Recombination
   requires the same event as part of its unchanged-fragment signature.
 - `InvoiceLifecycleService::issue`: records the first cadence issue once, in its
-  existing invoice transaction. Reissue retains that original boundary.
+  existing invoice transaction. Reissue retains that original boundary. In the same
+  first issue, `WorkLeftOffAtIssue` records a new event, after the invoice's own, for
+  each hour of the period that became billable after the draft was priced (its id is
+  above the pricing basis's bound): the invoice does not charge it, so it is later
+  work whichever of the two committed first (#824). The rows are locked in the time
+  phase, before the company, and a row with no event is left without one.
 - `PricingBasisRecorder`: digests the eligibility pointer as a pricing input;
   approval or date/billable round trips can restore every ordinary column while
   changing whether older work belongs on this later draft. Such a draft must be

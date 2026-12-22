@@ -10,9 +10,11 @@ use App\Support\Approval\LateAnswer;
 use App\Support\Billing\BillingEligibilityPosition;
 use App\Support\Billing\InvoiceKind;
 use App\Support\Billing\InvoiceStatus;
+use App\Support\Billing\PricingBasis;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use LogicException;
 
@@ -30,7 +32,10 @@ use LogicException;
  *
  * Only this agreement's own charged invoices make a row late, and only a row that
  * was logged or approved after that invoice was issued: a period nobody has charged
- * yet still bills its own work, and imported history is not billed twice.
+ * yet still bills its own work, and imported history is not billed twice. A row
+ * that arrived after the invoice was drafted, and so was never priced on it, is
+ * ordered after its issue by the issue itself ({@see WorkLeftOffAtIssue}, #824);
+ * {@see self::leftOff()} finds the ones missed before it did.
  *
  * On a project that a company-wide agreement and the project's own divide (#819)
  * the invoice alone makes it late. Work there changes hands without being logged
@@ -49,7 +54,80 @@ final class LateWork
      */
     public function ids(Builder $work, ClientAgreement $agreement, Carbon $before): array
     {
-        $charged = ClientInvoice::query()
+        $charged = $this->charged($agreement)->get(['service_period_start', 'service_period_end', 'issued_at', 'billing_eligibility_event_id']);
+
+        if ($charged->isEmpty()) {
+            return [];
+        }
+
+        $entries = $work->where('workspace_id', $agreement->workspace_id)->where('client_company_id', $agreement->client_company_id)
+            ->whereDate('worked_on', '<', $before->toDateString())
+            ->get(['id', 'client_project_id', 'worked_on', 'created_at', 'approved_at', 'billing_eligibility_event_id']);
+        $ownership = app(ProjectWorkOwnershipReader::class)->forAgreement($agreement);
+        $positions = $this->positions($agreement, $entries, $charged);
+
+        return array_values($entries
+            ->filter(fn (ClientTimeEntry $entry): bool => $charged->contains(
+                fn (ClientInvoice $invoice): bool => $this->covers($invoice, $entry)
+                    && ($ownership->divides($entry->client_project_id) || $this->arrivedAfter($entry, $invoice, $positions)),
+            ))
+            ->map(static fn (ClientTimeEntry $entry): int => (int) $entry->id)
+            ->all());
+    }
+
+    /**
+     * Which of these rows were never priced on the invoice that charged their
+     * period, though they were billable before it was issued, so no invoice
+     * will take them (#824). Listed for an operator and never billed from here:
+     * they may have been billed by hand since. An invoice that recorded what it
+     * was priced from says so exactly; an older one is judged by whether the
+     * row arrived after its draft was created.
+     *
+     * @param  Builder<ClientTimeEntry>  $work
+     * @return list<int>
+     */
+    public function leftOff(Builder $work, ClientAgreement $agreement): array
+    {
+        $charged = $this->charged($agreement)->get(['service_period_start', 'service_period_end', 'issued_at', 'billing_eligibility_event_id', 'pricing_basis', 'created_at']);
+        $entries = $work->where('workspace_id', $agreement->workspace_id)->where('client_company_id', $agreement->client_company_id)
+            ->get(['id', 'client_project_id', 'worked_on', 'created_at', 'approved_at', 'billing_eligibility_event_id']);
+        $ownership = app(ProjectWorkOwnershipReader::class)->forAgreement($agreement);
+        $positions = $this->positions($agreement, $entries, $charged);
+
+        return array_values($entries
+            ->filter(function (ClientTimeEntry $entry) use ($charged, $ownership, $positions): bool {
+                $covering = $charged->filter(fn (ClientInvoice $invoice): bool => $this->covers($invoice, $entry));
+
+                return ! $ownership->divides($entry->client_project_id)
+                    && ! $covering->contains(fn (ClientInvoice $invoice): bool => $this->arrivedAfter($entry, $invoice, $positions))
+                    && $covering->contains(fn (ClientInvoice $invoice): bool => $this->unpricedOn($entry, $invoice));
+            })
+            ->map(static fn (ClientTimeEntry $entry): int => (int) $entry->id)
+            ->all());
+    }
+
+    private function unpricedOn(ClientTimeEntry $entry, ClientInvoice $invoice): bool
+    {
+        $basis = PricingBasis::fromStored($invoice->pricing_basis);
+        if ($basis instanceof PricingBasis) {
+            return $entry->id > $basis->upTo;
+        }
+        $drafted = $invoice->created_at;
+
+        return $drafted !== null
+            && (($entry->created_at !== null && $entry->created_at->gt($drafted))
+                || ($entry->approved_at !== null && $entry->approved_at->gt($drafted)));
+    }
+
+    /**
+     * The cadence invoices this agreement has charged, with a period and an
+     * issue to compare against.
+     *
+     * @return Builder<ClientInvoice>
+     */
+    private function charged(ClientAgreement $agreement): Builder
+    {
+        return ClientInvoice::query()
             ->where('workspace_id', $agreement->workspace_id)
             ->where('client_agreement_id', $agreement->id)
             ->whereIn('status', InvoiceStatus::charged())
@@ -65,17 +143,16 @@ final class LateWork
                 ->join('external_import_runs', 'external_import_runs.id', '=', 'external_import_items.external_import_run_id')
                 ->whereColumn('external_import_runs.workspace_id', 'client_invoices.workspace_id')
                 ->where('external_import_items.target_type', 'invoice')
-                ->whereColumn('external_import_items.target_public_id', 'client_invoices.public_id'))
-            ->get(['service_period_start', 'service_period_end', 'issued_at', 'billing_eligibility_event_id']);
+                ->whereColumn('external_import_items.target_public_id', 'client_invoices.public_id'));
+    }
 
-        if ($charged->isEmpty()) {
-            return [];
-        }
-
-        $entries = $work->where('workspace_id', $agreement->workspace_id)->where('client_company_id', $agreement->client_company_id)
-            ->whereDate('worked_on', '<', $before->toDateString())
-            ->get(['id', 'client_project_id', 'worked_on', 'created_at', 'approved_at', 'billing_eligibility_event_id']);
-        $ownership = app(ProjectWorkOwnershipReader::class)->forAgreement($agreement);
+    /**
+     * @param  Collection<int, ClientTimeEntry>  $entries
+     * @param  Collection<int, ClientInvoice>  $charged
+     * @return array<int, BillingEligibilityPosition>
+     */
+    private function positions(ClientAgreement $agreement, Collection $entries, Collection $charged): array
+    {
         $ids = [];
         foreach ($entries as $entry) {
             if ($entry->billing_eligibility_event_id !== null) {
@@ -93,13 +170,7 @@ final class LateWork
             throw new LogicException('Billing eligibility history is missing or belongs to another client.');
         }
 
-        return array_values($entries
-            ->filter(fn (ClientTimeEntry $entry): bool => $charged->contains(
-                fn (ClientInvoice $invoice): bool => $this->covers($invoice, $entry)
-                    && ($ownership->divides($entry->client_project_id) || $this->arrivedAfter($entry, $invoice, $positions)),
-            ))
-            ->map(static fn (ClientTimeEntry $entry): int => (int) $entry->id)
-            ->all());
+        return $positions;
     }
 
     /**
@@ -200,6 +271,21 @@ final class LateWork
         return $work
             ->when($tookOver !== null, fn (Builder $query): Builder => $query->whereDate('worked_on', '>=', $tookOver?->toDateString()))
             ->when($handedOver !== null, fn (Builder $query): Builder => $query->whereDate('worked_on', '<=', $handedOver?->toDateString()));
+    }
+
+    /**
+     * Narrow to what the agreement could bill as late work: ordinary work inside
+     * its handovers, and flat-hourly time, which is not handed over.
+     *
+     * @param  Builder<ClientTimeEntry>  $work
+     * @return Builder<ClientTimeEntry>
+     */
+    public function billableHere(Builder $work, ?CarbonInterface $tookOver, ?CarbonInterface $handedOver): Builder
+    {
+        return $work->where('is_billable', true)->where('is_deferred', false)
+            ->where(fn (Builder $kind): Builder => $kind
+                ->where(fn (Builder $ordinary): Builder => $this->withinSegment($ordinary->retainerBillable(), $tookOver, $handedOver))
+                ->orWhere(fn (Builder $flat): Builder => $flat->flatHourlySubcontractor()));
     }
 
     /** @return Builder<ClientTimeEntry> */
