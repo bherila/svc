@@ -49,7 +49,7 @@ final class UnbilledRecurringItemAudit
             'count' => $count,
             'agreements' => array_values($listed->map(static fn (ClientAgreement $agreement): array => [
                 'agreement_id' => $agreement->public_id,
-                'recurring_item_count' => (int) $agreement->getAttribute('recurring_item_count'),
+                'recurring_item_count' => MoneyService::nonNegativeInteger($agreement->getAttribute('recurring_item_count'), 'recurring_item_count'),
             ])->all()),
             'truncated' => $count > $listed->count(),
         ];
