@@ -9,6 +9,8 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Activity\ClientActivityRecorder;
 use App\Services\Billing\Autopay\AutopayConsentService;
+use App\Services\Payments\StripeEventRoute;
+use App\Support\Billing\PaymentMethods\SavedMethodType;
 use App\Support\Billing\StripeDefaultBasis;
 use App\Support\Billing\StripeEventMustBeRetried;
 use App\Support\Concurrency\Locks;
@@ -25,8 +27,14 @@ final class StripePaymentMethodService
         private readonly WorkspaceClock $clock = new WorkspaceClock,
     ) {}
 
-    /** @param array<string, mixed> $object */
-    public function attach(array $object, string $occurrence, int $providerCreatedAt): ?ClientStripePaymentMethod
+    /**
+     * Record a method Stripe has attached to a client's customer. One of a type
+     * SVC does not save ({@see SavedMethodType}) is not recorded, however it was
+     * made, so it is never listed, never a default and never charged.
+     *
+     * @param  array<string, mixed>  $object
+     */
+    public function attach(array $object, string $occurrence, int $providerCreatedAt, ?StripeEventRoute $route = null): ?ClientStripePaymentMethod
     {
         $providerId = $this->string($object['id'] ?? null);
         $providerCustomerId = $this->string($object['customer'] ?? null);
@@ -39,6 +47,9 @@ final class StripePaymentMethodService
             return null;
         }
 
+        // Even an ignored method can update its ordering state. Check the old and
+        // resolved workspaces inside the transaction before writing either one.
+        $route?->assertConnected($state->workspaceId);
         $tenant = $this->tenant($providerCustomerId);
         if ($tenant === null) {
             $this->updateState($state, 'attached', $providerCreatedAt, $occurrence);
@@ -46,6 +57,14 @@ final class StripePaymentMethodService
             return null;
         }
         [$workspace, $company, $customer] = $tenant;
+        $route?->assertConnected($workspace->id);
+        $type = $this->string($object['type'] ?? null) ?? 'unknown';
+        if (SavedMethodType::tryFrom($type) === null) {
+            $this->updateState($state, 'attached', $providerCreatedAt, $occurrence, $workspace->id, $company->id, $customer->id);
+            Log::info('A Stripe payment method of a type SVC does not save was not recorded.', ['workspace' => $workspace->public_id, 'type' => mb_substr($type, 0, 40)]);
+
+            return null;
+        }
         $existing = ClientStripePaymentMethod::query()
             ->withTrashed()
             ->where('workspace_id', $workspace->id)
@@ -55,7 +74,6 @@ final class StripePaymentMethodService
             ->tap(Locks::forUpdate())
             ->first();
 
-        $type = $this->string($object['type'] ?? null) ?? 'unknown';
         $details = is_array($object[$type] ?? null) ? $object[$type] : [];
         $method = $existing ?? new ClientStripePaymentMethod;
         $wasAdded = ! $method->exists || $method->trashed();
@@ -68,7 +86,7 @@ final class StripePaymentMethodService
                 'client_company_id' => $company->id,
                 'client_stripe_customer_id' => $customer->id,
                 'stripe_payment_method_id' => $providerId,
-                'type' => mb_substr($type, 0, 40),
+                'type' => $type,
                 'brand' => $this->limited($details['brand'] ?? $details['bank_name'] ?? null, 40),
                 'last4' => $this->lastFour($details['last4'] ?? null),
                 'exp_month' => $this->boundedInteger($details['exp_month'] ?? null, 1, 12),
@@ -270,6 +288,15 @@ final class StripePaymentMethodService
         return $customer instanceof ClientStripeCustomer
             ? new StripeDefaultBasis($customer->workspace_id, $customer->default_payment_method_revision)
             : null;
+    }
+
+    /** Whether SVC holds this method for the workspace, as a saved one. */
+    public function holds(int $workspaceId, string $providerId): bool
+    {
+        return ClientStripePaymentMethod::query()
+            ->where('workspace_id', $workspaceId)
+            ->where('stripe_payment_method_id', $providerId)
+            ->exists();
     }
 
     /**

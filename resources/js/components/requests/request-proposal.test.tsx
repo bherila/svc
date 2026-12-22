@@ -9,6 +9,7 @@ import {
 } from '@/components/requests/approve-request-dialog';
 import { RequestProposalCard } from '@/components/requests/request-proposal-card';
 import { horizontalOverflowRisks } from '@/test/horizontal-overflow';
+import { itemOptions, mixedTotals } from '@/test/proposal-fixtures';
 import {
     action,
     detail,
@@ -34,17 +35,13 @@ function proposal(overrides: Partial<Proposal> = {}): Proposal {
         id: 'proposal-1',
         title: 'SSO for the synthetic partner portal',
         status: 'sent',
-        total_amount: 1255000,
+        totals_by_cadence: mixedTotals(),
         currency: 'USD',
         valid_until: '2027-01-31',
         sent_at: '2026-12-12T10:00:00Z',
         accepted_at: null,
         declined_at: null,
         decline_reason: null,
-        billing: [
-            { label: 'Monthly', amount: 55000 },
-            { label: 'Fixed fee', amount: 1200000 },
-        ],
         url: '/portal/company-1/proposals/proposal-1',
         send: null,
         withdraw: null,
@@ -75,6 +72,7 @@ function where(
         ],
         proposal_url: PROPOSAL_URL,
         currency: 'USD',
+        proposal_items: itemOptions(),
         ...overrides,
     };
 }
@@ -101,6 +99,19 @@ function dialog(
             whereWorkGoes={whereWorkGoes}
         />,
     );
+}
+
+async function openDraft(
+    user: ReturnType<typeof userEvent.setup>,
+    whereWorkGoes = where(),
+    request: Parameters<typeof detail>[0] = {},
+) {
+    const view = dialog(whereWorkGoes, detail(request));
+    await user.click(
+        screen.getByRole('radio', { name: 'New engagement — send a proposal' }),
+    );
+
+    return view;
 }
 
 beforeEach(() => inertia.reset());
@@ -186,7 +197,7 @@ describe('where the work goes', () => {
         expect(
             screen.getByText(/For extra work on Synthetic storefront/),
         ).toBeInTheDocument();
-        await user.type(screen.getByLabelText('Price (USD)'), '1250.50');
+        await user.type(screen.getByLabelText('Price each (USD)'), '1250.50');
         await chooseOption(user, 'Billing', 'Monthly');
         await user.click(
             screen.getByRole('button', { name: 'Draft proposal' }),
@@ -227,11 +238,11 @@ describe('where the work goes', () => {
             screen.getByRole('button', { name: 'Draft proposal' }),
         );
         expect(
-            await screen.findByText('Enter what this work costs.'),
+            await screen.findByText('Enter what this item costs.'),
         ).toBeInTheDocument();
         expect(inertia.visits).toHaveLength(0);
 
-        await user.type(screen.getByLabelText('Price (USD)'), '900');
+        await user.type(screen.getByLabelText('Price each (USD)'), '900');
         inertia.respond(503, { message: 'Try again shortly.' });
         await user.click(
             screen.getByRole('button', { name: 'Draft proposal' }),
@@ -251,6 +262,202 @@ describe('where the work goes', () => {
         });
         expect(inertia.visits[1].key).toBe(inertia.visits[0].key);
         expect(inertia.visits[1].data).toEqual(inertia.visits[0].data);
+    });
+
+    it('drafts several items, each with its own cadence, and totals each as they are typed', async () => {
+        const user = userEvent.setup();
+        await openDraft(user);
+
+        const item = (number: number) =>
+            within(screen.getByRole('group', { name: `Item ${number}` }));
+        const total = screen.getByRole('status', { name: 'Proposal total' });
+        expect(total).toHaveTextContent(
+            'Enter a price to see what this comes to.',
+        );
+        expect(item(1).getByLabelText('Description')).toHaveValue(
+            detail().title,
+        );
+        await user.type(item(1).getByLabelText('Price each (USD)'), '1200');
+        expect(total).toHaveTextContent(
+            'This proposal comes to$1,200.00 one-time',
+        );
+
+        // Keyboard only: the new row's description has focus, and the rest follows by Tab.
+        screen.getByRole('button', { name: 'Add item' }).focus();
+        await user.keyboard('{Enter}');
+        expect(item(2).getByLabelText('Description')).toHaveFocus();
+        await user.keyboard('Synthetic support');
+        await user.tab();
+        expect(item(2).getByLabelText('Quantity')).toHaveFocus();
+        await user.keyboard('{Control>}a{/Control}2.5');
+        await user.tab();
+        await user.keyboard('200');
+        await user.click(item(2).getByRole('combobox', { name: 'Billing' }));
+        await user.click(
+            await screen.findByRole('option', { name: 'Monthly' }),
+        );
+        expect(item(2).getByRole('combobox')).toHaveTextContent('Monthly');
+
+        expect(
+            within(total)
+                .getAllByRole('listitem')
+                .map((row) => row.textContent),
+        ).toEqual(['$1,200.00 one-time', '$500.00 per month']);
+        expect(total).not.toHaveTextContent('1,700');
+
+        await user.click(
+            screen.getByRole('button', { name: 'Draft proposal' }),
+        );
+        await waitFor(() => expect(inertia.reloads).toBe(1));
+        expect(inertia.visits).toHaveLength(1);
+        expect(inertia.visits[0].data).toMatchObject({
+            items: [
+                {
+                    description: detail().title,
+                    quantity: 1,
+                    unit_amount: 120000,
+                    cadence: 'one_time',
+                },
+                {
+                    description: 'Synthetic support',
+                    quantity: 2.5,
+                    unit_amount: 20000,
+                    cadence: 'monthly',
+                },
+            ],
+        });
+    });
+
+    it('removes any row but the last, and keeps focus in the form', async () => {
+        const user = userEvent.setup();
+        await openDraft(user);
+        expect(
+            screen.queryByRole('button', { name: /^Remove item/ }),
+        ).toBeNull();
+
+        for (const description of ['Second', 'Third']) {
+            await user.click(screen.getByRole('button', { name: 'Add item' }));
+            await user.keyboard(description);
+        }
+
+        const descriptions = () =>
+            screen
+                .getAllByLabelText('Description')
+                .map((input) => (input as HTMLInputElement).value);
+        await user.click(screen.getByRole('button', { name: 'Remove item 2' }));
+        expect(descriptions()).toEqual([detail().title, 'Third']);
+        expect(screen.getAllByLabelText('Description')[1]).toHaveFocus();
+        await user.click(screen.getByRole('button', { name: 'Remove item 2' }));
+        expect(descriptions()).toEqual([detail().title]);
+        expect(screen.getByLabelText('Description')).toHaveFocus();
+        expect(
+            screen.queryByRole('button', { name: /^Remove item/ }),
+        ).toBeNull();
+    });
+
+    it("stops adding at the server's maximum and says so", async () => {
+        const user = userEvent.setup();
+        await openDraft(
+            user,
+            where({ proposal_items: itemOptions({ max: 2 }) }),
+        );
+
+        await user.click(screen.getByRole('button', { name: 'Add item' }));
+        expect(screen.getByRole('button', { name: 'Add item' })).toBeDisabled();
+        expect(
+            screen.getByText('A proposal takes up to 2 items.'),
+        ).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Remove item 1' }));
+        expect(screen.getByRole('button', { name: 'Add item' })).toBeEnabled();
+    });
+
+    it("ties each row's error to its field, wherever the row moves", async () => {
+        const user = userEvent.setup();
+        await openDraft(user);
+        await user.type(screen.getByLabelText('Price each (USD)'), '10');
+        await user.click(screen.getByRole('button', { name: 'Add item' }));
+
+        const draft = screen.getByRole('button', { name: 'Draft proposal' });
+        await user.click(draft);
+        expect(inertia.visits).toHaveLength(0);
+        const second = within(screen.getByRole('group', { name: 'Item 2' }));
+        expect(second.getByLabelText('Description')).toHaveFocus();
+        expect(
+            second.getByLabelText('Description'),
+        ).toHaveAccessibleDescription('Say what this item is.');
+        expect(
+            second.getByLabelText('Price each (USD)'),
+        ).toHaveAccessibleDescription('Enter what this item costs.');
+        expect(
+            within(screen.getByRole('group', { name: 'Item 1' })).queryByRole(
+                'alert',
+            ),
+        ).toBeNull();
+        // The same mistake again moves focus to it again.
+        await user.click(draft);
+        expect(second.getByLabelText('Description')).toHaveFocus();
+
+        await user.keyboard('Synthetic support');
+        await user.type(second.getByLabelText('Price each (USD)'), '5');
+        const quantity = second.getByLabelText('Quantity');
+        await user.clear(quantity);
+        await user.type(quantity, '20000');
+        const refusal = 'The quantity field must not be greater than 10000.';
+        inertia.respond(422, {
+            message: refusal,
+            errors: { 'items.1.quantity': [refusal] },
+        });
+        await user.click(draft);
+        await waitFor(() => expect(quantity).toHaveFocus());
+        expect(quantity).toBeInvalid();
+        expect(quantity).toHaveAccessibleDescription(refusal);
+        // Said once, by its field.
+        expect(screen.getAllByText(refusal)).toHaveLength(1);
+
+        await user.click(screen.getByRole('button', { name: 'Remove item 1' }));
+        expect(
+            within(
+                screen.getByRole('group', { name: 'Item 1' }),
+            ).getByLabelText('Quantity'),
+        ).toHaveAccessibleDescription(refusal);
+    });
+
+    it('still says what no field shows', async () => {
+        const user = userEvent.setup();
+        await openDraft(user);
+        await user.type(screen.getByLabelText('Price each (USD)'), '10');
+        inertia.respond(422, {
+            message: 'Settle the proposal that is out first.',
+            errors: {
+                proposal: ['Settle the proposal that is out first.'],
+                'items.0.quantity': ['Synthetic quantity refusal.'],
+            },
+        });
+        await user.click(
+            screen.getByRole('button', { name: 'Draft proposal' }),
+        );
+        expect(
+            await screen.findAllByText(
+                'Settle the proposal that is out first.',
+            ),
+        ).not.toHaveLength(0);
+        expect(screen.getByLabelText('Quantity')).toHaveAccessibleDescription(
+            'Synthetic quantity refusal.',
+        );
+    });
+
+    it('keeps an oversized draft inside the window', async () => {
+        const user = userEvent.setup();
+        const { container } = await openDraft(user, where(), {
+            title: UNBROKEN_TITLE,
+        });
+        await user.type(
+            screen.getByLabelText('Price each (USD)'),
+            '9000000000',
+        );
+
+        expect(horizontalOverflowRisks(container)).toEqual([]);
+        expect(horizontalOverflowRisks(screen.getByRole('dialog'))).toEqual([]);
     });
 
     it('says why a proposal cannot be drafted, and offers no draft', async () => {
@@ -312,9 +519,11 @@ describe('request proposal card', () => {
         render(<RequestProposalCard proposal={proposal()} side="client" />);
 
         expect(screen.getByText('Sent')).toBeInTheDocument();
-        expect(screen.getByText('$550.00')).toBeInTheDocument();
-        expect(screen.getByText('$12,000.00')).toBeInTheDocument();
-        expect(screen.getByText('$12,550.00')).toBeInTheDocument();
+        expect(
+            screen.getAllByRole('listitem').map((row) => row.textContent),
+        ).toEqual(['$12,000.00 one-time', '$550.00 per month']);
+        // Never the two kinds of money as one figure.
+        expect(document.body).not.toHaveTextContent('12,550');
         expect(
             screen.getByRole('link', { name: 'Review and accept' }),
         ).toHaveAttribute('href', '/portal/company-1/proposals/proposal-1');
@@ -329,8 +538,7 @@ describe('request proposal card', () => {
             <RequestProposalCard
                 proposal={proposal({
                     status: 'draft',
-                    billing: [{ label: 'Fixed fee', amount: 1200000 }],
-                    total_amount: 1200000,
+                    totals_by_cadence: mixedTotals().slice(1),
                     url: '/workspaces/workspace-1/clients/company-1/proposals/proposal-1',
                     send: {
                         url: '/api/v1/workspaces/workspace-1/proposals/proposal-1/send',
@@ -342,8 +550,11 @@ describe('request proposal card', () => {
         );
 
         expect(screen.getByText('Draft')).toBeInTheDocument();
-        // One cadence is its own total.
-        expect(screen.queryByText('Total')).toBeNull();
+        // One cadence is a phrase, not a list of one.
+        expect(screen.getByText('Price').nextSibling).toHaveTextContent(
+            /^\$550\.00 per month$/,
+        );
+        expect(screen.queryByRole('list')).toBeNull();
         expect(
             screen.getByRole('link', { name: 'Open proposal' }),
         ).toHaveAttribute(

@@ -171,7 +171,11 @@ abstract class StripeLiveTestCase extends TestCase
         $this->assertIsString($setupIntentId);
 
         $this->tagCustomer($company);
-        $confirmed = $this->stripe->setupIntents->confirm($setupIntentId, ['payment_method' => 'pm_card_visa']);
+        $confirmed = $this->stripe->setupIntents->confirm($setupIntentId, [
+            'payment_method' => 'pm_card_visa',
+            // As the browser does: Stripe may require one when the account chooses the methods.
+            'return_url' => 'https://portal.example.test/billing',
+        ]);
         $this->assertSame('succeeded', $confirmed->status, 'Stripe did not confirm the SetupIntent with pm_card_visa.');
 
         $this->assertSame(SetupOutcome::Saved, $service->completeSetup($workspace, $company, $actor, $setupIntentId));

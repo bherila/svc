@@ -102,6 +102,10 @@ $proposal = app(RequestProposals::class)->draft($owner, $proposed, RequestSide::
     'items' => [
         ['description' => str_repeat('SyntheticUnbrokenLineItem', 10), 'quantity' => 1, 'unit_amount' => 1200000, 'cadence' => 'one_time'],
         ['description' => 'Synthetic monthly support after launch', 'quantity' => 1, 'unit_amount' => 90000, 'cadence' => 'monthly'],
+        // Every other cadence, one at the largest amount an item takes, so each total has to fit.
+        ['description' => 'Synthetic quarterly review', 'quantity' => 1.5, 'unit_amount' => 30000, 'cadence' => 'quarterly'],
+        ['description' => 'Synthetic half-yearly audit', 'quantity' => 1, 'unit_amount' => 125000, 'cadence' => 'semi_annual'],
+        ['description' => 'Synthetic licence', 'quantity' => 10000, 'unit_amount' => 900000000000, 'cadence' => 'annual'],
     ],
 ]);
 app(ProposalWorkflow::class)->send($proposal, $owner);
@@ -145,6 +149,9 @@ file_put_contents($runtime.'/fixture.json', json_encode([
     'portal_resume' => route('portal.requests.show', [$company, end($requests)], absolute: false),
     'resume_uploads' => route('agent-api.v1.requests.uploads.store', [$workspace, end($requests)], absolute: false),
     'portal_proposal' => route('portal.requests.show', [$company, $proposed], absolute: false),
+    // What that proposal comes to for each cadence, and the one figure no screen may show.
+    'mixed_amounts' => ['$12,000.00', '$900.00', '$450.00', '$1,250.00', '$90,000,000,000,000.00'],
+    'mixed_sum' => '$90,000,000,014,600.00',
     'operator_declined' => route('requests.show', [$workspace, $company, $turnedDown], absolute: false),
     'operator_proposal_page' => route('clients.proposal', [$workspace, $company, $proposal], absolute: false),
     'operator_declined_page' => route('clients.proposal', [$workspace, $company, $declined], absolute: false),

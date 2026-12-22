@@ -10,6 +10,7 @@ use App\Models\Workspace;
 use App\Services\Billing\Balances\CreditJournal;
 use App\Services\Payments\StripeEventRoute;
 use App\Support\Billing\InvoicePaymentStatus;
+use App\Support\Billing\PaymentMethods\SavedMethodType;
 use App\Support\Billing\StripeCustomerDefault;
 use App\Support\Billing\StripeDefaultBasis;
 use App\Support\Billing\StripeEventMustBeRetried;
@@ -324,11 +325,10 @@ final class StripeWebhookService
                     || ! is_string($paymentMethod['customer'] ?? null) || $paymentMethod['customer'] === '') {
                     throw new \DomainException('The Stripe payment method does not identify its customer.');
                 }
-                $method = $this->paymentMethods->attach($paymentMethod, (string) $event->id, $providerCreatedAt);
+                $method = $this->paymentMethods->attach($paymentMethod, (string) $event->id, $providerCreatedAt, $this->route());
                 $ledger->workspace_id = $method instanceof ClientStripePaymentMethod && $method->workspace_id > 0
                     ? $method->workspace_id
                     : null;
-                $this->assertConnected($ledger->workspace_id);
             } elseif ($event->type === 'payment_method.detached') {
                 $providerId = is_string($object['id'] ?? null) ? $object['id'] : '';
                 if ($providerId === '') {
@@ -336,7 +336,7 @@ final class StripeWebhookService
                 }
                 $workspaceId = $this->paymentMethods->detach($providerId, (string) $event->id, $providerCreatedAt);
                 $ledger->workspace_id = is_int($workspaceId) && $workspaceId > 0 ? $workspaceId : null;
-                $this->assertConnected($ledger->workspace_id);
+                $this->route()->assertConnected($ledger->workspace_id);
             } elseif ($event->type === 'customer.updated') {
                 $workspaceId = $customerDefault === null
                     ? null
@@ -347,7 +347,7 @@ final class StripeWebhookService
                         (string) $event->id,
                     );
                 $ledger->workspace_id = is_int($workspaceId) && $workspaceId > 0 ? $workspaceId : null;
-                $this->assertConnected($ledger->workspace_id);
+                $this->route()->assertConnected($ledger->workspace_id);
             } else {
                 $this->handleInvoiceEvent($event, $object, $ledger, $paymentWorkspaceId, $standingRefunds);
             }
@@ -386,7 +386,7 @@ final class StripeWebhookService
         if ($basis === null) {
             return null;
         }
-        $this->assertConnected($basis->workspaceId);
+        $this->route()->assertConnected($basis->workspaceId);
 
         try {
             $customer = $this->route()->access()->client()->customers->retrieve($customerId, [])->toArray();
@@ -394,8 +394,23 @@ final class StripeWebhookService
             throw new StripeEventMustBeRetried('The Stripe customer could not be read; retry the event.');
         }
         $defaultId = StripeCustomerDefault::of($customer, $customerId);
+        if ($defaultId !== null && ! $this->paymentMethods->holds($basis->workspaceId, $defaultId) && $this->isOfAnUnsavedType($defaultId)) {
+            // Set in the Stripe Dashboard to a type SVC never saves: waiting for
+            // it to synchronize would retry forever, so SVC has no default.
+            $defaultId = null;
+        }
 
         return ['customer' => $customerId, 'default' => $defaultId, 'basis' => $basis];
+    }
+
+    /** Whether Stripe says the method is of a type SVC does not save. One that cannot be read is not known to be. */
+    private function isOfAnUnsavedType(string $paymentMethodId): bool
+    {
+        try {
+            return SavedMethodType::refuses($this->route()->access()->client()->paymentMethods->retrieve($paymentMethodId, [])->toArray());
+        } catch (ApiErrorException|\RuntimeException) {
+            return false;
+        }
     }
 
     /**
@@ -481,20 +496,6 @@ final class StripeWebhookService
             $ledger->workspace_id = $payment->workspace_id;
         } elseif ($event->type === 'payment_intent.succeeded') {
             $this->createSuccessfulPayment($event, $object, $ledger);
-        }
-    }
-
-    /**
-     * A write that resolved its workspace from the processor's own ids must
-     * have landed in a workspace connected to the account the event came from.
-     * The enclosing transaction rolls back when it did not.
-     *
-     * @throws StripeEventOutsideConnection
-     */
-    private function assertConnected(?int $workspaceId): void
-    {
-        if ($workspaceId !== null && ! $this->route()->permits($workspaceId)) {
-            throw new StripeEventOutsideConnection;
         }
     }
 

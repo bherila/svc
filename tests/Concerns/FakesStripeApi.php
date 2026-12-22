@@ -6,6 +6,7 @@ use Closure;
 use Stripe\ApiRequestor;
 use Stripe\HttpClient\ClientInterface;
 use Stripe\HttpClient\CurlClient;
+use Tests\Support\StripeSdkParameters;
 
 /**
  * Answers the Stripe SDK's HTTP requests in-process, so nothing reaches
@@ -38,7 +39,7 @@ trait FakesStripeApi
             {
                 $path = (string) parse_url($absUrl, PHP_URL_PATH);
                 ($this->record)((string) $method, $path, $params);
-                $answer = ($this->answer)((string) $method, $path, $params);
+                $answer = StripeSdkParameters::refusal((string) $method, $path, $params) ?? ($this->answer)((string) $method, $path, $params);
 
                 return [json_encode($answer[0], JSON_THROW_ON_ERROR), $answer[1] ?? 200, []];
             }

@@ -355,7 +355,7 @@ final class RequestPages
      * terms here and drafts proposals.
      *
      * @param  Collection<int, ClientProject>  $projects
-     * @return array{destinations: list<array<string, mixed>>, proposal_url: string|null, currency: string}|null
+     * @return array{destinations: list<array<string, mixed>>, proposal_url: string|null, currency: string, proposal_items: array{max: int, cadences: list<array{value: string, label: string, price_label: string}>}}|null
      */
     private function whereWorkGoes(ClientRequest $request, ClientCompany $company, RequestViewer $viewer, Collection $projects): ?array
     {
@@ -368,6 +368,7 @@ final class RequestPages
             'destinations' => $work['destinations'],
             'proposal_url' => $work['proposal_outstanding'] ? null : $viewer->proposalDraftUrl($request),
             'currency' => $work['currency'],
+            'proposal_items' => RequestProposals::itemOptions(),
         ];
     }
 

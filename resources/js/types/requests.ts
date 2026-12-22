@@ -1,4 +1,8 @@
 import type {
+    ProposalCadenceTotal,
+    ProposalItemOptions,
+} from '@/types/proposals';
+import type {
     InterruptedUploadsProps,
     RequestFileItem,
     RequestFilesPanelProps,
@@ -202,14 +206,13 @@ export interface RequestProposalCard {
     id: string;
     title: string;
     status: string; // stored enum: draft | sent | accepted | declined | expired | withdrawn; print through statusLabel
-    total_amount: number; // minor units
+    totals_by_cadence: ProposalCadenceTotal[]; // what it comes to; never one sum of them
     currency: string;
     valid_until: string | null; // Y-m-d
     sent_at: string | null;
     accepted_at: string | null;
     declined_at: string | null;
     decline_reason: string | null;
-    billing: { label: string; amount: number }[]; // what each billing cadence comes to, minor units
     url: string | null; // team: the proposal page; client: the page they review and answer it on
     send: { url: string; version: string } | null; // /api/v1 proposals.send, for a manager holding a draft
     withdraw: { href: string; version: string } | null; // /api/v1 proposals.withdraw, for a manager while it is unanswered
@@ -226,4 +229,5 @@ export interface RequestWhereWorkGoes {
     destinations: RequestWorkDestination[];
     proposal_url: string | null; // /api/v1 requests.proposal.draft; null while a proposal is out
     currency: string; // the client's, for a new proposal
+    proposal_items: ProposalItemOptions; // what the draft form offers
 }

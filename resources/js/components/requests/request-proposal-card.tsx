@@ -3,16 +3,16 @@ import {
     EngagementAction,
     WITHDRAW_DESCRIPTION,
 } from '@/components/agreements/engagement-actions';
+import { ProposalTotals } from '@/components/proposals/proposal-totals';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatDay } from '@/lib/datetime';
 import { statusLabel } from '@/lib/labels';
-import { formatMoney } from '@/lib/money';
 import type { RequestProposalCard as Proposal } from '@/types/requests';
 
 /**
- * The request's proposal, on either side's request page: what it comes to,
- * how it bills, and where to open it. Every link arrives finished from the
+ * The request's proposal, on either side's request page: what it comes
+ * to for each period it bills on, and where to open it. Every link arrives finished from the
  * server: the team's proposal page, or the page the client reviews and signs
  * it on. A manager can send a draft from here, and withdraw a proposal the
  * client has not answered; accepting and declining happen where every proposal
@@ -44,27 +44,13 @@ export function RequestProposalCard({
             <CardContent className="grid grid-cols-1 gap-3 text-sm">
                 <p className="font-medium wrap-anywhere">{proposal.title}</p>
                 <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
-                    {proposal.billing.map((line) => (
-                        <div key={line.label} className="contents">
-                            <dt className="text-muted-foreground">
-                                {line.label}
-                            </dt>
-                            <dd className="text-right tabular-nums">
-                                {formatMoney(line.amount, proposal.currency)}
-                            </dd>
-                        </div>
-                    ))}
-                    {proposal.billing.length !== 1 && (
-                        <div className="contents">
-                            <dt className="text-muted-foreground">Total</dt>
-                            <dd className="text-right font-medium tabular-nums">
-                                {formatMoney(
-                                    proposal.total_amount,
-                                    proposal.currency,
-                                )}
-                            </dd>
-                        </div>
-                    )}
+                    <dt className="text-muted-foreground">Price</dt>
+                    <dd className="text-right">
+                        <ProposalTotals
+                            totals={proposal.totals_by_cadence}
+                            currency={proposal.currency}
+                        />
+                    </dd>
                     {proposal.valid_until !== null && (
                         <div className="contents">
                             <dt className="text-muted-foreground">

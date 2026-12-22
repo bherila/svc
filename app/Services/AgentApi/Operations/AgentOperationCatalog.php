@@ -444,7 +444,7 @@ final class AgentOperationCatalog
             $this->tool(
                 'proposals.list',
                 'List proposals',
-                'List authorized proposals with their current version and commercial terms. A sent proposal past its valid-until date reads as expired. Portal members see only sent, accepted, declined or expired proposals within their company and project grants.',
+                'List authorized proposals with their current version and commercial terms. A proposal\'s price is totals_by_cadence, one amount per billing cadence; total_amount adds different cadences together and is not a price. A sent proposal past its valid-until date reads as expired. Portal members see only sent, accepted, declined or expired proposals within their company and project grants.',
                 [AgentMcpReadTools::class, 'proposalsList'],
                 Effect::Read,
                 true,
@@ -453,7 +453,7 @@ final class AgentOperationCatalog
             $this->tool(
                 'proposals.get',
                 'Get proposal',
-                'Read an authorized proposal and current version before sending, accepting, declining or withdrawing it. A sent proposal past its valid-until date reads as expired; a declined one carries the client\'s reason.',
+                'Read an authorized proposal and current version before sending, accepting, declining or withdrawing it. Its price is totals_by_cadence, one amount per billing cadence; total_amount adds different cadences together and is not a price. A sent proposal past its valid-until date reads as expired; a declined one carries the client\'s reason.',
                 [AgentMcpReadTools::class, 'proposalsGet'],
                 Effect::Read,
                 true,
@@ -511,7 +511,7 @@ final class AgentOperationCatalog
             $this->tool(
                 'billing_audit.stale_and_missing',
                 'Audit stale drafts and missing periods',
-                'Workspace managers only. Count drafts whose due date or scheduled issue date has passed and active recurring agreements lacking a non-void invoice for their current retainer period, with balances per currency and up to 100 identifiers per category. Where Square serves the workspace, also flags invoices paid outside Square, billed Square series periods with no linked svc invoice, unrecorded Square payments, unlinked Square customers with an open balance, and series drift from the agreement. Also reports issued invoice coverage overlapping a successor agreement for review, without inferring whether it was prorated. Flags only: nothing is issued, sent or generated, and nothing is written to Square.',
+                'Workspace managers only. Count drafts whose due date or scheduled issue date has passed and active recurring agreements lacking a non-void invoice for their current retainer period, with balances per currency and up to 100 identifiers per category. Also lists active agreements holding recurring items that nothing invoices, because the agreement itself bills on no recurring cadence. Where Square serves the workspace, also flags invoices paid outside Square, billed Square series periods with no linked svc invoice, unrecorded Square payments, unlinked Square customers with an open balance, and series drift from the agreement. Also reports issued invoice coverage overlapping a successor agreement for review, without inferring whether it was prorated. Flags only: nothing is issued, sent or generated, and nothing is written to Square.',
                 [AgentMcpReadTools::class, 'billingAuditStaleAndMissing'],
                 Effect::Read,
                 true,

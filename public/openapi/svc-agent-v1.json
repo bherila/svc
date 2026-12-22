@@ -2097,7 +2097,7 @@
         "/workspaces/{workspace}/billing-audits/stale-and-missing": {
             "get": {
                 "operationId": "billing_audit.stale_and_missing",
-                "description": "Workspace managers only. A stale draft is a draft whose due date or scheduled issue date is before today in the workspace's calendar; a missing period is the started current period of an active recurring agreement with no non-void invoice. Where Square serves the workspace, square_payment_mismatches lists invoices paid outside Square while Square is still open, and square_billing_audit flags billed series periods with no linked svc invoice, Square payments svc has not recorded, unlinked Square customers with an open balance, and series whose cadence, currency or amount drifted from the agreement, from svc's mirror as of its last sync. agreement_handovers reports up to 100 issued cadence invoices whose stored coverage overlaps a successor, including potentially prorated invoices requiring review. This read only flags them: nothing issues, sends or generates an invoice, and nothing is written to Square.",
+                "description": "Workspace managers only. A stale draft is a draft whose due date or scheduled issue date is before today in the workspace's calendar; a missing period is the started current period of an active recurring agreement with no non-void invoice. unbilled_recurring_items lists up to 100 active agreements that hold a recurring item while billing on no recurring cadence and having no active billing schedule: no period of theirs is ever drafted or reported missing. Give each a recurring billing cadence with agreements.update once its owed periods are settled. Where Square serves the workspace, square_payment_mismatches lists invoices paid outside Square while Square is still open, and square_billing_audit flags billed series periods with no linked svc invoice, Square payments svc has not recorded, unlinked Square customers with an open balance, and series whose cadence, currency or amount drifted from the agreement, from svc's mirror as of its last sync. agreement_handovers reports up to 100 issued cadence invoices whose stored coverage overlaps a successor, including potentially prorated invoices requiring review. This read only flags them: nothing issues, sends or generates an invoice, and nothing is written to Square.",
                 "security": [
                     {
                         "oauth2": [
@@ -18700,7 +18700,7 @@
         "/workspaces/{workspace}/requests/{request}/proposal": {
             "post": {
                 "operationId": "requests.proposal.draft",
-                "description": "The workspace side only, and workspace managers only: start a draft proposal for the request's client, prefilled from the request (its title; a summary of its body, needed_by and budget_band), with the billing terms in items (each a description, quantity, unit_amount in minor units and cadence: one_time for a fixed fee, or monthly, quarterly, semi_annual or annual), an optional currency (the client's, else the workspace's) and valid_until. project, one of the client's projects the caller holds, proposes extra work on that project; left out, it is a new engagement. The request links the draft as its proposal, using its current version, and does not move yet: sending the proposal with proposals.send moves a request in triage to proposal_sent, and accepting it (proposals.accept, or the client signing it in the portal) approves the request, on the proposal's project when it names one. Accepting a new engagement creates a client project named after the proposal, visible to the client, and puts the new agreement and the request on it; a request that already has a project keeps it and no project is created. One proposal is out at a time: a request whose proposal is still a draft or sent is refused with 422, and one whose proposal was declined, was withdrawn (proposals.withdraw, which also discards a draft) or has expired takes a replacement. Answers with the request, whose proposal.web_url is the proposal's page. The proposal itself is read and sent with the proposal tools. A workspace member works the requests of the clients they reach (an owner or admin reaches every client; anyone else through the projects they hold) and reads internal notes; a client's portal contact asks, replies and withdraws on their own company's requests (a contact limited to some projects reaches those projects' requests and the ones they asked) and never reads an internal note or a file on one. A person who is both acts as the workspace unless side=client. Any other request, and any other workspace's, is answered as not found. Requires SVC_CLIENT_REQUESTS_ENABLED; while it is off the operation answers 404. Agent writes also need AGENT_API_WRITES_ENABLED and AGENT_API_REQUEST_WRITES_ENABLED. Agent writes also need AGENT_API_PROPOSAL_WRITES_ENABLED.",
+                "description": "The workspace side only, and workspace managers only: start a draft proposal for the request's client, prefilled from the request (its title; a summary of its body, needed_by and budget_band), with the billing terms in items (each a description, quantity, unit_amount in minor units and cadence: one_time for a fixed fee, or monthly, quarterly, semi_annual or annual; one proposal may mix them), an optional currency (the client's, else the workspace's) and valid_until. project, one of the client's projects the caller holds, proposes extra work on that project; left out, it is a new engagement. The request links the draft as its proposal, using its current version, and does not move yet: sending the proposal with proposals.send moves a request in triage to proposal_sent, and accepting it (proposals.accept, or the client signing it in the portal) approves the request, on the proposal's project when it names one. Accepting a new engagement creates a client project named after the proposal, visible to the client, and puts the new agreement and the request on it; a request that already has a project keeps it and no project is created. One proposal is out at a time: a request whose proposal is still a draft or sent is refused with 422, and one whose proposal was declined, was withdrawn (proposals.withdraw, which also discards a draft) or has expired takes a replacement. Answers with the request, whose proposal.totals_by_cadence is what the draft comes to for each cadence and proposal.web_url is the proposal's page. The proposal itself is read and sent with the proposal tools. A workspace member works the requests of the clients they reach (an owner or admin reaches every client; anyone else through the projects they hold) and reads internal notes; a client's portal contact asks, replies and withdraws on their own company's requests (a contact limited to some projects reaches those projects' requests and the ones they asked) and never reads an internal note or a file on one. A person who is both acts as the workspace unless side=client. Any other request, and any other workspace's, is answered as not found. Requires SVC_CLIENT_REQUESTS_ENABLED; while it is off the operation answers 404. Agent writes also need AGENT_API_WRITES_ENABLED and AGENT_API_REQUEST_WRITES_ENABLED. Agent writes also need AGENT_API_PROPOSAL_WRITES_ENABLED.",
                 "security": [
                     {
                         "oauth2": [
@@ -29346,6 +29346,7 @@
                     "id",
                     "title",
                     "status",
+                    "totals_by_cadence",
                     "total_amount",
                     "currency",
                     "valid_until",
@@ -29374,9 +29375,18 @@
                             "withdrawn"
                         ]
                     },
+                    "totals_by_cadence": {
+                        "type": "array",
+                        "maxItems": 5,
+                        "description": "What the proposal comes to, one amount per cadence its items bill on: one_time first, then monthly, quarterly, semi_annual and annual, leaving out those with no items. Show each amount with its label, and do not add them together. An amount says what one charge is and how often it recurs, not when the first falls due.",
+                        "items": {
+                            "$ref": "#/components/schemas/ProposalCadenceTotal"
+                        }
+                    },
                     "total_amount": {
                         "type": "integer",
-                        "minimum": 0
+                        "minimum": 0,
+                        "description": "Not a price: every item added up once whatever its cadence, so a one-time fee and a monthly fee become one figure. It is a price only when every item has the same cadence. Read totals_by_cadence instead."
                     },
                     "currency": {
                         "type": "string",
@@ -38507,6 +38517,7 @@
                     "withdrawn_at",
                     "expired_at",
                     "version",
+                    "totals_by_cadence",
                     "total_amount",
                     "items",
                     "url"
@@ -38620,9 +38631,18 @@
                         "maxLength": 64,
                         "description": "Guards writes: send it as expected_version. It does not change when a proposal lapses by date, so do not use it to detect changes; read status."
                     },
+                    "totals_by_cadence": {
+                        "type": "array",
+                        "maxItems": 5,
+                        "description": "What the proposal comes to, one amount per cadence its items bill on: one_time first, then monthly, quarterly, semi_annual and annual, leaving out those with no items. Show each amount with its label, and do not add them together. An amount says what one charge is and how often it recurs, not when the first falls due.",
+                        "items": {
+                            "$ref": "#/components/schemas/ProposalCadenceTotal"
+                        }
+                    },
                     "total_amount": {
                         "type": "integer",
-                        "minimum": 0
+                        "minimum": 0,
+                        "description": "Not a price: every item added up once whatever its cadence, so a one-time fee and a monthly fee become one figure. It is a price only when every item has the same cadence. Read totals_by_cadence instead."
                     },
                     "items": {
                         "type": "array",
@@ -38666,6 +38686,36 @@
                             "null"
                         ],
                         "maxLength": 200
+                    }
+                }
+            },
+            "ProposalCadenceTotal": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "cadence",
+                    "label",
+                    "amount"
+                ],
+                "properties": {
+                    "cadence": {
+                        "type": "string",
+                        "enum": [
+                            "one_time",
+                            "monthly",
+                            "quarterly",
+                            "semi_annual",
+                            "annual"
+                        ]
+                    },
+                    "label": {
+                        "type": "string",
+                        "description": "The words that follow the amount: one-time, per month, per quarter, every six months or per year."
+                    },
+                    "amount": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Minor units, for one charge of this cadence."
                     }
                 }
             },
@@ -47676,6 +47726,7 @@
                     "missing_period_count",
                     "missing_periods",
                     "missing_periods_truncated",
+                    "unbilled_recurring_items",
                     "square_payment_mismatches",
                     "square_billing_audit",
                     "agreement_handovers"
@@ -47719,6 +47770,46 @@
                     },
                     "missing_periods_truncated": {
                         "type": "boolean"
+                    },
+                    "unbilled_recurring_items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "description": "Active agreements that hold a recurring item but bill on no recurring cadence and have no active billing schedule, so no period of theirs is drafted or counted in missing_periods.",
+                        "required": [
+                            "count",
+                            "agreements",
+                            "truncated"
+                        ],
+                        "properties": {
+                            "count": {
+                                "type": "integer",
+                                "minimum": 0
+                            },
+                            "agreements": {
+                                "type": "array",
+                                "maxItems": 100,
+                                "items": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                        "agreement_id",
+                                        "recurring_item_count"
+                                    ],
+                                    "properties": {
+                                        "agreement_id": {
+                                            "$ref": "#/components/schemas/Uuid"
+                                        },
+                                        "recurring_item_count": {
+                                            "type": "integer",
+                                            "minimum": 1
+                                        }
+                                    }
+                                }
+                            },
+                            "truncated": {
+                                "type": "boolean"
+                            }
+                        }
                     },
                     "square_payment_mismatches": {
                         "$ref": "#/components/schemas/SquarePaymentMismatchAudit"

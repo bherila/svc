@@ -81,7 +81,9 @@ function props(overrides: Record<string, unknown> = {}) {
                 },
                 title: 'Synthetic Proposal',
                 status: 'draft',
-                total_amount: 120000,
+                totals_by_cadence: [
+                    { cadence: 'one_time', label: 'one-time', amount: 120000 },
+                ],
                 currency: 'USD',
             },
         ],
@@ -142,7 +144,9 @@ describe('client agreements page', () => {
             'href',
             '/workspaces/workspace-1/clients/company-1/proposals/proposal-1',
         );
-        expect(screen.getByText(/\$1,200\.00/)).toBeInTheDocument();
+        expect(
+            screen.getByText(/^\$1,200\.00 one-time · Draft$/),
+        ).toBeInTheDocument();
         expect(
             screen.getByRole('link', { name: 'Synthetic Agreement' }),
         ).toBeInTheDocument();

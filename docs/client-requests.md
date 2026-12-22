@@ -109,7 +109,11 @@ So triage asks one question, *Where does this work go?*, with two answers:
   request's, the summary its body plus needed-by, budget band and reference;
   the caller sends the billing (`items`, each with a cadence), and optionally
   the project (for extra work on it), currency and valid-until. The workspace
-  side's and a manager's alone. The request is locked, then the proposal
+  side's and a manager's alone. The approve dialog's form takes several items
+  (`ProposalItemsEditor`), each with its own description, quantity, price and
+  cadence; the most it takes and the cadences it offers come from the server
+  (`where_work_goes.proposal_items`, the rule's own `ITEMS_MAX`). The request is
+  locked, then the proposal
   written and linked, and an internal `proposal_drafted` event recorded; the
   status does not move. One proposal is out at a time: a draft or sent one
   refuses another (422 on `proposal`).
@@ -147,8 +151,13 @@ So triage asks one question, *Where does this work go?*, with two answers:
     read the row before then gets a 409 and re-reads. The `proposal_expired`
     event names the workspace; nobody acted. A draft past its day cannot be
     sent.
-- **The proposal card** shows status (`statusLabel`), each billing cadence's
-  amount and the total. The team gets its proposal page and, for a manager
+- **A proposal's price** is one amount per billing cadence, never their sum:
+  `ProposalTotals` works them out, database-free, for every page and operation
+  that shows a proposal's money (`totals_by_cadence`). One cadence reads as a
+  phrase, "$500.00 per month". The API's older `total_amount` adds the cadences
+  together and is described as not a price. No screen says when a one-time
+  amount falls due: accepting a proposal creates an agreement and bills nothing.
+- **The proposal card** shows status (`statusLabel`) and the price. The team gets its proposal page and, for a manager
   holding a draft, Send; a client contact sees the card only once the proposal
   is sent, visible to the client and within the projects they reach, with the
   portal page they accept it on. URLs arrive finished, or `null`.
@@ -166,6 +175,11 @@ transaction: a failure anywhere leaves none of them, and a repeated or
 concurrent acceptance finds the proposal accepted and creates nothing. A
 proposal no request links, or one that names a project, is accepted as it
 always was.
+
+The agreement bills on the shortest cadence its items recur on
+(`AcceptedAgreementCadence`), and is one-time only when none recurs. Its drafts
+charge each item on its own cadence and a one-time item once, on the first
+draft; an operator still issues them.
 
 `AcceptedWorkPlacement` decides, database-free, and `AcceptedWorkProjects`
 carries it out:

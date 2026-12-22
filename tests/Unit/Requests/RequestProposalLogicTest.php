@@ -3,8 +3,6 @@
 namespace Tests\Unit\Requests;
 
 use App\Models\ClientAgreement;
-use App\Models\ClientProposal;
-use App\Models\ClientProposalItem;
 use App\Models\ClientRequest;
 use App\Services\Billing\AgreementBillingRateResolver;
 use App\Services\Billing\Balances\ClosingBalance;
@@ -12,13 +10,11 @@ use App\Services\Billing\Balances\MonthSummary;
 use App\Services\Billing\Balances\OpeningBalance;
 use App\Services\Requests\RequestProposals;
 use App\Services\Requests\RequestWorkflow;
-use App\Support\Billing\ChargeCadence;
 use App\Support\Requests\RequestBudgetBand;
 use App\Support\Requests\RequestEventType;
 use App\Support\Requests\RequestStatus;
 use App\Support\Requests\WorkBasis;
 use App\Support\Requests\WorkDestination;
-use ErrorException;
 use Generator;
 use Illuminate\Database\Eloquent\Collection;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -159,54 +155,6 @@ final class RequestProposalLogicTest extends TestCase
         $this->assertSame(str_repeat('é', RequestProposals::SUMMARY_MAX), $long);
     }
 
-    public function test_the_billing_summary_prices_each_cadence_in_cadence_order(): void
-    {
-        $proposal = new ClientProposal;
-        $proposal->setRelation('items', new Collection([
-            $this->item('1', 50000, 'monthly'),
-            $this->item('1.5', 1000, 'one_time'),
-            $this->item('2', 2500, 'monthly'),
-            $this->item('1', 300, 'annual'),
-            $this->item('1', 700, 'not-a-cadence'),
-        ]));
-
-        $this->assertSame([
-            ['label' => 'Monthly', 'amount' => 55000],
-            ['label' => 'Yearly', 'amount' => 300],
-            ['label' => 'Fixed fee', 'amount' => 2200],
-        ], RequestProposals::billing($proposal));
-        // The proposal's own items are left as they were.
-        $this->assertCount(5, $proposal->items);
-        $this->assertSame([], RequestProposals::billing((new ClientProposal)->setRelation('items', new Collection)));
-    }
-
-    public function test_an_item_without_a_cadence_is_a_fixed_fee_read_without_a_deprecation(): void
-    {
-        $proposal = new ClientProposal;
-        // As an item made before its cadence was set reads; the column's default is a one-time charge too.
-        $item = $this->item('2', 1500, 'monthly')->forceFill(['cadence' => null]);
-        $proposal->setRelation('items', new Collection([$item]));
-
-        // A null handed to the enum lookup is a deprecation, not a value: fail on it.
-        set_error_handler(static function (int $level, string $message): never {
-            throw new ErrorException($message, 0, $level);
-        });
-        try {
-            $this->assertSame([['label' => 'Fixed fee', 'amount' => 3000]], RequestProposals::billing($proposal));
-        } finally {
-            restore_error_handler();
-        }
-    }
-
-    public function test_every_cadence_has_a_label(): void
-    {
-        $labels = [];
-        foreach (ChargeCadence::cases() as $cadence) {
-            $labels[$cadence->value] = RequestProposals::cadenceLabel($cadence);
-        }
-        $this->assertSame(['monthly' => 'Monthly', 'quarterly' => 'Quarterly', 'semi_annual' => 'Every six months', 'annual' => 'Yearly', 'one_time' => 'Fixed fee'], $labels);
-    }
-
     public function test_the_preferred_agreement_is_the_projects_own_then_the_running_then_the_latest(): void
     {
         $companyWide = $this->agreement(['id' => 1, 'client_project_id' => null, 'status' => 'active', 'starts_on' => '2026-01-01']);
@@ -283,14 +231,6 @@ final class RequestProposalLogicTest extends TestCase
         $request->forceFill($attributes);
 
         return $request;
-    }
-
-    private function item(string $quantity, int $unit, string $cadence): ClientProposalItem
-    {
-        $item = new ClientProposalItem;
-        $item->forceFill(['description' => 'Synthetic line', 'quantity' => $quantity, 'unit_amount' => $unit, 'cadence' => $cadence]);
-
-        return $item;
     }
 
     private function month(float $unused, float $rollover, float $negative, float $available): MonthSummary

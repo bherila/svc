@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import RequestShow from '@/pages/requests/show';
 import { horizontalOverflowRisks } from '@/test/horizontal-overflow';
+import { itemOptions } from '@/test/proposal-fixtures';
 import {
     action,
     comment,
@@ -486,14 +487,19 @@ describe('operator request detail', () => {
                         id: 'proposal-1',
                         title: UNBROKEN_TITLE,
                         status: 'accepted',
-                        total_amount: 1200000,
+                        totals_by_cadence: [
+                            {
+                                cadence: 'one_time',
+                                label: 'one-time',
+                                amount: 1200000,
+                            },
+                        ],
                         currency: 'USD',
                         valid_until: null,
                         sent_at: '2026-12-12T10:00:00Z',
                         accepted_at: '2026-12-13T10:00:00Z',
                         declined_at: null,
                         decline_reason: null,
-                        billing: [{ label: 'Fixed fee', amount: 1200000 }],
                         url: '/workspaces/workspace-1/clients/company-1/proposals/proposal-1',
                         send: null,
                         withdraw: null,
@@ -510,6 +516,7 @@ describe('operator request detail', () => {
                         ],
                         proposal_url: `${API}/proposal?side=workspace`,
                         currency: 'USD',
+                        proposal_items: itemOptions(),
                     },
                 })}
             />,

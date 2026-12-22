@@ -10,6 +10,7 @@ use App\Models\Workspace;
 use App\Services\Authorization\AgentAccess;
 use App\Services\Billing\AgreementHandoverAudit;
 use App\Services\Billing\Balances\BillingCycle;
+use App\Services\Billing\UnbilledRecurringItemAudit;
 use App\Services\Billing\UncoveredCadencePeriods;
 use App\Services\Square\Audit\SquareBillingAudit;
 use App\Services\Square\SquarePaymentMismatchAudit;
@@ -47,6 +48,7 @@ final class AgentInvoiceReviewReadService
         });
 
         return new StaleAndMissingInvoiceAudit($today->toDateString(), $count, $balances, $ids, $missingCount, $missing,
-            app(SquarePaymentMismatchAudit::class)->report($workspace), app(SquareBillingAudit::class)->report($workspace), app(AgreementHandoverAudit::class)->report($workspace));
+            app(SquarePaymentMismatchAudit::class)->report($workspace), app(SquareBillingAudit::class)->report($workspace), app(AgreementHandoverAudit::class)->report($workspace),
+            app(UnbilledRecurringItemAudit::class)->report($workspace, $today));
     }
 }

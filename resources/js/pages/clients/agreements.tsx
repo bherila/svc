@@ -10,8 +10,9 @@ import WorkspaceShell from '@/layouts/workspace-shell';
 import { formatDay } from '@/lib/datetime';
 import { statusLabel } from '@/lib/labels';
 import { SHELL_CONTAINER } from '@/lib/layout';
-import { formatMoney } from '@/lib/money';
+import { proposalPrice } from '@/lib/proposal-items';
 import { cn } from '@/lib/utils';
+import type { ProposalCadenceTotal } from '@/types/proposals';
 
 type Proposal = {
     id: string;
@@ -22,7 +23,8 @@ type Proposal = {
     withdraw: { href: string; version: string } | null;
     title: string;
     status: string;
-    total_amount: number;
+    /** What it comes to for each cadence; never one sum of them. */
+    totals_by_cadence: ProposalCadenceTotal[];
     currency: string;
 };
 
@@ -147,8 +149,8 @@ export default function ClientAgreements({
                                                     {proposal.title}
                                                 </Link>
                                                 <p className="text-sm wrap-anywhere text-muted-foreground">
-                                                    {formatMoney(
-                                                        proposal.total_amount,
+                                                    {proposalPrice(
+                                                        proposal.totals_by_cadence,
                                                         proposal.currency,
                                                     )}
                                                     {' · '}

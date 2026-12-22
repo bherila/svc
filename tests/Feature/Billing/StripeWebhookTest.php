@@ -7,11 +7,14 @@ use App\Models\ClientCompanyActivity;
 use App\Models\ClientInvoice;
 use App\Models\ClientInvoicePayment;
 use App\Models\ClientStripeCustomer;
+use App\Models\ClientStripeEvent;
 use App\Models\ClientStripePaymentMethod;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Billing\InvoiceLifecycleService;
+use App\Services\Billing\StripeWebhookService;
 use App\Services\Finance\PaymentReconciliationService;
+use App\Services\Payments\StripeEventRoute;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Billing\PaymentVersionChanged;
 use App\Support\Finance\ReconciliationReviewReason;
@@ -22,6 +25,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Stripe\ApiRequestor;
+use Stripe\Event;
 use Stripe\HttpClient\ClientInterface;
 use Stripe\HttpClient\CurlClient;
 use Tests\TestCase;
@@ -613,6 +617,59 @@ class StripeWebhookTest extends TestCase
         $restored = ClientStripePaymentMethod::query()->sole();
         $this->assertSame($method->public_id, $restored->public_id);
         $this->assertSame(2, ClientCompanyActivity::query()->where('action', 'payment_method.added')->count());
+    }
+
+    public function test_ignored_methods_cannot_write_state_outside_the_receiving_stripe_connection(): void
+    {
+        [, $receiving] = $this->tenant('receiving');
+        [, $workspace, $company] = $this->tenant('other');
+        ClientStripeCustomer::query()->create([
+            'workspace_id' => $workspace->id,
+            'client_company_id' => $company->id,
+            'stripe_customer_id' => 'cus_other',
+        ]);
+        $route = new StripeEventRoute(null, [$receiving->id]);
+        $method = ['id' => 'pm_other', 'customer' => 'cus_other', 'type' => 'sepa_debit'];
+        $payloads = [
+            $this->eventPayload('evt_other_attached', 'payment_method.attached', $method, 100),
+            $this->eventPayload('evt_other_setup', 'setup_intent.succeeded', ['id' => 'seti_other', 'payment_method' => $method], 101),
+        ];
+
+        foreach ($payloads as $payload) {
+            $event = Event::constructFrom(json_decode($payload, true, flags: JSON_THROW_ON_ERROR));
+            $this->assertTrue(app(StripeWebhookService::class)->process($event, $payload, $route));
+            $this->assertDatabaseCount('stripe_payment_method_states', 0);
+            $this->assertDatabaseHas('client_stripe_events', [
+                'stripe_event_id' => $event->id,
+                'workspace_id' => null,
+                'status' => 'processed',
+                'error_summary' => 'Ignored: the record belongs to a workspace not connected to this Stripe account.',
+            ]);
+        }
+    }
+
+    /** A provider can attach any type in the Stripe Dashboard; SVC saves the ones autopay understands. */
+    public function test_a_method_of_an_unsupported_type_is_acknowledged_and_not_saved(): void
+    {
+        [, $workspace, $company] = $this->tenant('unsupported');
+        ClientStripeCustomer::query()->create([
+            'workspace_id' => $workspace->id,
+            'client_company_id' => $company->id,
+            'stripe_customer_id' => 'cus_synthetic_unsupported',
+        ]);
+        $method = ['id' => 'pm_synthetic_sepa', 'customer' => 'cus_synthetic_unsupported', 'type' => 'sepa_debit', 'sepa_debit' => ['last4' => '3000']];
+        $attached = $this->eventPayload('evt_unsupported_attached', 'payment_method.attached', $method, 100);
+        $setup = $this->eventPayload('evt_unsupported_setup', 'setup_intent.succeeded', ['id' => 'seti_synthetic_sepa', 'payment_method' => $method], 101);
+        $detached = $this->eventPayload('evt_unsupported_detached', 'payment_method.detached', ['id' => 'pm_synthetic_sepa'], 102);
+
+        foreach ([$attached, $setup, $detached] as $event) {
+            $this->webhookPost($event, $this->signature($event))->assertOk();
+        }
+
+        $this->assertSame(0, ClientStripePaymentMethod::query()->withTrashed()->count());
+        $this->assertSame(0, ClientCompanyActivity::query()->where('action', 'like', 'payment_method.%')->count());
+        $this->assertSame(['processed'], ClientStripeEvent::query()->distinct()->pluck('status')->all());
+        $this->assertDatabaseHas('stripe_payment_method_states', ['provider_id_hash' => hash('sha256', 'pm_synthetic_sepa'), 'workspace_id' => $workspace->id, 'state' => 'detached']);
     }
 
     public function test_detach_tombstone_blocks_an_older_attach_event(): void

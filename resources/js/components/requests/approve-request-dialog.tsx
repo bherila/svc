@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { FormField } from '@/components/form-field';
+import { FormField, useFocusFirstInvalid } from '@/components/form-field';
+import { ProposalItemsEditor } from '@/components/proposals/proposal-items-editor';
 import {
     requestFormFrom,
     requestPayload,
@@ -20,7 +21,13 @@ import { OptionSelect } from '@/components/ui/option-select';
 import { useUnknownWriteGuard } from '@/hooks/use-unknown-write-guard';
 import { apiRequest, newIdempotencyKey } from '@/lib/api';
 import type { ApiResult } from '@/lib/api';
-import { formatMoney, toMinorUnits } from '@/lib/money';
+import { formatMoney } from '@/lib/money';
+import {
+    newProposalItem,
+    proposalItemErrors,
+    proposalItemsFrom,
+} from '@/lib/proposal-items';
+import type { ProposalItemErrors, ProposalItemRow } from '@/lib/proposal-items';
 import { refreshPageProps } from '@/lib/refresh-page-props';
 import { cn } from '@/lib/utils';
 import type {
@@ -48,15 +55,6 @@ type Attempt = {
     saved?: string;
     approved: boolean;
 };
-
-/** How a new engagement bills, with the words a reader sees (the server's ChargeCadence). */
-export const PROPOSAL_CADENCES = [
-    { value: 'one_time', label: 'Fixed fee, once' },
-    { value: 'monthly', label: 'Monthly' },
-    { value: 'quarterly', label: 'Quarterly' },
-    { value: 'semi_annual', label: 'Every six months' },
-    { value: 'annual', label: 'Yearly' },
-] as const;
 
 type Destination = 'existing' | 'proposal';
 
@@ -122,14 +120,31 @@ function ApproveForm({
     const [project, setProject] = useState(projectValue ?? '');
     /** The project a proposal for extra work is for; null for a new engagement. */
     const [proposalProject, setProposalProject] = useState<string | null>(null);
-    const [price, setPrice] = useState('');
-    const [cadence, setCadence] = useState<string>('one_time');
+    const [items, setItems] = useState<ProposalItemRow[]>(() =>
+        whereWorkGoes === null
+            ? []
+            : [
+                  newProposalItem(
+                      whereWorkGoes.proposal_items.cadences[0].value,
+                      request.title,
+                  ),
+              ],
+    );
+    const [itemErrors, setItemErrors] = useState<ProposalItemErrors>({});
+    /** Submits refused, so the same mistake twice still moves focus to it. */
+    const [refusals, setRefusals] = useState(0);
+    const form = useRef<HTMLFormElement>(null);
     const [validUntil, setValidUntil] = useState('');
     const proposalAttempt = useRef<{ key: string; body: object } | null>(null);
     const [errors, setErrors] = useState<Errors>({});
     const [processing, setProcessing] = useState(false);
     const [unresolved, setUnresolved] = useState(false);
     const attempt = useRef<Attempt | null>(null);
+
+    useFocusFirstInvalid(
+        form,
+        Object.keys(itemErrors).length === 0 ? '' : String(refusals),
+    );
 
     useUnknownWriteGuard(
         () =>
@@ -178,10 +193,12 @@ function ApproveForm({
             return;
         }
 
-        const amount = toMinorUnits(price);
+        const entered = proposalItemsFrom(items);
 
-        if (amount === null || amount < 0) {
-            setErrors({ price: 'Enter what this work costs.' });
+        if (!entered.ok) {
+            setErrors({});
+            setItemErrors(entered.errors);
+            setRefusals((count) => count + 1);
 
             return;
         }
@@ -195,18 +212,12 @@ function ApproveForm({
                     ? {}
                     : { project: proposalProject }),
                 ...(validUntil === '' ? {} : { valid_until: validUntil }),
-                items: [
-                    {
-                        description: request.title,
-                        quantity: 1,
-                        unit_amount: amount,
-                        cadence,
-                    },
-                ],
+                items: entered.items,
             },
         };
         const original = { uncertain: unresolved };
         setErrors({});
+        setItemErrors({});
         setProcessing(true);
 
         try {
@@ -221,6 +232,22 @@ function ApproveForm({
                 refused(original, drafted, () => {
                     proposalAttempt.current = null;
                 });
+                const { rows, other } = proposalItemErrors(
+                    drafted.errors ?? {},
+                    items,
+                );
+                setItemErrors(rows);
+                setRefusals((count) => count + 1);
+
+                // Said once: the summary only repeats what each field now says.
+                if (
+                    Object.keys(rows).length > 0 &&
+                    other.every((name) => name === 'valid_until')
+                ) {
+                    setErrors(({ valid_until }) =>
+                        valid_until === undefined ? {} : { valid_until },
+                    );
+                }
 
                 return;
             }
@@ -364,6 +391,7 @@ function ApproveForm({
         if (!locked && (next === 'existing' || unavailable === null)) {
             setDestination(next);
             setErrors({});
+            setItemErrors({});
 
             if (next === 'proposal' && destination === 'existing') {
                 setProposalProject(null);
@@ -373,6 +401,7 @@ function ApproveForm({
 
     return (
         <form
+            ref={form}
             className="grid grid-cols-1 gap-4"
             onSubmit={(event) => {
                 event.preventDefault();
@@ -492,71 +521,46 @@ function ApproveForm({
                     {unavailable !== null && (
                         <p className="text-xs wrap-anywhere">{unavailable}</p>
                     )}
-                    {destination === 'proposal' && unavailable === null && (
-                        <>
-                            <p className="text-xs wrap-anywhere text-muted-foreground">
-                                {forProject === null
-                                    ? newEngagementNote(
-                                          request.project?.name ?? null,
-                                      )
-                                    : `For extra work on ${forProject}. Send it from the request once it reads right; approving follows when the client accepts.`}
-                            </p>
-                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {destination === 'proposal' &&
+                        unavailable === null &&
+                        whereWorkGoes !== null && (
+                            <>
+                                <p className="text-xs wrap-anywhere text-muted-foreground">
+                                    {forProject === null
+                                        ? newEngagementNote(
+                                              request.project?.name ?? null,
+                                          )
+                                        : `For extra work on ${forProject}. Send it from the request once it reads right; approving follows when the client accepts.`}
+                                </p>
+                                <ProposalItemsEditor
+                                    rows={items}
+                                    onChange={setItems}
+                                    errors={itemErrors}
+                                    options={whereWorkGoes.proposal_items}
+                                    currency={whereWorkGoes.currency}
+                                    disabled={locked}
+                                />
                                 <FormField
-                                    label={`Price (${whereWorkGoes?.currency ?? ''})`}
-                                    error={
-                                        errors.price ??
-                                        errors['items.0.unit_amount']
-                                    }
+                                    label="Valid until (optional)"
+                                    error={errors.valid_until}
                                 >
                                     {(id, aria) => (
                                         <Input
                                             id={id}
                                             {...aria}
-                                            inputMode="decimal"
+                                            type="date"
                                             disabled={locked}
-                                            value={price}
+                                            value={validUntil}
                                             onChange={(event) =>
-                                                setPrice(event.target.value)
+                                                setValidUntil(
+                                                    event.target.value,
+                                                )
                                             }
                                         />
                                     )}
                                 </FormField>
-                                <FormField
-                                    label="Billing"
-                                    error={errors['items.0.cadence']}
-                                >
-                                    {(id, aria) => (
-                                        <OptionSelect
-                                            id={id}
-                                            {...aria}
-                                            disabled={locked}
-                                            value={cadence}
-                                            options={PROPOSAL_CADENCES}
-                                            onValueChange={setCadence}
-                                        />
-                                    )}
-                                </FormField>
-                            </div>
-                            <FormField
-                                label="Valid until (optional)"
-                                error={errors.valid_until}
-                            >
-                                {(id, aria) => (
-                                    <Input
-                                        id={id}
-                                        {...aria}
-                                        type="date"
-                                        disabled={locked}
-                                        value={validUntil}
-                                        onChange={(event) =>
-                                            setValidUntil(event.target.value)
-                                        }
-                                    />
-                                )}
-                            </FormField>
-                        </>
-                    )}
+                            </>
+                        )}
                 </div>
             </fieldset>
             {otherErrors.map((message) => (
@@ -619,7 +623,7 @@ export function ApproveRequestDialog({
 }) {
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-lg">
+            <DialogContent className="max-h-[90dvh] grid-cols-1 overflow-y-auto sm:max-w-xl">
                 <DialogHeader>
                     <DialogTitle>Approve request</DialogTitle>
                     <DialogDescription className="wrap-anywhere">

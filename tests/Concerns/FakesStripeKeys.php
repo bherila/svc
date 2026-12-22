@@ -7,6 +7,7 @@ use Stripe\ApiRequestor;
 use Stripe\Exception\ApiConnectionException;
 use Stripe\HttpClient\ClientInterface;
 use Stripe\HttpClient\CurlClient;
+use Tests\Support\StripeSdkParameters;
 
 /**
  * Answers the Stripe SDK in-process and records which key made each request, so
@@ -44,7 +45,7 @@ trait FakesStripeKeys
                 }
                 $path = (string) parse_url($absUrl, PHP_URL_PATH);
                 ($this->record)(['method' => (string) $method, 'path' => $path, 'params' => $params, 'key' => $key]);
-                $answer = ($this->answer)((string) $method, $path, $params, $key);
+                $answer = StripeSdkParameters::refusal((string) $method, $path, $params) ?? ($this->answer)((string) $method, $path, $params, $key);
 
                 return [json_encode($answer[0], JSON_THROW_ON_ERROR), $answer[1] ?? 200, []];
             }
