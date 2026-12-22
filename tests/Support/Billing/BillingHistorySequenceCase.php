@@ -372,7 +372,7 @@ abstract class BillingHistorySequenceCase extends TestCase
         array_shift($this->periods[$agreementId]);
         $this->generatedFor[$invoice->id] = $period;
         $this->assertGeneratedDraftTakesNoHeldWork($invoice, "generating {$period}");
-        $this->assertGeneratedDraftTakesItsAgreementsWork($invoice, "generating {$period}");
+        $this->assertTakesItsAgreementsWork($invoice, "generating {$period}");
 
         return "{$period} as #{$invoice->id}, total {$invoice->total_amount}".($this->isAPair() ? ($agreementId === $this->companyWide ? ', company-wide' : ', the project\'s') : '');
     }
@@ -456,7 +456,8 @@ abstract class BillingHistorySequenceCase extends TestCase
 
     private function issue(ClientInvoice $draft): string
     {
-        app(InvoiceLifecycleService::class)->issue($draft->fresh() ?? $draft, $this->workspace);
+        $issued = app(InvoiceLifecycleService::class)->issue($draft->fresh() ?? $draft, $this->workspace);
+        $this->assertTakesItsAgreementsWork($issued, "issuing #{$draft->id}", buyDowns: true);
         // Whatever is logged next arrives after this was issued.
         $later = CarbonImmutable::now()->addMinute();
         Carbon::setTestNow($later);
@@ -517,7 +518,7 @@ abstract class BillingHistorySequenceCase extends TestCase
         $this->markCaughtUp($draft);
         if ($rebuilt !== null) {
             $this->assertGeneratedDraftTakesNoHeldWork($rebuilt, "regenerating #{$draft->id}");
-            $this->assertGeneratedDraftTakesItsAgreementsWork($rebuilt, "regenerating #{$draft->id}");
+            $this->assertTakesItsAgreementsWork($rebuilt, "regenerating #{$draft->id}");
         }
 
         return "#{$draft->id}";
@@ -719,10 +720,15 @@ abstract class BillingHistorySequenceCase extends TestCase
         $this->assertSame([], $held, "{$step} put disputed work on draft #{$invoice->id}.");
     }
 
-    /** A buy-down's line is not built by the generator, but it is held to the same work. */
-    private function assertGeneratedDraftTakesItsAgreementsWork(ClientInvoice $invoice, string $step): void
+    /**
+     * A buy-down's line is an operator's, so a refresh keeps it even when its
+     * hours have become the other agreement's. Issuing is what refuses it, so
+     * an issued invoice is held to every line.
+     */
+    private function assertTakesItsAgreementsWork(ClientInvoice $invoice, string $step, bool $buyDowns = false): void
     {
         $taken = $this->allocations()->join('client_time_entries as entry', 'entry.id', '=', 'allocation.client_time_entry_id')
+            ->when(! $buyDowns, fn (Builder $lines): Builder => $lines->where('line.type', '!=', InvoiceLineType::DeferredBuyDown->value))
             ->where('invoice.id', $invoice->id)->get(['entry.id', 'entry.client_project_id', 'entry.worked_on']);
         $others = $taken->filter(fn (object $entry): bool => $this->billedBy((int) $entry->client_project_id, substr((string) $entry->worked_on, 0, 10)) !== $invoice->client_agreement_id);
         $this->assertSame([], $others->pluck('id')->all(), "{$step} put the other agreement's work on draft #{$invoice->id}.");
