@@ -209,6 +209,27 @@ class UnfinishedCardPaymentTest extends TestCase
         $this->assertSame([], $this->keyedStripeCalls);
     }
 
+    public function test_a_pending_square_payment_is_never_looked_up_at_stripe(): void
+    {
+        $invoice = $this->owing();
+        app(InvoiceLifecycleService::class)->applyPayment($invoice, ['amount' => 10_000, 'currency' => 'USD', 'method' => 'square', 'status' => 'pending', 'provider' => 'square', 'provider_payment_identifier' => 'synthetic-square-payment'], $this->workspace);
+
+        $this->assertRefused($invoice);
+        $this->assertSame([], $this->keyedStripeCalls);
+    }
+
+    /** A wire on its way as well: finishing the card form too would collect both. */
+    public function test_a_form_beside_another_pending_payment_is_neither_handed_back_nor_replaced(): void
+    {
+        $invoice = $this->owing();
+        $this->open($invoice, 'first-visit');
+        app(InvoiceLifecycleService::class)->applyPayment($invoice->fresh(), ['amount' => 5_000, 'currency' => 'USD', 'method' => 'wire', 'status' => 'pending'], $this->workspace);
+        $this->assertRefused($invoice);
+
+        app(InvoiceLifecycleService::class)->applyPayment($invoice->fresh(), ['amount' => 4_000, 'currency' => 'USD', 'method' => 'check', 'status' => 'succeeded'], $this->workspace);
+        $this->assertRefused($invoice);
+    }
+
     public function test_a_form_for_an_amount_no_longer_owed_is_canceled_and_replaced(): void
     {
         $invoice = $this->owing();
