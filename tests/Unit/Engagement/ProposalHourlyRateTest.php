@@ -60,7 +60,8 @@ final class ProposalHourlyRateTest extends TestCase
         $this->assertSame(17500, $this->draft()->hourly_rate_amount);
         $this->assertSame(12500, $this->draft(project: $this->project)->hourly_rate_amount);
         $this->assertNull($this->draft(['currency' => 'EUR'])->hourly_rate_amount);
-        $this->assertSame(17500, $this->draft(['currency' => 'usd'])->hourly_rate_amount);
+        $lower = $this->draft(['currency' => 'usd']);
+        $this->assertSame(['USD', 17500], [$lower->currency, $lower->hourly_rate_amount]);
         $this->assertSame(20000, $this->draft(['hourly_rate_amount' => 20000])->hourly_rate_amount);
         $this->assertSame(0, $this->draft(['hourly_rate_amount' => 0])->hourly_rate_amount);
         $this->assertNull($this->draft(['hourly_rate_amount' => null])->hourly_rate_amount, 'null says it states none');
@@ -130,7 +131,8 @@ final class ProposalHourlyRateTest extends TestCase
     public function test_the_agreements_tab_starts_its_form_from_the_retainer(): void
     {
         $url = route('clients.agreements', [$this->workspace, $this->company]);
-        $this->actingAs($this->owner, 'web')->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page->where('proposal_rate', null));
+        $this->actingAs($this->owner, 'web')->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('company', ['id' => $this->company->public_id, 'name' => $this->company->name])->where('proposal_rate', null));
 
         $this->agreement(['hourly_rate_amount' => 17500]);
         $this->draft(['hourly_rate_amount' => 20000]);
@@ -139,7 +141,15 @@ final class ProposalHourlyRateTest extends TestCase
         $member = User::factory()->create();
         $this->workspace->memberships()->create(['user_id' => $member->id, 'role' => 'member']);
         ClientProjectMembership::query()->create(['workspace_id' => $this->workspace->id, 'client_project_id' => $this->project->id, 'user_id' => $member->id, 'role' => 'manager']);
-        $this->actingAs($member, 'web')->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page->where('create_proposal_href', null)->where('proposal_rate', null));
+        $this->actingAs($member, 'web')->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page->where('create_proposal_href', null)->where('proposal_rate', null)->where('proposals.0.hourly_rate_amount', 20000));
+
+        // A project's rate is for those who hold it; the proposal's own page is refused to the rest.
+        $this->draft(['hourly_rate_amount' => 21000], $this->project);
+        $this->draft(['hourly_rate_amount' => 22000], ClientProject::query()->create(['workspace_id' => $this->workspace->id, 'client_company_id' => $this->company->id, 'name' => 'Synthetic other project']));
+        foreach ([[$this->owner, 22000], [$member, null]] as [$reader, $expected]) {
+            $this->actingAs($reader, 'web')->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page
+                ->where('proposals.0.hourly_rate_amount', $expected)->where('proposals.1.hourly_rate_amount', 21000));
+        }
     }
 
     /** @param  array<string, mixed>  $terms */

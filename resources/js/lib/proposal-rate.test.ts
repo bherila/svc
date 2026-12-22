@@ -11,6 +11,7 @@ describe('proposal hourly rate', () => {
         ['-1', 'invalid'],
         ['15O', 'invalid'],
         ['1,500', 'invalid'],
+        ['1e307', 'invalid'],
     ])('reads %j as %j', (typed, expected) => {
         expect(rateFrom(typed)).toBe(expected);
     });

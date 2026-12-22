@@ -475,6 +475,9 @@ describe('where the work goes', () => {
             'Enter an amount like 150 or 150.50, or clear it for no rate.',
         );
         expect(rate()).toHaveFocus();
+        // The same mistake twice still moves focus to it.
+        await user.click(draft);
+        expect(rate()).toHaveFocus();
         expect(inertia.visits).toHaveLength(0);
 
         // The server's own refusal lands under the field too.

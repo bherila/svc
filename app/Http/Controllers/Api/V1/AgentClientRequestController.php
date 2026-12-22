@@ -12,6 +12,7 @@ use App\Models\Workspace;
 use App\Services\AgentApi\AgentMutationContextFactory;
 use App\Services\AgentApi\AgentMutationExecutor;
 use App\Services\AgentApi\Operations\ClientRequestOperations;
+use App\Services\Authorization\AgentTokenScopes;
 use App\Services\Requests\ClientRequestApi;
 use App\Services\Requests\Files\DeclaredBatch;
 use App\Services\Requests\Files\DeclaredUpload;
@@ -25,7 +26,9 @@ use App\Services\Requests\Files\UploadedPart;
 use App\Services\Requests\RequestFormLimits;
 use App\Services\Requests\RequestProposals;
 use App\Services\Requests\RequestWorkflow;
+use App\Support\AgentApi\AgentApiScopes;
 use App\Support\Billing\ChargeCadence;
+use App\Support\Engagement\RetainerRate;
 use App\Support\Requests\RequestBudgetBand;
 use App\Support\Requests\RequestKind;
 use App\Support\Requests\RequestPriority;
@@ -193,7 +196,7 @@ final class AgentClientRequestController extends Controller
      * prefilled from it and linked to it. The workspace side's, and a
      * manager's; the proposal is then sent with the proposal tools.
      */
-    public function draftProposal(Request $http, Workspace $workspace, string $request, RequestProposals $proposals): JsonResponse
+    public function draftProposal(Request $http, Workspace $workspace, string $request, RequestProposals $proposals, AgentTokenScopes $scopes): JsonResponse
     {
         $mutation = $this->contexts->from($http);
         $wanted = self::side($http);
@@ -219,6 +222,7 @@ final class AgentClientRequestController extends Controller
             'items.*.unit_amount' => 'unit amount',
             'items.*.cadence' => 'cadence',
         ]);
+        $input = RetainerRate::forCaller($input, $scopes->allows($http, AgentApiScopes::BILLING_READ));
 
         $this->mutations->run($mutation->user, $workspace, $mutation->oauthClientId, 'requests.proposal.draft', $mutation->idempotencyKey,
             ['request_id' => $found->public_id, 'side' => $wanted?->value, ...$input],

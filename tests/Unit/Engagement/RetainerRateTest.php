@@ -50,4 +50,11 @@ final class RetainerRateTest extends TestCase
         $this->assertSame($expected, RetainerRate::from($active, $projectId, 'USD'));
         $this->assertSame($expected, RetainerRate::from($active, $projectId, 'usd'));
     }
+
+    public function test_a_caller_who_may_not_read_agreements_gets_no_rate_by_leaving_it_out(): void
+    {
+        $this->assertSame(['title' => 'Synthetic'], RetainerRate::forCaller(['title' => 'Synthetic'], true));
+        $this->assertSame(['title' => 'Synthetic', 'hourly_rate_amount' => null], RetainerRate::forCaller(['title' => 'Synthetic'], false));
+        $this->assertSame(['hourly_rate_amount' => 20000], RetainerRate::forCaller(['hourly_rate_amount' => 20000], false));
+    }
 }

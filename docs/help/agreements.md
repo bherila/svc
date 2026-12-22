@@ -19,7 +19,7 @@ Only owners and admins see these controls. Everyone else who can see the client 
 
 ## A proposal's hourly rate
 
-A proposal can state an **Hourly rate**: what an hour of time on the work costs. If the client is on an active retainer, the form starts with that retainer's rate. Change it, or clear it to state no rate. The client sees the rate on the proposal, and once they accept, time you log on the work bills at it.
+A proposal can state an **Hourly rate**: what an hour of time on the work costs. If the client is on an active retainer, the form starts with that retainer's rate: the project's own retainer for extra work on a project that has one, otherwise the retainer that covers the whole client. It starts blank when there is no such retainer, or that retainer has no rate or is in another currency. Change it, or clear it to state no rate. The client sees the rate on the proposal, and once they accept, time you log on the work bills at it.
 
 If you leave the rate blank, set one on the agreement before you invoice billable time for the work.
 

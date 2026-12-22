@@ -394,7 +394,7 @@ final class ClientRequestOperations
                 'totals_by_cadence' => ['type' => 'array', 'maxItems' => count(ChargeCadence::cases()), 'description' => ProposalTotals::DESCRIPTION, 'items' => $ref('ProposalCadenceTotal')],
                 'total_amount' => [...$int, 'description' => ProposalTotals::COMBINED_DESCRIPTION],
                 'currency' => ['type' => 'string', 'pattern' => '^[A-Z]{3}$'],
-                'hourly_rate_amount' => ['type' => ['integer', 'null'], 'minimum' => 0, 'description' => RetainerRate::DESCRIPTION],
+                'hourly_rate_amount' => ['type' => ['integer', 'null'], 'minimum' => 0, 'description' => RetainerRate::DESCRIPTION.' Also null to a team member who does not hold the proposal\'s project.'],
                 'valid_until' => $nullableDate,
                 'sent_at' => $nullableInstant,
                 'accepted_at' => $nullableInstant,

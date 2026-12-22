@@ -117,7 +117,9 @@ So triage asks one question, *Where does this work go?*, with two answers:
   (`RetainerRate`): the dialog is sent the one each draft would take
   (`proposal_rate`, for a new engagement and for each project) and always sends
   back what is on screen, null when cleared, while an API or MCP caller who
-  leaves it out gets the same default and reads it in the answer. The request is
+  leaves it out gets the same default and reads it in the answer, unless its
+  token lacks `billing:read`: then the draft states none. A teammate who does
+  not hold the proposal's project is not shown its rate. The request is
   locked, then the proposal
   written and linked, and an internal `proposal_drafted` event recorded; the
   status does not move. One proposal is out at a time: a draft or sent one

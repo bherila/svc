@@ -62,6 +62,8 @@ final class ClientAgreementsController extends Controller
         $reachable = $this->access->reachableCompanyIds($user, $workspace);
         abort_if($reachable !== null && ! in_array((int) $clientCompany->id, $reachable, true), 404);
 
+        $projects = $this->access->viewableProjectIds($user, $workspace);
+
         $manages = Gate::forUser($user)->allows('manage', $workspace);
 
         $proposals = ClientProposal::query()
@@ -97,6 +99,9 @@ final class ClientAgreementsController extends Controller
             'proposal_rate' => $manages ? RetainerRate::from($this->activeAgreements->of($workspace, $clientCompany), null, RequestProposals::DEFAULT_CURRENCY) : null,
             'proposals' => $proposals->map(fn (ClientProposal $proposal): array => [
                 ...AgentProposalPresenter::summary($proposal, $today),
+                // A project's rates are for those who hold it, as on the proposal's own page.
+                'hourly_rate_amount' => $projects === null || $proposal->client_project_id === null || in_array($proposal->client_project_id, $projects, true)
+                    ? $proposal->hourly_rate_amount : null,
                 'version' => AgentApiVersion::for($proposal),
                 'href' => route('clients.proposal', [$workspace, $clientCompany, $proposal], absolute: false),
                 'send_href' => $manages && $proposal->status === 'draft'

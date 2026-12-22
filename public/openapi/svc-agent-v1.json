@@ -29399,7 +29399,7 @@
                             "null"
                         ],
                         "minimum": 0,
-                        "description": "What an hour of time on this work costs, in minor units; null when the proposal states no rate. The agreement made by accepting the proposal takes this rate."
+                        "description": "What an hour of time on this work costs, in minor units; null when the proposal states no rate. The agreement made by accepting the proposal takes this rate. Also null to a team member who does not hold the proposal's project."
                     },
                     "valid_until": {
                         "type": [
@@ -29468,7 +29468,7 @@
                         ],
                         "minimum": 0,
                         "maximum": 900000000000,
-                        "description": "What an hour of time on this work costs, in minor units. Left out, it starts as the rate on the client's active retainer: the one on the project the proposal names, else the company-wide one, when it states a rate in the proposal's currency. null states no rate."
+                        "description": "What an hour of time on this work costs, in minor units. Left out, it starts as the rate on the client's active retainer: the one on the project the proposal names, else the company-wide one, when it states a rate in the proposal's currency; a token without billing:read reads no agreement, so there it states no rate. null states no rate."
                     },
                     "valid_until": {
                         "type": [
@@ -38809,7 +38809,7 @@
                         ],
                         "minimum": 0,
                         "maximum": 900000000000,
-                        "description": "What an hour of time on this work costs, in minor units. Left out, it starts as the rate on the client's active retainer: the one on the project the proposal names, else the company-wide one, when it states a rate in the proposal's currency. null states no rate."
+                        "description": "What an hour of time on this work costs, in minor units. Left out, it starts as the rate on the client's active retainer: the one on the project the proposal names, else the company-wide one, when it states a rate in the proposal's currency; a token without billing:read reads no agreement, so there it states no rate. null states no rate."
                     },
                     "is_visible_to_client": {
                         "type": "boolean"

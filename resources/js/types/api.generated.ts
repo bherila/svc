@@ -4565,7 +4565,7 @@ export interface components {
             /** @description Not a price: every item added up once whatever its cadence, so a one-time fee and a monthly fee become one figure. It is a price only when every item has the same cadence. Read totals_by_cadence instead. */
             total_amount: number;
             currency: string;
-            /** @description What an hour of time on this work costs, in minor units; null when the proposal states no rate. The agreement made by accepting the proposal takes this rate. */
+            /** @description What an hour of time on this work costs, in minor units; null when the proposal states no rate. The agreement made by accepting the proposal takes this rate. Also null to a team member who does not hold the proposal's project. */
             hourly_rate_amount: number | null;
             /** Format: date */
             valid_until: string | null;
@@ -4583,7 +4583,7 @@ export interface components {
             /** Format: uuid */
             project?: string | null;
             currency?: string;
-            /** @description What an hour of time on this work costs, in minor units. Left out, it starts as the rate on the client's active retainer: the one on the project the proposal names, else the company-wide one, when it states a rate in the proposal's currency. null states no rate. */
+            /** @description What an hour of time on this work costs, in minor units. Left out, it starts as the rate on the client's active retainer: the one on the project the proposal names, else the company-wide one, when it states a rate in the proposal's currency; a token without billing:read reads no agreement, so there it states no rate. null states no rate. */
             hourly_rate_amount?: number | null;
             /** Format: date */
             valid_until?: string | null;
@@ -7109,7 +7109,7 @@ export interface components {
             /** Format: date */
             valid_until?: string | null;
             currency: string;
-            /** @description What an hour of time on this work costs, in minor units. Left out, it starts as the rate on the client's active retainer: the one on the project the proposal names, else the company-wide one, when it states a rate in the proposal's currency. null states no rate. */
+            /** @description What an hour of time on this work costs, in minor units. Left out, it starts as the rate on the client's active retainer: the one on the project the proposal names, else the company-wide one, when it states a rate in the proposal's currency; a token without billing:read reads no agreement, so there it states no rate. null states no rate. */
             hourly_rate_amount?: number | null;
             is_visible_to_client?: boolean;
             items?: components['schemas']['ProposalItemInput'][];

@@ -473,13 +473,13 @@ final class AgentProposalApiTest extends TestCase
     public function test_an_hourly_rate_is_optional_and_defaults_to_the_retainers_on_rest_and_mcp(): void
     {
         [$workspace, $company, $project, $owner] = $this->fixture();
-        $this->agent($owner, ['mcp:use', 'proposals:read', 'proposals:write', 'proposals:accept', 'clients:read']);
+        $this->agent($owner, ['mcp:use', 'proposals:read', 'proposals:write', 'proposals:accept', 'clients:read', 'billing:read']);
         $session = $this->initialize();
         $keys = 0;
         $rest = function (array $terms) use ($workspace, $company, &$keys): TestResponse {
             return $this->postJson($this->url($workspace), $this->facts($company) + $terms, ['Idempotency-Key' => 'synthetic-rate-'.$keys++]);
         };
-        $mcp = function (array $terms) use ($session, $workspace, $company, &$keys): array {
+        $mcp = function (array $terms) use (&$session, $workspace, $company, &$keys): array {
             return $this->callTool($session, 'proposals.create', $this->facts($company) + $terms + ['workspace_id' => $workspace->public_id, 'idempotency_key' => 'synthetic-rate-'.$keys++])['result'];
         };
         $rest([])->assertCreated()->assertJsonPath('data.hourly_rate_amount', null);
@@ -498,6 +498,14 @@ final class AgentProposalApiTest extends TestCase
             $rest(['hourly_rate_amount' => $bad])->assertUnprocessable()->assertJsonValidationErrors('hourly_rate_amount');
         }
         $this->assertSame($written, ClientProposal::query()->count());
+
+        // Drafting is no way to read the retainer's rate: without billing:read a rate left out is none, and one sent stands.
+        $this->agent($owner, ['mcp:use', 'proposals:read', 'proposals:write', 'proposals:accept', 'clients:read']);
+        $session = $this->initialize();
+        foreach ([[[], null], [['project_id' => $project->public_id], null], [['hourly_rate_amount' => 20000], 20000]] as [$terms, $expected]) {
+            $rest($terms)->assertCreated()->assertJsonPath('data.hourly_rate_amount', $expected);
+            $this->assertSame($expected, $mcp($terms)['structuredContent']['data']['hourly_rate_amount']);
+        }
     }
 
     public function test_every_proposal_contract_declares_explicit_oauth_and_api_token_alternatives(): void

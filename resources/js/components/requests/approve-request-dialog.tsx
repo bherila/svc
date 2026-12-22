@@ -157,7 +157,9 @@ function ApproveForm({
 
     useFocusFirstInvalid(
         form,
-        Object.keys(itemErrors).length === 0 ? '' : String(refusals),
+        Object.keys(itemErrors).length === 0 && !errors.hourly_rate_amount
+            ? ''
+            : String(refusals),
     );
 
     useUnknownWriteGuard(

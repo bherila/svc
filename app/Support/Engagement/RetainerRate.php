@@ -23,7 +23,20 @@ final class RetainerRate
     public const string DESCRIPTION = 'What an hour of time on this work costs, in minor units; null when the proposal states no rate. The agreement made by accepting the proposal takes this rate.';
 
     /** What the API says about the field when a proposal is drafted. */
-    public const string INPUT_DESCRIPTION = 'What an hour of time on this work costs, in minor units. Left out, it starts as the rate on the client\'s active retainer: the one on the project the proposal names, else the company-wide one, when it states a rate in the proposal\'s currency. null states no rate.';
+    public const string INPUT_DESCRIPTION = 'What an hour of time on this work costs, in minor units. Left out, it starts as the rate on the client\'s active retainer: the one on the project the proposal names, else the company-wide one, when it states a rate in the proposal\'s currency; a token without billing:read reads no agreement, so there it states no rate. null states no rate.';
+
+    /**
+     * The terms of a draft written over the API. A rate left out starts as the
+     * retainer's, and the answer shows it, so a token that may not read
+     * agreements says none instead of learning one by drafting.
+     *
+     * @param  array<string, mixed>  $terms
+     * @return array<string, mixed>
+     */
+    public static function forCaller(array $terms, bool $readsBilling): array
+    {
+        return $readsBilling ? $terms : $terms + ['hourly_rate_amount' => null];
+    }
 
     /**
      * Minor units an hour, or null when there is no such retainer, it states no
