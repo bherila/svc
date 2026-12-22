@@ -21,6 +21,7 @@ use App\Services\Billing\InvoiceFromTimeService;
 use App\Services\Billing\InvoiceLedgerBuilder;
 use App\Services\Billing\InvoiceLifecycleService;
 use App\Services\Engagement\AgreementWorkflow;
+use App\Services\Engagement\ProposalWorkflow;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Approval\DisputeSettlement;
 use App\Support\Billing\PricingBasisChanged;
@@ -377,6 +378,69 @@ final class CompanyWideBesideProjectAgreementTest extends TestCase
     {
         yield 'one-time' => ['one-time'];
         yield 'invoiced by a billing schedule' => ['scheduled'];
+    }
+
+    /**
+     * An accepted proposal that mixes a one-time and a recurring item writes a
+     * recurring agreement (#820), so it bills beside a company-wide retainer
+     * like any other project agreement.
+     */
+    #[DataProvider('creationOrder')]
+    public function test_a_mixed_cadence_proposals_agreement_bills_beside_a_company_wide_retainer(bool $wideFirst): void
+    {
+        $retainer = $wideFirst ? $this->agreement(null) : null;
+        $proposals = app(ProposalWorkflow::class);
+        $proposal = $proposals->create($this->workspace, $this->company, $this->hosting, $this->user, ['title' => 'Synthetic mixed offer', 'currency' => 'USD', 'items' => [
+            ['description' => 'Synthetic setup', 'quantity' => 1, 'unit_amount' => 90000, 'cadence' => 'one_time'],
+            ['description' => 'Synthetic hosting', 'quantity' => 1, 'unit_amount' => 5000, 'cadence' => 'monthly'],
+            ['description' => 'Synthetic review', 'quantity' => 1, 'unit_amount' => 7000, 'cadence' => 'quarterly'],
+        ]]);
+        $proposals->accept($proposals->send($proposal, $this->user), null, 'Synthetic Signer', null);
+        $own = ClientAgreement::query()->where('source_proposal_id', $proposal->id)->sole();
+        $this->assertSame(['monthly', $this->hosting->id], [$own->billing_cadence, $own->client_project_id]);
+        // A proposal states no rate, so an operator sets one before time there can be billed.
+        $own->forceFill(['hourly_rate_amount' => 10000])->save();
+        $retainer ??= $this->agreement(null);
+        $before = $this->hours($this->hosting, '2026-10-09', 60);
+        $hosted = $this->hours($this->hosting, '2026-10-20', 60);
+        $cared = $this->hours($this->care, '2026-10-20', 60);
+
+        foreach (['2026-10-10', '2026-11-01'] as $day) {
+            $this->travelTo(CarbonImmutable::parse($day.' 12:00:00', 'UTC'));
+            $this->assertSame(0, Artisan::call('svc:billing:generate-cadence-drafts', ['--apply' => true, '--workspace' => $this->workspace->public_id]), Artisan::output());
+        }
+
+        $this->assertSame([$hosted->id], $this->timeChargedBy($own));
+        $this->assertSame([$before->id, $cared->id], $this->timeChargedBy($retainer), 'the project\'s work before the engagement is the retainer\'s');
+        $this->assertNoRowTwice();
+        $charges = ClientInvoice::query()->where('client_agreement_id', $own->id)->orderBy('cycle_start')->get()
+            ->map(static fn (ClientInvoice $invoice): array => $invoice->lines()->where('type', 'recurring_item')->pluck('description')->sort()->values()->all())->all();
+        $this->assertSame([['Synthetic hosting', 'Synthetic review', 'Synthetic setup'], ['Synthetic hosting']], $charges);
+    }
+
+    /**
+     * Agreements acceptance wrote as one-time before #820 are given a cadence
+     * by an operator. The project's unbilled work becomes that agreement's from
+     * its start, and a draft of the retainer that holds some is refused.
+     */
+    public function test_giving_a_one_time_agreement_a_cadence_moves_the_projects_unbilled_work_to_it(): void
+    {
+        $wide = $this->agreement(null);
+        $own = $this->agreement($this->hosting, ['billing_cadence' => 'one_time', 'starts_on' => '2026-08-01']);
+        $charged = $this->hours($this->hosting, '2026-08-10', 60);
+        $open = $this->hours($this->hosting, '2026-09-10', 60);
+        app(InvoiceLifecycleService::class)->issue($this->generate($wide, '2026-09-01'), $this->workspace);
+        $draft = $this->generate($wide, '2026-10-01');
+        $this->assertSame([$open->id], $this->charged($draft)['time']);
+
+        $own->forceFill(['billing_cadence' => 'monthly'])->save();
+
+        $this->assertRefusedAtIssue($draft, WorkOutsideAgreementSegment::class);
+        app(ClientInvoicingService::class)->regenerateDraftInvoice($draft->fresh());
+        $this->assertSame([], $this->charged($this->generate($own, '2026-09-01'))['time'], 'the retainer already charged August');
+        $this->assertSame([$open->id], $this->charged($this->generate($own, '2026-10-01'))['time']);
+        $this->assertSame([$charged->id], $this->timeChargedBy($wide));
+        $this->assertNoRowTwice();
     }
 
     public function test_the_projects_time_cannot_be_added_by_hand_to_the_company_wide_draft(): void

@@ -161,8 +161,7 @@ final class ProjectWorkOwnershipReader
 
         $charged = [];
         foreach ($query->orderBy('entry.id')->pluck('client_invoices.client_agreement_id', 'entry.id') as $entryId => $agreementId) {
-            /** @infection-ignore-all Both database drivers already return integers here; the casts are for static analysis. */
-            $charged[(int) $entryId] = (int) $agreementId;
+            $charged[(int) $entryId] = MoneyService::nonNegativeInteger($agreementId, 'client_agreement_id');
         }
 
         return $charged;

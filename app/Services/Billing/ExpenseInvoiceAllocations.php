@@ -41,8 +41,8 @@ final class ExpenseInvoiceAllocations
             ->whereDate('spent_on', '<=', $through)
             // The same rule as time, by the day it was spent. An expense filed
             // under no project is company-wide, so no project's agreement bills it.
-            ->when($agreement instanceof ClientAgreement, fn (Builder $query): Builder => app(ProjectWorkOwnershipReader::class)
-                ->scopeOf($agreement)->constrain($query, 'client_project_id', 'spent_on'))
+            ->when($agreement, fn (Builder $query, ClientAgreement $billing): Builder => app(ProjectWorkOwnershipReader::class)
+                ->scopeOf($billing)->constrain($query, 'client_project_id', 'spent_on'))
             ->where(fn (Builder $query): Builder => $query->whereNull('client_project_id')
                 ->orWhereIn('client_project_id', ClientProject::query()->where('workspace_id', $company->workspace_id)->where('client_company_id', $company->id)->select('id')));
     }

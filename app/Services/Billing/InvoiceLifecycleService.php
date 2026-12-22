@@ -1096,7 +1096,7 @@ final class InvoiceLifecycleService
                 throw WorkOutsideAgreementSegment::billedByAnotherAgreement($day, $boughtDown);
             }
         };
-        $buyDowns = $lines->where('type', InvoiceLineType::DeferredBuyDown->value)->pluck('id')->all();
+        $buyDowns = $lines->where('type', InvoiceLineType::DeferredBuyDown->value);
 
         foreach (ClientTimeEntry::query()
             ->join('client_invoice_line_time_entries as allocation', 'allocation.client_time_entry_id', '=', 'client_time_entries.id')
@@ -1107,7 +1107,7 @@ final class InvoiceLifecycleService
             ->select(['client_time_entries.id', 'client_time_entries.client_project_id', 'client_time_entries.worked_on', 'allocation.client_invoice_line_id as charged_line_id'])
             ->tap(Locks::forUpdate())
             ->get() as $entry) {
-            $refuse($entry->client_project_id, $entry->worked_on->toDateString(), $entry->id, in_array((int) $entry->getAttribute('charged_line_id'), $buyDowns, true));
+            $refuse($entry->client_project_id, $entry->worked_on->toDateString(), $entry->id, $buyDowns->contains('id', $entry->getAttribute('charged_line_id')));
         }
         foreach (ClientTask::query()->where('workspace_id', $draft->workspace_id)->whereIn('client_invoice_line_id', $lineIds)
             ->orderBy('id')->tap(Locks::forUpdate())->get(['id', 'client_project_id', 'completed_at']) as $task) {

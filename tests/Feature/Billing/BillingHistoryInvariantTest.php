@@ -570,6 +570,8 @@ final class BillingHistoryInvariantTest extends TestCase
         // The engagement's project is its own, and the company-wide retainer
         // bills every other, so the overlap guard admits both (#819).
         yield 'monthly, beside a company-wide retainer' => ['company', 'monthly', $monthly];
+        // Mixed cadences bill on the shortest (#820): the one-time item once, on the first draft.
+        yield 'a fee and a monthly charge, beside a company-wide retainer' => ['company', 'one_time+monthly', ['2026-03-10', ...$monthly]];
         // Billed by hand: no cadence generates a fixed fee.
         yield 'a fixed fee, beside a company-wide retainer' => ['company', 'one_time', []];
         // The same retainer written by hand, which no proposal claims.
@@ -632,7 +634,7 @@ final class BillingHistoryInvariantTest extends TestCase
         $request = $requests->submit($company, RequestActor::workspace($owner), new RequestDetails(RequestKind::Feature, 'Synthetic engagement', 'Synthetic body', RequestPriority::Normal, null, null, null));
         $proposal = $requests->draftProposal($request, RequestActor::workspace($owner), $request->lock_version, fn (): ClientProposal => $proposals->create($workspace, $company, null, $owner, [
             'title' => 'Synthetic engagement', 'currency' => 'USD',
-            'items' => [['description' => 'Synthetic engagement charge', 'quantity' => 1, 'unit_amount' => 250000, 'cadence' => $cadence]],
+            'items' => array_map(static fn (string $charged): array => ['description' => 'Synthetic engagement charge', 'quantity' => 1, 'unit_amount' => 250000, 'cadence' => $charged], explode('+', $cadence)),
         ]));
         $proposals->accept($proposals->send($proposal, $owner), null, 'Synthetic Signer', null);
         $agreement = ClientAgreement::query()->where('source_proposal_id', $proposal->id)->sole();
