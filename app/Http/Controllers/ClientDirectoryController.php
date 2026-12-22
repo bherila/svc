@@ -21,6 +21,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Queries\ClientHome\ClientOverviewQuery;
 use App\Queries\ClientHome\OperatorClientHomeQuery;
+use App\Queries\Engagement\UnpricedTimeNotice;
 use App\Services\Access\PortalInvitations;
 use App\Services\AgentApi\AgentClientContactReadService;
 use App\Services\AgentApi\AgentClientReadService;
@@ -676,6 +677,10 @@ class ClientDirectoryController extends Controller
             'files' => $filePage->files,
             'files_next_href' => $filePage->nextHref,
             'files_previous_href' => $filePage->previousHref,
+            // Billable time this agreement cannot price yet, and the link that
+            // opens these terms at the rate (#819).
+            'unpriced_time' => $manages ? app(UnpricedTimeNotice::class)->forAgreement($workspace, $clientCompany, $clientAgreement) : null,
+            'editing_terms' => $request->query('edit') === 'terms',
             'agreement' => $this->agreements->present($clientAgreement, $projectNames->get((int) $clientAgreement->client_project_id)) + [
                 'version' => AgentApiVersion::for($clientAgreement),
                 // Terms the summary has no room for. Hours rather than minutes
@@ -875,6 +880,8 @@ class ClientDirectoryController extends Controller
                 'comment_thread_url' => route('collaboration.comments.index', [$workspace, $clientCompany, 'task', $task->public_id], absolute: false),
             ])->values()->all(),
             'tasks_next_href' => $moreTasks ? route('clients.tasks', [$workspace, $clientCompany, 'project' => $clientProject->public_id]) : null,
+            // Said to who can set the rate: this project's billable time has no price yet (#819).
+            'unpriced_time' => $access->isWorkspaceManager($user, $workspace) ? app(UnpricedTimeNotice::class)->forProject($workspace, $clientCompany, $clientProject) : null,
             // The time sheet opens its log form on this project. Null for a
             // viewer who may read the project but not log time on it, so the
             // page never offers a link the sheet would refuse with a 404.

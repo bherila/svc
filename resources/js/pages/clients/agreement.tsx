@@ -10,6 +10,8 @@ import type { DeferredBacklog } from '@/components/agreements/deferred-backlog';
 import { DeferredBuyDownForm } from '@/components/agreements/deferred-buydown';
 import { OperatorCancellationCard } from '@/components/agreements/operator-cancellation';
 import { PortalCancellationCard } from '@/components/agreements/portal-cancellation';
+import { UnpricedTimeNotice } from '@/components/agreements/unpriced-time-notice';
+import type { UnpricedTime } from '@/components/agreements/unpriced-time-notice';
 import { AttachmentPageLinks } from '@/components/files/attachment-page-links';
 import AttachmentSharingPanel from '@/components/files/attachment-sharing-panel';
 import { ConfirmedAction } from '@/components/shared-projects/participation-panels';
@@ -157,6 +159,8 @@ export default function ClientAgreementDetail({
     deferred_backlog: deferredBacklog,
     operator_cancellation: operatorCancellation = null,
     portal_cancellation: portalCancellation = null,
+    unpriced_time: unpricedTime = null,
+    editing_terms: openAtTerms = false,
 }: {
     company: { id: string; name: string };
     /** Where "back" goes, since the two route families differ. */
@@ -175,8 +179,12 @@ export default function ClientAgreementDetail({
     operator_cancellation?: OperatorCancellation | null;
     /** Ending it from the portal (CAN-3, EDGE-9); null when there is nothing to show. */
     portal_cancellation?: PortalCancellation | null;
+    /** Billable time this agreement cannot price yet; owners and admins only. */
+    unpriced_time?: UnpricedTime | null;
+    /** The link followed asked for the terms form open. */
+    editing_terms?: boolean;
 }) {
-    const [editingTerms, setEditingTerms] = useState(false);
+    const [editingTerms, setEditingTerms] = useState(openAtTerms);
 
     // The commercial terms - term, cadence, rate, retainer, rollover - are the
     // client's own agreement, and the portal already showed them. The rest
@@ -208,6 +216,10 @@ export default function ClientAgreementDetail({
 
                 {actions.activate_enrollment && (
                     <ActivateEnrollment action={actions.activate_enrollment} />
+                )}
+
+                {forOperator && unpricedTime !== null && (
+                    <UnpricedTimeNotice notice={unpricedTime} />
                 )}
 
                 {forOperator && operatorCancellation !== null && (
