@@ -444,7 +444,7 @@ final class AgentOperationCatalog
             $this->tool(
                 'proposals.list',
                 'List proposals',
-                'List authorized proposals with their current version and commercial terms. A sent proposal past its valid-until date reads as expired. Portal members see only sent, accepted, declined or expired proposals within their company and project grants.',
+                'List authorized proposals with their current version and commercial terms. A proposal\'s price is totals_by_cadence, one amount per billing cadence; total_amount adds different cadences together and is not a price. A sent proposal past its valid-until date reads as expired. Portal members see only sent, accepted, declined or expired proposals within their company and project grants.',
                 [AgentMcpReadTools::class, 'proposalsList'],
                 Effect::Read,
                 true,
@@ -453,7 +453,7 @@ final class AgentOperationCatalog
             $this->tool(
                 'proposals.get',
                 'Get proposal',
-                'Read an authorized proposal and current version before sending, accepting, declining or withdrawing it. A sent proposal past its valid-until date reads as expired; a declined one carries the client\'s reason.',
+                'Read an authorized proposal and current version before sending, accepting, declining or withdrawing it. Its price is totals_by_cadence, one amount per billing cadence; total_amount adds different cadences together and is not a price. A sent proposal past its valid-until date reads as expired; a declined one carries the client\'s reason.',
                 [AgentMcpReadTools::class, 'proposalsGet'],
                 Effect::Read,
                 true,

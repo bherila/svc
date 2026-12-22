@@ -30,4 +30,39 @@ enum ChargeCadence: string
             self::OneTime => null,
         };
     }
+
+    /**
+     * The order prices are read in: what is paid once, then what recurs, the
+     * shortest period first.
+     *
+     * @return non-empty-list<self>
+     */
+    public static function inReadingOrder(): array
+    {
+        return [self::OneTime, ...array_filter(self::cases(), static fn (self $cadence): bool => $cadence->monthsInPeriod() !== null)];
+    }
+
+    /** What follows an amount: "$500.00 per month". */
+    public function priceLabel(): string
+    {
+        return match ($this) {
+            self::OneTime => 'one-time',
+            self::Monthly => 'per month',
+            self::Quarterly => 'per quarter',
+            self::SemiAnnual => 'every six months',
+            self::Annual => 'per year',
+        };
+    }
+
+    /** What a person picks when they say how an item bills. */
+    public function choiceLabel(): string
+    {
+        return match ($this) {
+            self::OneTime => 'Fixed fee, once',
+            self::Monthly => 'Monthly',
+            self::Quarterly => 'Quarterly',
+            self::SemiAnnual => 'Every six months',
+            self::Annual => 'Yearly',
+        };
+    }
 }

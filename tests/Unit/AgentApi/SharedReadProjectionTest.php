@@ -82,7 +82,8 @@ final class SharedReadProjectionTest extends TestCase
         DB::enableQueryLog();
         DB::flushQueryLog();
 
-        $this->assertSame(['id' => 'synthetic-proposal-id', 'title' => 'Synthetic fractional proposal', 'status' => 'sent', 'total_amount' => 2813, 'currency' => 'USD'], AgentProposalPresenter::summary($proposal, '2026-11-15'));
+        $this->assertSame(['id' => 'synthetic-proposal-id', 'title' => 'Synthetic fractional proposal', 'status' => 'sent',
+            'totals_by_cadence' => [['cadence' => 'one_time', 'label' => 'one-time', 'amount' => 2813]], 'total_amount' => 2813, 'currency' => 'USD'], AgentProposalPresenter::summary($proposal, '2026-11-15'));
         $this->assertSame(['summary' => 'Synthetic scope', 'terms' => 'Synthetic terms', 'valid_until' => '2026-11-15'], array_intersect_key(AgentProposalPresenter::details($proposal, '2026-11-15'), array_flip(['summary', 'terms', 'valid_until'])));
         $this->assertSame(['id' => 'synthetic-item-id', 'description' => 'Synthetic fractional work', 'quantity' => '1.125', 'unit_amount' => 2500, 'cadence' => 'one_time'], AgentProposalPresenter::item($item));
         $this->assertSame('1.125', AgentProposalPresenter::item($item)['quantity']);

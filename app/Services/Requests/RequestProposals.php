@@ -5,7 +5,6 @@ namespace App\Services\Requests;
 use App\Models\ClientCompany;
 use App\Models\ClientProject;
 use App\Models\ClientProposal;
-use App\Models\ClientProposalItem;
 use App\Models\ClientRequest;
 use App\Models\User;
 use App\Models\Workspace;
@@ -20,7 +19,6 @@ use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Billing\ChargeCadence;
 use App\Support\Engagement\ProposalStatus;
 use App\Support\Requests\RequestSide;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -161,7 +159,6 @@ final class RequestProposals
 
         return [
             ...$this->facts($proposal),
-            'billing' => self::billing($proposal),
             'url' => $url,
             'send' => $manager && $standing === ProposalStatus::Draft ? [
                 'url' => route('agent-api.v1.proposals.send', [$viewer->workspace, $proposal->public_id], absolute: false),
@@ -187,7 +184,7 @@ final class RequestProposals
             return null;
         }
 
-        return [...$this->facts($proposal), 'web_url' => $url === null ? null : url($url)];
+        return [...$this->facts($proposal), 'total_amount' => $proposal->totals()->combined(), 'web_url' => $url === null ? null : url($url)];
     }
 
     /** Whether the request already has a proposal out: a draft, or one the client may still answer. */
@@ -199,52 +196,32 @@ final class RequestProposals
     }
 
     /**
-     * What each billing cadence of the proposal comes to, priced by the
-     * proposal's own arithmetic: "Fixed fee" for what is charged once.
+     * What the draft form offers: how many items one proposal takes, and the
+     * cadences an item may bill on, with the words for choosing one and for
+     * reading its total.
      *
-     * @return list<array{label: string, amount: int}>
+     * @return array{max: int, cadences: list<array{value: string, label: string, price_label: string}>}
      */
-    public static function billing(ClientProposal $proposal): array
+    public static function itemOptions(): array
     {
-        /** @var array<string, Collection<int, ClientProposalItem>> $byCadence */
-        $byCadence = [];
-        foreach ($proposal->items as $item) {
-            $cadence = ChargeCadence::tryFrom((string) $item->cadence) ?? ChargeCadence::OneTime;
-            $byCadence[$cadence->value] ??= new Collection;
-            $byCadence[$cadence->value]->push($item);
-        }
-
-        $lines = [];
-        foreach (ChargeCadence::cases() as $cadence) {
-            if (! isset($byCadence[$cadence->value])) {
-                continue;
-            }
-            $part = (clone $proposal)->setRelation('items', $byCadence[$cadence->value]);
-            $lines[] = ['label' => self::cadenceLabel($cadence), 'amount' => $part->totalAmount()];
-        }
-
-        return $lines;
+        return [
+            'max' => self::ITEMS_MAX,
+            'cadences' => array_map(static fn (ChargeCadence $cadence): array => [
+                'value' => $cadence->value,
+                'label' => $cadence->choiceLabel(),
+                'price_label' => $cadence->priceLabel(),
+            ], ChargeCadence::inReadingOrder()),
+        ];
     }
 
-    public static function cadenceLabel(ChargeCadence $cadence): string
-    {
-        return match ($cadence) {
-            ChargeCadence::OneTime => 'Fixed fee',
-            ChargeCadence::Monthly => 'Monthly',
-            ChargeCadence::Quarterly => 'Quarterly',
-            ChargeCadence::SemiAnnual => 'Every six months',
-            ChargeCadence::Annual => 'Yearly',
-        };
-    }
-
-    /** @return array{id: string, title: string, status: string, total_amount: int, currency: string, valid_until: string|null, sent_at: string|null, accepted_at: string|null, declined_at: string|null, decline_reason: string|null} */
+    /** @return array{id: string, title: string, status: string, totals_by_cadence: list<array{cadence: string, label: string, amount: int}>, currency: string, valid_until: string|null, sent_at: string|null, accepted_at: string|null, declined_at: string|null, decline_reason: string|null} */
     private function facts(ClientProposal $proposal): array
     {
         return [
             'id' => $proposal->public_id,
             'title' => $proposal->title,
             'status' => $this->expiry->standing($proposal)->value,
-            'total_amount' => $proposal->totalAmount(),
+            'totals_by_cadence' => $proposal->totals()->toArray(),
             'currency' => $proposal->currency,
             'valid_until' => $proposal->valid_until?->toDateString(),
             'sent_at' => $proposal->sent_at?->toIso8601ZuluString(),

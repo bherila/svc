@@ -37,6 +37,117 @@ async function shoot(page, options) {
     return page.screenshot(options);
 }
 
+/**
+ * The approve dialog's draft form with several items, oversized text and every
+ * row's errors: it scrolls inside the window, and nothing in it runs sideways.
+ */
+async function checkProposalDraft(page, dialog, width) {
+    await dialog
+        .getByRole('radio', { name: 'New engagement — send a proposal' })
+        .click();
+    const item = (number) =>
+        dialog.getByRole('group', { name: `Item ${number}`, exact: true });
+    const rows = [
+        ['SyntheticUnbrokenItem'.repeat(12), '1', '9000000000', null],
+        ['Synthetic support', '1.125', '9000000000', 'Every six months'],
+        ['Synthetic hosting', '1', '499.99', 'Monthly'],
+    ];
+
+    for (const [index, [description, quantity, price, billing]] of [
+        ...rows.entries(),
+    ]) {
+        if (index > 0) {
+            await dialog
+                .getByRole('button', { name: 'Add item', exact: true })
+                .click();
+            await expect(
+                item(index + 1).getByLabel('Description'),
+            ).toBeFocused();
+        }
+
+        const row = item(index + 1);
+        await row.getByLabel('Description').fill(description);
+        await row.getByLabel('Quantity').fill(quantity);
+        await row.getByLabel('Price each (USD)').fill(price);
+
+        if (billing !== null) {
+            await row.getByRole('combobox', { name: 'Billing' }).click();
+            await page.getByRole('option', { name: billing }).click();
+            await expect(row.getByRole('combobox')).toContainText(billing);
+        }
+    }
+
+    const total = dialog.getByRole('status', { name: 'Proposal total' });
+    await expect(total.getByRole('listitem')).toHaveText([
+        '$9,000,000,000.00 one-time',
+        '$499.99 per month',
+        '$10,125,000,000.00 every six months',
+    ]);
+
+    const fits = async (state) => {
+        // The browser applies a new window height to dvh a frame or more later.
+        await expect
+            .poll(() =>
+                dialog.evaluate(
+                    (element) =>
+                        element.getBoundingClientRect().height <= innerHeight,
+                ),
+            )
+            .toBe(true);
+        const box = await dialog.evaluate((element) => ({
+            scroll: element.scrollWidth,
+            client: element.clientWidth,
+            left: element.getBoundingClientRect().left,
+            right: element.getBoundingClientRect().right,
+            top: element.getBoundingClientRect().top,
+            bottom: element.getBoundingClientRect().bottom,
+            document: document.documentElement.scrollWidth,
+            height: innerHeight,
+        }));
+        const name = `draft form (${state}) at ${width}`;
+        expect(box.scroll, `${name} runs sideways`).toBeLessThanOrEqual(
+            box.client,
+        );
+        expect(box.left, `${name} left edge`).toBeGreaterThanOrEqual(0);
+        expect(box.right, `${name} right edge`).toBeLessThanOrEqual(width);
+        expect(box.top, `${name} top edge`).toBeGreaterThanOrEqual(0);
+        expect(box.bottom, `${name} bottom edge`).toBeLessThanOrEqual(
+            box.height,
+        );
+        expect(box.document, `${name} page`).toBeLessThanOrEqual(width);
+    };
+    // A tall window shows the whole form in one picture; the checks also run at a laptop's height.
+    const shootWhole = async (name) => {
+        await page.setViewportSize({ width, height: 2000 });
+        await fits(name);
+        await shoot(page, {
+            animations: 'disabled',
+            path: path.join(artifacts, `${name}-${width}.png`),
+        });
+        await page.setViewportSize({ width, height: 1080 });
+    };
+    await shootWhole('proposal-draft');
+
+    await page.setViewportSize({ width, height: 700 });
+    await fits('short window');
+    const submit = dialog.getByRole('button', { name: 'Draft proposal' });
+    await submit.scrollIntoViewIfNeeded();
+    await expect(submit).toBeInViewport();
+    await page.setViewportSize({ width, height: 1080 });
+
+    await item(2).getByLabel('Description').fill('');
+    await item(2).getByLabel('Quantity').fill('0');
+    await item(3).getByLabel('Price each (USD)').fill('');
+    await submit.click();
+    await expect(item(2).getByLabel('Description')).toBeFocused();
+    await expect(dialog.getByRole('alert')).toHaveCount(3);
+    await shootWhole('proposal-draft-errors');
+
+    await item(2).getByRole('button', { name: 'Remove item 2' }).click();
+    await expect(item(2).getByLabel('Description')).toBeFocused();
+    await expect(dialog.getByRole('alert')).toHaveCount(1);
+}
+
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 if (existsSync(path.join(root, 'public/hot'))) {
@@ -69,6 +180,7 @@ const SCREENS = [
     {
         key: 'operator_proposal',
         portal: false,
+        mixed: true,
         proposal: true,
         confirm: 'Withdraw proposal',
     },
@@ -76,15 +188,21 @@ const SCREENS = [
     {
         key: 'operator_proposal_page',
         portal: false,
+        mixed: true,
         confirm: 'Withdraw proposal',
     },
     { key: 'operator_declined_page', portal: false },
-    { key: 'client_agreements', portal: false },
+    { key: 'client_agreements', portal: false, mixed: true },
     { key: 'portal_index', portal: true },
     { key: 'portal_create', portal: true },
     { key: 'portal_show', portal: true, unfinished: true },
-    { key: 'portal_proposal', portal: true, proposal: true },
-    { key: 'portal_proposal_page', portal: true, confirm: 'Decline proposal' },
+    { key: 'portal_proposal', portal: true, mixed: true, proposal: true },
+    {
+        key: 'portal_proposal_page',
+        portal: true,
+        mixed: true,
+        confirm: 'Decline proposal',
+    },
     { key: 'portal_declined_page', portal: true },
 ];
 
@@ -253,6 +371,17 @@ $app->handleRequest(Illuminate\\Http\\Request::capture());
                 ).toBeVisible();
             }
 
+            // The proposal that mixes cadences shows each amount, never their sum.
+            if (screen.mixed) {
+                for (const amount of fixture.mixed_amounts) {
+                    await expect(page.getByText(amount).first()).toBeVisible();
+                }
+
+                await expect(page.locator('main')).not.toContainText(
+                    fixture.mixed_sum,
+                );
+            }
+
             // The act a proposal can fall through by asks before it posts.
             if (screen.confirm) {
                 await page
@@ -305,6 +434,7 @@ $app->handleRequest(Illuminate\\Http\\Request::capture());
                     animations: 'disabled',
                     path: path.join(artifacts, `approve-dialog-${width}.png`),
                 });
+                await checkProposalDraft(page, dialog, width);
                 await page.keyboard.press('Escape');
                 await expect(dialog).toHaveCount(0);
             }

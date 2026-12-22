@@ -28,7 +28,9 @@ final class AgentProposalPresenter
             throw new LogicException('Load the scoped proposal items before presenting a proposal.');
         }
 
-        return self::identity($proposal, $today) + ['total_amount' => $proposal->totalAmount(), 'currency' => $proposal->currency];
+        $totals = $proposal->totals();
+
+        return self::identity($proposal, $today) + ['totals_by_cadence' => $totals->toArray(), 'total_amount' => $totals->combined(), 'currency' => $proposal->currency];
     }
 
     /** @return array<string, mixed> */

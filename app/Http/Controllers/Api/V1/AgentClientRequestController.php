@@ -209,6 +209,12 @@ final class AgentClientRequestController extends Controller
             'items.*.quantity' => ['required', 'numeric', 'gt:0', 'max:10000'],
             'items.*.unit_amount' => ['required', 'integer', 'min:0', 'max:900000000000'],
             'items.*.cadence' => ['required', 'string', Rule::enum(ChargeCadence::class)],
+        ], [], [
+            // The draft form shows a refusal under its field: "The quantity field...", not "The items.0.quantity field...".
+            'items.*.description' => 'description',
+            'items.*.quantity' => 'quantity',
+            'items.*.unit_amount' => 'unit amount',
+            'items.*.cadence' => 'cadence',
         ]);
 
         $this->mutations->run($mutation->user, $workspace, $mutation->oauthClientId, 'requests.proposal.draft', $mutation->idempotencyKey,

@@ -63,7 +63,8 @@ final class AgentProposalApiTest extends TestCase
         $this->schema('proposals.create', $created->json());
         $id = $created->json('data.id');
         $version = $created->json('data.version');
-        $created->assertJsonPath('data.status', 'draft')->assertJsonPath('data.total_amount', 1875)->assertJsonPath('data.project_id', $project->public_id);
+        $created->assertJsonPath('data.status', 'draft')->assertJsonPath('data.total_amount', 1875)
+            ->assertJsonPath('data.totals_by_cadence', [['cadence' => 'monthly', 'label' => 'per month', 'amount' => 1875]])->assertJsonPath('data.project_id', $project->public_id);
         $this->postJson($this->url($workspace), $body)->assertCreated()->assertJsonPath('data.id', $id);
         $this->assertDatabaseCount('client_proposals', 1);
         $changed = $body;
