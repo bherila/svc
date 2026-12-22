@@ -136,7 +136,8 @@ final class ProposalHourlyRateTest extends TestCase
 
         $this->agreement(['hourly_rate_amount' => 17500]);
         $this->draft(['hourly_rate_amount' => 20000]);
-        $this->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page->where('proposal_rate', 17500)->where('proposals.0.hourly_rate_amount', 20000));
+        $this->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('proposal_rate', 17500)->where('proposals.0.title', 'Synthetic proposal')->where('proposals.0.hourly_rate_amount', 20000));
 
         $member = User::factory()->create();
         $this->workspace->memberships()->create(['user_id' => $member->id, 'role' => 'member']);
