@@ -9,6 +9,7 @@ use App\Models\ClientStripePaymentMethod;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Billing\Autopay\AutopayConsentService;
+use App\Services\Billing\Autopay\AutopayReader;
 use App\Support\Billing\Autopay\AutopayActorRole;
 use App\Support\Billing\Autopay\AutopayConsentRequest;
 use App\Support\Billing\Autopay\AutopayWording;
@@ -152,11 +153,15 @@ trait BuildsAutopay
     protected function turnAutopayOn(Workspace $workspace, ClientCompany $company, User $contact, int $limit = 500_000): void
     {
         $service = app(AutopayConsentService::class);
+        // The client agrees to the words shown, which name the card on file.
+        $reader = app(AutopayReader::class);
+        $method = $reader->defaultMethod($workspace->id, $company->id);
+        $label = $method === null ? 'Visa ending 4242' : $reader->methodLabel($method);
         $service->turnOn($workspace, $company, new AutopayConsentRequest(
             AutopayActorRole::Client,
             $contact,
             $limit,
-            wording: AutopayWording::authorization($workspace->name, $company->name, 'Visa ending 4242', $limit, 'USD'),
+            wording: AutopayWording::authorization($workspace->name, $company->name, $label, $limit, 'USD'),
         ));
     }
 }

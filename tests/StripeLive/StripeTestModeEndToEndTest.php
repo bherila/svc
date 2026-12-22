@@ -9,7 +9,9 @@ use App\Models\ClientStripePaymentMethod;
 use App\Models\InvoiceAutopayAttempt;
 use App\Models\Workspace;
 use App\Models\WorkspacePaymentConnection;
+use App\Services\Billing\InvoiceLifecycleService;
 use App\Services\Billing\PortalPaymentMethodService;
+use App\Services\Billing\StripePaymentIntentService;
 use App\Support\Billing\Autopay\AutopayAttemptState;
 use App\Support\Billing\PaymentMethods\SavedMethodType;
 use Illuminate\Support\Facades\DB;
@@ -174,6 +176,37 @@ final class StripeTestModeEndToEndTest extends StripeLiveTestCase
         $this->replayStripeEvents([$customerId, $methodId], ['payment_method.attached', 'payment_method.detached']);
         $this->assertSame(0, ClientStripePaymentMethod::query()->where('workspace_id', $workspace->id)->count());
         $this->assertNull($company->fresh()->autopay_enabled_at);
+    }
+
+    /**
+     * A client who leaves the card form comes back to the same intent, also
+     * after walking away from a 3-D Secure check, and pays it once. When the
+     * balance has moved since, the old intent is canceled at Stripe.
+     */
+    public function test_a_card_form_left_unpaid_can_be_finished_or_replaced(): void
+    {
+        [$workspace, , $company] = $this->tenant();
+        $invoice = $this->dueInvoice($workspace, $company, 5_000);
+        $service = app(StripePaymentIntentService::class);
+        $open = fn (string $visit): array => $service->create($invoice->fresh(), $workspace, null, 'e2e-'.$this->runId.'-'.$visit);
+
+        $first = $open('first');
+        $id = $first['payment_intent_id'];
+        $this->assertSame([$id, $first['client_secret']], [$open('second')['payment_intent_id'], $open('third')['client_secret']]);
+
+        $confirm = ['payment_method' => 'pm_card_authenticationRequired', 'return_url' => 'https://portal.example.test/invoice'];
+        $this->assertSame('requires_action', $this->stripe->paymentIntents->confirm($id, $confirm)->status);
+        $this->assertSame($id, $open('after-3ds')['payment_intent_id']);
+
+        app(InvoiceLifecycleService::class)->applyPayment($invoice->fresh(), ['amount' => 2_000, 'currency' => 'USD', 'method' => 'check', 'status' => 'succeeded'], $workspace);
+        $replacement = $open('after-check');
+        $this->assertNotSame($id, $replacement['payment_intent_id']);
+        $this->assertSame('canceled', $this->stripe->paymentIntents->retrieve($id)->status);
+
+        $paid = $this->stripe->paymentIntents->confirm($replacement['payment_intent_id'], [...$confirm, 'payment_method' => 'pm_card_visa']);
+        $this->assertSame(['succeeded', 3_000], [$paid->status, $paid->amount]);
+        $this->replayStripeEvents([$id, $replacement['payment_intent_id']], ['payment_intent.canceled', 'payment_intent.succeeded']);
+        $this->assertSame(['paid', 0], [$invoice->fresh()->status, $invoice->fresh()->balance_amount]);
     }
 
     /** @return array<string, array{0: string}> */

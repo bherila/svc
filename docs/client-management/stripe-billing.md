@@ -49,6 +49,18 @@ sequenceDiagram
 - Failed online payment attempts are surfaced on the invoice payment panel.
 - Saved methods are scoped to a client company. A contact with company-wide portal access can add a card or US bank account on the Billing page (see below), mark one default, or remove one.
 
+### A card form left unpaid
+
+Opening the card form creates a PaymentIntent and a `pending` payment that reserves the balance, so two tabs cannot each charge it. `StripePaymentIntentService` decides what a later visit gets by reading that intent from Stripe:
+
+| The intent is | The client gets |
+| --- | --- |
+| waiting for a card, a confirmation or a 3-D Secure check, for the amount still owed | the same intent again: it can succeed only once, whichever tab confirms it |
+| waiting in the same way, for more than is now owed | a new intent, once Stripe has canceled the old one |
+| processing, succeeded, waiting for bank micro-deposits, an autopay charge, or not readable with the workspace's key | "A pending payment already reserves the remaining invoice balance." |
+
+Until the client pays or the payment is canceled it stays `pending`, so autopay skips that invoice and it cannot be voided.
+
 ### Managing saved methods in the portal
 
 `/portal/{company}/billing` is where a client keeps the methods autopay charges. Who may: the contacts who may consent to autopay (`PortalAutopayAuthority`); the server sends finished URLs or null. All Stripe calls use the workspace's own connection, are made outside database transactions, and are recorded locally afterwards through `StripePaymentMethodService`, the service the webhook uses, so the webhook for the same change is a no-op.
