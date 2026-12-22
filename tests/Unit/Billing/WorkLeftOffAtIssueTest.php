@@ -26,6 +26,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /** Work that becomes billable between a draft and its issue is billed once, by a later draft (#824). */
+#[CoversClass(LateWork::class)]
 #[CoversClass(WorkLeftOffAtIssue::class)]
 #[CoversClass(TimeLeftOffInvoicesAudit::class)]
 final class WorkLeftOffAtIssueTest extends TestCase
