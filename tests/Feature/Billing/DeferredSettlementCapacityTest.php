@@ -21,6 +21,7 @@ use App\Services\Billing\DraftInvoiceTimeRegenerator;
 use App\Services\Billing\InterimOverageGenerator;
 use App\Services\Billing\InvoiceLedgerBuilder;
 use App\Services\Billing\InvoiceLineComposer;
+use App\Services\Billing\ProjectWorkOwnershipReader;
 use App\Services\Billing\RolloverCalculator;
 use App\Support\AgentApi\AgentApiScopes;
 use App\Support\Billing\DeferredBuyDownRequest;
@@ -251,7 +252,7 @@ final class DeferredSettlementCapacityTest extends TestCase
                 app(AgentReadService::class)->summary($this->user, $this->workspace, fn (string $scope): bool => $scope === AgentApiScopes::TIME_READ),
             ],
             'directory' => (new ReflectionMethod(ClientDirectoryController::class, 'usedMinutes'))->invoke(app(ClientDirectoryController::class), $this->workspace, [
-                $this->company->id => ['start' => '2026-01-01', 'end' => '2026-01-31', 'projects' => [$this->project->id]],
+                $this->company->id => ['start' => '2026-01-01', 'end' => '2026-01-31', 'projects' => [$this->project->id], 'work' => app(ProjectWorkOwnershipReader::class)->scopeOf($this->agreement)],
             ]),
             'interim' => $this->invoiceSnapshot(app(InterimOverageGenerator::class)->generateInterimOverageInvoice($this->company, Carbon::parse('2026-01-01'), $this->agreement)),
             'regenerator' => $this->regenerateSnapshot(),
