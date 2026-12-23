@@ -11,6 +11,7 @@ use App\Services\Billing\Balances\CreditJournal;
 use App\Services\Payments\StripeEventRoute;
 use App\Support\Billing\InvoicePaymentStatus;
 use App\Support\Billing\PaymentMethods\SavedMethodType;
+use App\Support\Billing\RetryableConflict;
 use App\Support\Billing\StripeCustomerDefault;
 use App\Support\Billing\StripeDefaultBasis;
 use App\Support\Billing\StripeEventMustBeRetried;
@@ -19,6 +20,7 @@ use App\Support\Billing\StripePayoutFacts;
 use App\Support\Billing\StripeRefundStatus;
 use App\Support\Concurrency\Locks;
 use App\Support\WorkspaceClock;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -32,6 +34,9 @@ final class StripeWebhookService
     private const int REFUND_MAX_PAGES = 100;
 
     private const int REFUND_PAGE_SIZE = 100;
+
+    /** How often one delivery is tried against other writes to the same client before Stripe is asked to send it again. */
+    private const int CONFLICT_ATTEMPTS = 3;
 
     /**
      * Events that report a change to one refund. `charge.refund.updated` is
@@ -149,12 +154,12 @@ final class StripeWebhookService
 
         try {
             if (in_array((string) $event->type, self::PAYOUT_EVENTS, true)) {
-                return $this->handlePayout($event, $object, $ledger);
+                return $this->againstCurrentState($ledger, fn (): bool => $this->handlePayout($event, $object, $ledger));
             }
             if (in_array((string) $event->type, self::DISPUTE_EVENTS, true)) {
-                return $this->handleDispute($event, $object, $ledger);
+                return $this->againstCurrentState($ledger, fn (): bool => $this->handleDispute($event, $object, $ledger));
             }
-            $processed = $this->handle($event, $object, $ledger);
+            $processed = $this->againstCurrentState($ledger, fn (): bool => $this->handle($event, $object, $ledger));
         } catch (StripeEventOutsideConnection) {
             // The event names a record of a workspace that is not connected to
             // the account it came from. Nothing was written (the handler's
@@ -185,6 +190,32 @@ final class StripeWebhookService
         }
 
         return $processed;
+    }
+
+    /**
+     * Handle an event, again when another write to the same client got in the
+     * way. Nothing was written then, and the event is not wrong: recording it
+     * as failed would lose it for good, a payment Stripe collected included.
+     * One that keeps meeting other writes stays `received`, and Stripe is asked
+     * to deliver it again.
+     *
+     * @param  Closure(): bool  $handle
+     *
+     * @throws StripeEventMustBeRetried
+     */
+    private function againstCurrentState(ClientStripeEvent $ledger, Closure $handle): bool
+    {
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                return $handle();
+            } catch (RetryableConflict $conflict) {
+                if ($attempt >= self::CONFLICT_ATTEMPTS) {
+                    throw new StripeEventMustBeRetried('The client\'s billing kept changing while the event was applied; retry the event.', previous: $conflict);
+                }
+                // Drop what the rolled-back attempt set on it.
+                $ledger->refresh();
+            }
+        }
     }
 
     /**

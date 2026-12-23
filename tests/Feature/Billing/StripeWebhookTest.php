@@ -18,6 +18,7 @@ use App\Services\Payments\StripeEventRoute;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Billing\PaymentVersionChanged;
 use App\Support\Finance\ReconciliationReviewReason;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
@@ -86,6 +87,61 @@ class StripeWebhookTest extends TestCase
         $this->assertSame('paid', $invoice->fresh()->status);
         $this->assertSame(1, ClientCompanyActivity::query()->where('action', 'invoice.payment_received')->count());
         $this->assertSame(1, ClientCompanyActivity::query()->where('action', 'invoice.marked_paid')->count());
+    }
+
+    /** Another write to the same client gets in the way of the next `$attempts` tries: it lands between the locked and the plain read. */
+    private function overtake(int $attempts): void
+    {
+        DB::listen(static function (QueryExecuted $query) use (&$attempts): void {
+            // MariaDB quotes names with backticks, SQLite with double quotes.
+            $sql = str_replace(['"', '`'], '', $query->sql);
+            if ($attempts > 0 && str_starts_with($sql, 'select * from client_companies')) {
+                DB::table('client_companies')->increment('credit_revision');
+            } elseif (str_starts_with($sql, 'select credit_revision')) {
+                $attempts--;
+            }
+        });
+    }
+
+    /** @return array{0: ClientInvoice, 1: string} an invoice with its card form open, and the event that it was paid */
+    private function paidAtStripe(): array
+    {
+        [, $workspace, $company] = $this->tenant();
+        $service = app(InvoiceLifecycleService::class);
+        $invoice = $service->createDraft($workspace, $company, [
+            'invoice_number' => 'INV-WEBHOOK-RACE', 'currency' => 'USD', 'issue_date' => '2026-08-15', 'due_date' => '2026-09-14',
+        ], [['type' => 'service', 'description' => 'Synthetic', 'quantity' => '1', 'unit_amount' => 1000, 'tax_amount' => 0]]);
+        $service->issue($invoice, $workspace);
+        $service->applyPayment($invoice->refresh(), ['amount' => 1000, 'currency' => 'USD', 'method' => 'stripe', 'status' => 'pending', 'provider' => 'stripe', 'provider_payment_identifier' => 'pi_synthetic_billing'], $workspace);
+
+        return [$invoice, $this->payload($invoice->public_id, $workspace->public_id)];
+    }
+
+    public function test_a_payment_overtaken_by_another_change_to_the_client_is_still_recorded(): void
+    {
+        [$invoice, $payload] = $this->paidAtStripe();
+        $this->overtake(2);
+
+        $this->webhookPost($payload, $this->signature($payload))->assertOk()->assertJsonPath('duplicate', false);
+
+        $this->assertSame('paid', $invoice->fresh()->status);
+        $this->assertDatabaseCount('client_invoice_payments', 1);
+        $this->assertDatabaseHas('client_stripe_events', ['status' => 'processed', 'workspace_id' => $invoice->workspace_id, 'error_summary' => null]);
+    }
+
+    public function test_a_payment_that_keeps_being_overtaken_is_left_for_stripe_to_deliver_again(): void
+    {
+        [$invoice, $payload] = $this->paidAtStripe();
+        $this->overtake(3);
+
+        $this->webhookPost($payload, $this->signature($payload))->assertStatus(503);
+        $this->assertSame('issued', $invoice->fresh()->status);
+        $this->assertDatabaseHas('client_invoice_payments', ['status' => 'pending']);
+        $this->assertDatabaseHas('client_stripe_events', ['status' => 'received', 'processed_at' => null]);
+
+        $this->webhookPost($payload, $this->signature($payload))->assertOk()->assertJsonPath('duplicate', false);
+        $this->assertSame('paid', $invoice->fresh()->status);
+        $this->assertDatabaseCount('client_invoice_payments', 1);
     }
 
     public function test_signed_success_event_cannot_cross_workspace_scope_with_crafted_metadata(): void
