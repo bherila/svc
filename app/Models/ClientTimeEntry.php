@@ -560,7 +560,7 @@ class ClientTimeEntry extends Model implements WorkspaceOwned
      * @param  Builder<self>  $query
      * @return Builder<self>
      */
-    public function scopeReleasedByGeneration(Builder $query): Builder
+    protected function scopeReleasedByGeneration(Builder $query): Builder
     {
         return $query->notHeldForDispute()
             ->where('status', 'draft')
