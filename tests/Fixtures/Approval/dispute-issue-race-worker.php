@@ -61,8 +61,10 @@ try {
     // happen.
     if ($input['mode'] === 'dispute') {
         // The session the test watches for a lock wait: evidence that the
-        // dispute is blocked by the issue, rather than merely slow.
-        if (file_put_contents($input['session'], (string) DB::selectOne('select connection_id() as id')->id) === false) {
+        // dispute is blocked by the issue, rather than merely slow. Renamed
+        // into place, or the test may read the file before its id is in it.
+        $temporary = $input['session'].'.tmp';
+        if (file_put_contents($temporary, (string) DB::selectOne('select connection_id() as id')->id) === false || ! rename($temporary, $input['session'])) {
             exit(3);
         }
         DB::transaction(static function () use ($workspace, $input): void {
