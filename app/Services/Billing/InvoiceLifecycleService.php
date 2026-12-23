@@ -2901,11 +2901,14 @@ final class InvoiceLifecycleService
             ->whereIn('client_invoice_line_id', $lineIds)
             ->pluck('client_time_entry_id');
         if ($entryIds->isNotEmpty()) {
-            ClientTimeEntry::query()
+            $released = ClientTimeEntry::query()
                 ->whereIn('id', $entryIds)
                 ->where('workspace_id', $workspaceId)
                 ->tap(Locks::forUpdate())
                 ->get();
+            if (InvoiceKind::tryFrom($invoice->invoiceKindValue())?->releasesTimeAsNewWork() === true) {
+                app(BillingEligibilityOrder::class)->recordReleased($released);
+            }
             ClientTimeEntry::query()
                 ->whereIn('id', $entryIds)
                 ->where('workspace_id', $workspaceId)

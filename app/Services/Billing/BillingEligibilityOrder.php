@@ -99,6 +99,25 @@ final class BillingEligibilityOrder
         $entry->syncOriginalAttribute('billing_eligibility_event_id');
     }
 
+    /**
+     * Time a hand-made or interim invoice has given up, billable from now: its own
+     * period may have been invoiced while it was held elsewhere, and work older
+     * than that issue goes on no later invoice. The caller holds each row's lock.
+     *
+     * A row with no event is left without one, as it is everywhere: it was imported,
+     * and may have been billed where it came from.
+     *
+     * @param  iterable<ClientTimeEntry>  $entries
+     */
+    public function recordReleased(iterable $entries): void
+    {
+        foreach ($entries as $entry) {
+            if ($entry->billing_eligibility_event_id !== null && $entry->is_billable && ! $entry->is_deferred) {
+                $this->recordEntry($entry);
+            }
+        }
+    }
+
     /** TransactionCommitting: no business or parent locks may follow this phase. */
     public function committing(Connection $connection): void
     {

@@ -16,6 +16,7 @@ use App\Services\Billing\BillingEligibilityOrder;
 use App\Services\Billing\ClientInvoicingService;
 use App\Services\Billing\CreditPurchase;
 use App\Services\Billing\DeferredBuyDownAction;
+use App\Services\Billing\InvoiceFromTimeService;
 use App\Services\Billing\InvoiceLifecycleService;
 use App\Services\Billing\OverpaymentCreditService;
 use App\Services\Engagement\AgreementWorkflow;
@@ -48,8 +49,8 @@ use Throwable;
  * hand-written histories. Every bug the reviews of #655 found was an ordering
  * nobody had written down, so this test writes the orderings by seeded chance:
  * logging, deferring, generating, disputing, answering, writing off, issuing,
- * regenerating, voiding, reopening and buying down, in any order, with a
- * dispute's rebuild sometimes lost, on five agreement shapes and on two pairs of
+ * regenerating, voiding, reopening, buying down, and invoicing an hour by hand
+ * and discarding that draft, in any order, with a dispute's rebuild sometimes lost, on five agreement shapes and on two pairs of
  * a company-wide agreement and one project's own (#819). A refusal is a legal
  * outcome of a step. Breaking one of these is not:
  *
@@ -266,6 +267,14 @@ abstract class BillingHistorySequenceCase extends TestCase
         }
 
         $drafts = $this->invoices(InvoiceStatus::Draft->value);
+        $byHand = $drafts->filter(fn (ClientInvoice $draft): bool => $draft->invoice_kind === InvoiceKind::AdHoc->value);
+        $selectable = $open->filter(fn (ClientTimeEntry $entry): bool => $entry->status === 'approved' && ! $entry->is_deferred && ! $entry->invoiceLines()->exists());
+        if ($selectable->isNotEmpty()) {
+            $operations['invoice an hour by hand'] = fn (): string => $this->invoiceByHand($this->pick($selectable));
+        }
+        if ($byHand->isNotEmpty()) {
+            $operations['discard a hand-made draft'] = fn (): string => $this->discardByHand($this->pick($byHand));
+        }
         if ($drafts->isNotEmpty()) {
             $operations['issue'] = fn (): string => $this->issue($this->pick($drafts));
             $generated = $drafts->filter(fn (ClientInvoice $draft): bool => $this->isRegenerable($draft));
@@ -606,6 +615,22 @@ abstract class BillingHistorySequenceCase extends TestCase
             ->exists();
     }
 
+    private function invoiceByHand(ClientTimeEntry $entry): string
+    {
+        $invoice = app(InvoiceFromTimeService::class)->create($this->workspace, $this->company, ['currency' => 'USD'], [$entry->public_id]);
+
+        return "row {$entry->id}, {$entry->minutes}m on {$entry->worked_on->toDateString()}, on #{$invoice->id}";
+    }
+
+    /** Its hour's own period may have been invoiced in the meantime; close-out finds out whether anything still bills it. */
+    private function discardByHand(ClientInvoice $draft): string
+    {
+        app(InvoiceLifecycleService::class)->discardDraft($draft->fresh() ?? $draft, $this->workspace, 'Synthetic discard');
+        $this->markDraftsBehind();
+
+        return "#{$draft->id}";
+    }
+
     private function buyDown(?ClientInvoice $target): string
     {
         $billing = app(DeferredBuyDownAction::class);
@@ -633,6 +658,12 @@ abstract class BillingHistorySequenceCase extends TestCase
         }
         $this->generateTheRest();
         $this->issueEverything();
+
+        // Every period is invoiced and none took what a hand-made draft held:
+        // discarding it now leaves its hours to the period below.
+        foreach ($this->invoices(InvoiceStatus::Draft->value)->where('invoice_kind', InvoiceKind::AdHoc->value) as $byHand) {
+            $this->attemptStep('close: discard a hand-made draft', fn (): string => $this->discardByHand($byHand));
+        }
 
         // Work rolled forward onto a draft after the last period was generated
         // needs one more period to land on.
@@ -681,6 +712,9 @@ abstract class BillingHistorySequenceCase extends TestCase
             if ($current->status !== InvoiceStatus::Draft->value) {
                 continue; // Discarded with an earlier one.
             }
+            if ($current->invoice_kind === InvoiceKind::AdHoc->value) {
+                continue; // Discarded once the periods are invoiced.
+            }
             if ($this->isRegenerable($draft)) {
                 try {
                     $rebuilt = app(ClientInvoicingService::class)->regenerateDraftInvoice($current);
@@ -724,10 +758,14 @@ abstract class BillingHistorySequenceCase extends TestCase
     /**
      * A buy-down's line is an operator's, so a refresh keeps it even when its
      * hours have become the other agreement's. Issuing is what refuses it, so
-     * an issued invoice is held to every line.
+     * an issued invoice is held to every line. A hand-made invoice is no
+     * agreement's: its hours are whichever ones the operator chose.
      */
     private function assertTakesItsAgreementsWork(ClientInvoice $invoice, string $step, bool $buyDowns = false): void
     {
+        if ($invoice->invoice_kind === InvoiceKind::AdHoc->value) {
+            return;
+        }
         $taken = $this->allocations()->join('client_time_entries as entry', 'entry.id', '=', 'allocation.client_time_entry_id')
             ->when(! $buyDowns, fn (Builder $lines): Builder => $lines->where('line.type', '!=', InvoiceLineType::DeferredBuyDown->value))
             ->where('invoice.id', $invoice->id)->get(['entry.id', 'entry.client_project_id', 'entry.worked_on']);
