@@ -553,6 +553,23 @@ class ClientTimeEntry extends Model implements WorkspaceOwned
     }
 
     /**
+     * A consultant's own draft that generating an invoice approves and bills, once
+     * its day has come and unless an invoice line already holds it: the query form
+     * of {@see ConsultantTimeRelease::releases()}.
+     *
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    protected function scopeReleasedByGeneration(Builder $query): Builder
+    {
+        return $query->notHeldForDispute()
+            ->where('status', 'draft')
+            ->where('is_billable', true)
+            ->whereNull('subcontractor_billing_mode')
+            ->whereNull('subcontractor_cost_amount');
+    }
+
+    /**
      * Work that may appear on an invoice at all.
      *
      * Direct-mode subcontractor work is visible time but never ours to invoice.

@@ -14,34 +14,41 @@ use Closure;
 use Illuminate\Database\Eloquent\Collection;
 
 /**
- * Every active recurring agreement whose current cadence period has started
- * with no non-void invoice: what `billing_audit.stale_and_missing` reports as
+ * Every recurring agreement whose current cadence period has started with no
+ * non-void invoice: what `billing_audit.stale_and_missing` reports as
  * missing and what `svc:billing:generate-cadence-drafts` creates, read once so
  * the two cannot disagree about which periods are uncovered.
+ *
+ * An ended agreement has a current period too: the one it ended in, until that is
+ * over, and then its closing period, whose invoice bills the last work. The closing
+ * period sells nothing, so it counts only while {@see ClosingWork} finds something
+ * for it to bill.
  *
  * Only the period containing today. An older gap is history an operator may
  * have settled off the books, and is not this reader's to reopen.
  */
 final class UncoveredCadencePeriods
 {
-    public function __construct(private readonly BillingCycleResolver $cycles) {}
+    public function __construct(private readonly BillingCycleResolver $cycles, private readonly ClosingWork $closingWork) {}
 
     /** @param Closure(ClientAgreement, BillingCycle): void $visit */
     public function each(Workspace $workspace, CarbonImmutable $today, Closure $visit): void
     {
-        ClientAgreement::query()->where('workspace_id', $workspace->id)->whereHas('clientCompany', fn ($companies) => $companies->where('workspace_id', $workspace->id))->where('status', 'active')->whereDate('starts_on', '<=', $today->toDateString())
-            ->where(fn ($end) => $end->whereNull('ends_on')->orWhereDate('ends_on', '>=', $today->toDateString()))
+        ClientAgreement::query()->where('workspace_id', $workspace->id)->whereHas('clientCompany', fn ($companies) => $companies->where('workspace_id', $workspace->id))->whereDate('starts_on', '<=', $today->toDateString())
+            ->where(fn ($billing) => $billing->where('status', 'active')->orWhere(fn ($ended) => $ended->whereIn('status', CadencePeriodGuard::BILLING_STATUSES)->whereNotNull('ends_on')))
             ->orderBy('id')->chunkById(200, function (Collection $agreements) use ($workspace, $today, $visit): void {
-                $recurring = $agreements->filter(fn (ClientAgreement $agreement): bool => $agreement->billsOnARecurringCadence());
-                if ($recurring->isEmpty()) {
-                    return;
-                }
                 $periods = [];
-                foreach ($recurring as $agreement) {
+                $closing = [];
+                foreach ($agreements->filter(fn (ClientAgreement $agreement): bool => $agreement->billsOnARecurringCadence()) as $agreement) {
                     // Cadence terms are date-only values. Compare calendar days
                     // in the resolver, not workspace midnight against UTC dates.
-                    $periods[$agreement->id] = $this->cycles->cycleContaining($agreement, Carbon::parse($today->toDateString())->startOfDay());
+                    $cycle = $this->cycles->cycleContaining($agreement, Carbon::parse($today->toDateString())->startOfDay());
+                    $closing[$agreement->id] = $this->cycles->closingCycle($agreement)?->start->isSameDay($cycle->start) === true;
+                    if ($closing[$agreement->id] || $agreement->ends_on === null || $cycle->start->toDateString() <= $agreement->ends_on->toDateString()) {
+                        $periods[$agreement->id] = $cycle;
+                    }
                 }
+                $recurring = $agreements->filter(fn (ClientAgreement $agreement): bool => isset($periods[$agreement->id]));
                 // A distinct agreement and status is enough to classify
                 // coverage. Even duplicate legacy invoices cannot make this read
                 // hydrate more than one row per status for each of the 200
@@ -62,7 +69,7 @@ final class UncoveredCadencePeriods
                     })->distinct()->get(['client_agreement_id', 'status'])
                     ->filter(static fn (ClientInvoice $claim): bool => InvoiceStatus::claimsPeriod($claim->status))->keyBy('client_agreement_id');
                 foreach ($recurring as $agreement) {
-                    if (! $covered->has($agreement->id)) {
+                    if (! $covered->has($agreement->id) && (! $closing[$agreement->id] || $this->closingWork->exists($workspace, $agreement, $periods[$agreement->id]))) {
                         $visit($agreement, $periods[$agreement->id]);
                     }
                 }

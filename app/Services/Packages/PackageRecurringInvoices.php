@@ -33,6 +33,7 @@ use App\Support\Packages\Migration\MigrationTargetStatus;
 use App\Support\Packages\PackageInvoiceIssuing;
 use App\Support\WorkspaceClock;
 use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use DomainException;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
@@ -152,14 +153,25 @@ final class PackageRecurringInvoices
             return [];
         }
         $due = $this->waitedForMove($workspace, $enrollments);
-        $this->uncovered->each($workspace, $this->clock->today($workspace), function (ClientAgreement $agreement, BillingCycle $cycle) use ($enrollments, &$due): void {
+        $today = $this->clock->today($workspace);
+        $this->uncovered->each($workspace, $today, function (ClientAgreement $agreement, BillingCycle $cycle) use ($enrollments, $today, &$due): void {
             $enrollment = $enrollments[$agreement->id] ?? null;
-            if ($enrollment !== null) {
+            if ($enrollment !== null && self::issuesFor($agreement, $today)) {
                 $due[] = [$enrollment, $agreement, $cycle];
             }
         });
 
         return $due;
+    }
+
+    /**
+     * Whether what this agreement bills on a day is automation's to issue. Not once
+     * the agreement has ended: what it still owes is drafted for an owner to
+     * review ({@see UncoveredCadencePeriods}), and is never charged on its own.
+     */
+    public static function issuesFor(ClientAgreement $agreement, CarbonInterface $day): bool
+    {
+        return $agreement->status === 'active' && ($agreement->ends_on === null || $agreement->ends_on->toDateString() >= $day->toDateString());
     }
 
     /**
@@ -353,7 +365,9 @@ final class PackageRecurringInvoices
         // (`effective_date_passed`), so neither it nor any later period waits:
         // the agreement in force bills them. Asked with a locking read after
         // the enrollment's lock, as the move itself is decided.
-        $moveDue = $periodEnd >= $this->clock->today($workspace)->toDateString() && ServicePackageMigrationTarget::query()
+        $today = $this->clock->today($workspace);
+        $isCurrent = $periodEnd >= $today->toDateString();
+        $moveDue = $isCurrent && ServicePackageMigrationTarget::query()
             ->where('workspace_id', $workspace->id)
             ->where('service_package_enrollment_id', $locked->id)
             ->where('status', MigrationTargetStatus::Scheduled->value)
@@ -379,6 +393,12 @@ final class PackageRecurringInvoices
         [$company, $record, $start] = $this->guard->lock($workspace, $agreement->public_id, $periodStart, null);
         if ($record->id !== $locked->client_agreement_id) {
             throw new LogicException('The agreement locked is not the enrollment\'s.');
+        }
+        // Asked again of the locked row: the guard also lets an owner draft what an
+        // ended agreement owes, and one may have ended since the scan. A past
+        // period, one that waited for a move, is judged on the day it began.
+        if (! self::issuesFor($record, $isCurrent ? $today : $start)) {
+            return AutoInvoiceResult::skipped(AutoInvoiceResult::NOT_DUE);
         }
         $version = ServicePackageVersion::query()->where('workspace_id', $workspace->id)->whereKey($locked->carriedVersionId())->first(['id', 'invoice_issuing']);
         if (! $version instanceof ServicePackageVersion || PackageInvoiceIssuing::from($version->invoice_issuing) !== PackageInvoiceIssuing::Automatic) {

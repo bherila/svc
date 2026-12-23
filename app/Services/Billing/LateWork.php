@@ -132,6 +132,20 @@ final class LateWork
             })->values();
     }
 
+    /**
+     * Narrow to days in a period this agreement has charged. For a draft that
+     * generation is about to release, which is late from that moment.
+     *
+     * @param  Builder<ClientTimeEntry>  $work
+     * @return Builder<ClientTimeEntry>
+     */
+    public function inAChargedPeriod(Builder $work, ClientAgreement $agreement): Builder
+    {
+        return $work->whereExists($this->charged($agreement)
+            ->whereColumn('client_invoices.service_period_start', '<=', 'client_time_entries.worked_on')
+            ->whereColumn('client_invoices.service_period_end', '>=', 'client_time_entries.worked_on'));
+    }
+
     private function unchargedOn(ClientTimeEntry $entry, ClientInvoice $invoice): bool
     {
         if (PricingBasis::fromStored($invoice->pricing_basis) instanceof PricingBasis) {

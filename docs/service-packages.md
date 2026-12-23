@@ -637,7 +637,9 @@ Slice 4 (automatic recurring invoices) settled these:
   agreement lock, finds the claim and issues nothing (tested by two runs that
   both read the period as due). Only the period containing today is
   considered, as for the cadence drafts: a period missed entirely (the
-  scheduler down for a whole period) is an owner's to bill.
+  scheduler down for a whole period) is an owner's to bill. So is what an
+  agreement still owes once it has ended: its closing period is drafted by the
+  cadence drafts or by hand, never issued automatically.
 - **Due date.** The invoice keeps the engine's date (the first day of the
   period it sells); issued later than that day, it is due the day it is issued,
   not overdue on arrival.

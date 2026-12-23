@@ -251,28 +251,41 @@ final class TimeGivenUpOrStrandedTest extends TestCase
         $this->assertSame(0, $this->report()['count']);
     }
 
-    /** @return iterable<string, array{string, string|null, string|null}> status, the agreement's last day, the reason */
+    /** @return iterable<string, array{array<string, mixed>, string, string|null}> the agreement, today, the reason */
     public static function ends(): iterable
     {
-        yield 'open-ended' => ['active', null, null];
-        yield 'ends later' => ['active', '2026-02-11', null];
-        yield 'ends today' => ['active', '2026-02-10', null];
-        yield 'ended yesterday' => ['active', '2026-02-09', 'agreement_ended'];
-        yield 'paused' => ['paused', null, null];
-        yield 'terminated from a later day' => ['terminated', '2026-02-28', 'agreement_ended'];
-        yield 'expired' => ['expired', null, 'agreement_ended'];
+        yield 'open-ended' => [[], '2026-04-10', null];
+        yield 'ends later' => [['ends_on' => '2026-04-11'], '2026-04-10', null];
+        foreach (['active', 'terminated', 'expired'] as $status) {
+            $ended = ['status' => $status, 'ends_on' => '2026-02-09'];
+            yield "{$status}, its closing period to come" => [$ended, '2026-02-10', null];
+            yield "{$status}, its closing period's last day" => [$ended, '2026-03-31', null];
+            yield "{$status}, its closing period over" => [$ended, '2026-04-01', 'agreement_ended'];
+        }
+        yield 'terminated from a later day' => [['status' => 'terminated', 'ends_on' => '2026-02-28'], '2026-02-10', null];
+        yield 'expired with no end recorded' => [['status' => 'expired'], '2026-02-10', 'agreement_ended'];
+        // A paused agreement drafts nothing, its closing period included.
+        yield 'paused' => [['status' => 'paused'], '2026-02-10', null];
+        yield 'paused, ends today' => [['status' => 'paused', 'ends_on' => '2026-02-10'], '2026-02-10', null];
+        yield 'paused, ended yesterday' => [['status' => 'paused', 'ends_on' => '2026-02-09'], '2026-02-10', 'agreement_ended'];
+        yield 'no longer billed by the period' => [['billing_cadence' => 'one_time', 'ends_on' => '2026-02-09'], '2026-02-10', 'agreement_ended'];
     }
 
-    /** Until the agreement has ended, a later draft takes the late hour. */
+    /**
+     * Until the agreement has ended, a later draft takes the late hour, and from
+     * then until its closing period is over, that period's draft does.
+     *
+     * @param  array<string, mixed>  $ending
+     */
     #[DataProvider('ends')]
-    public function test_only_an_ended_agreement_strands_its_late_work(string $status, ?string $end, ?string $reason): void
+    public function test_only_an_ended_agreement_strands_its_late_work(array $ending, string $today, ?string $reason): void
     {
         $agreement = $this->agreement();
         $this->at('2026-02-01');
         $this->issue($this->generate($agreement, '2026-02-01'));
         $late = $this->hours('2026-01-20');
-        $agreement->forceFill(['status' => $status, 'ends_on' => $end])->save();
-        $this->at('2026-02-10');
+        $agreement->forceFill($ending)->save();
+        $this->at($today);
 
         $this->assertSame($reason === null ? [] : [[$late->public_id, $reason]], $this->listed());
     }
@@ -284,7 +297,7 @@ final class TimeGivenUpOrStrandedTest extends TestCase
         $this->at('2026-02-01');
         $this->issue($this->generate($agreement, '2026-02-01'));
         $this->hours('2026-01-20');
-        $agreement->forceFill(['ends_on' => '2026-02-09'])->save();
+        $agreement->forceFill(['status' => 'paused', 'ends_on' => '2026-02-09'])->save();
         $this->travelTo(CarbonImmutable::parse('2026-02-10 03:00:00', 'UTC'));
         $this->workspace->forceFill(['timezone' => 'America/New_York'])->save();
         $this->assertSame(0, $this->report()['count']);
@@ -318,6 +331,33 @@ final class TimeGivenUpOrStrandedTest extends TestCase
             $this->draft($agreement, "SYNTHETIC-{$n}", ['service_period_end' => $earlierEnd]);
         }
         $this->draft($agreement, 'SYNTHETIC-DRAFT', $columns);
+        $this->at('2026-04-10');
+
+        $this->assertSame($takes ? [] : [[$late->public_id, 'agreement_ended']], $this->listed());
+    }
+
+    /** @return iterable<string, array{array<string, mixed>, bool}> an invoice, and whether the closing period is still to be drafted beside it */
+    public static function closingInvoices(): iterable
+    {
+        $closing = ['service_period_start' => '2026-02-01', 'service_period_end' => '2026-02-28', 'status' => 'issued', 'issued_at' => '2026-03-01 09:00:00'];
+        yield 'its own' => [$closing, false];
+        yield 'its own, from before kinds' => [$closing + ['invoice_kind' => null], false];
+        yield 'its own, void' => [['status' => 'void'] + $closing, true];
+        yield 'a hand-made one' => [$closing + ['invoice_kind' => 'ad_hoc'], true];
+        yield 'an earlier period\'s' => [['service_period_end' => '2026-02-27'] + $closing, true];
+        yield 'another agreement\'s' => [$closing + ['client_agreement_id' => null], true];
+        yield 'an earlier draft' => [['service_period_end' => '2026-01-19'], true];
+    }
+
+    /** @param  array<string, mixed>  $columns */
+    #[DataProvider('closingInvoices')]
+    public function test_a_closing_period_takes_the_late_work_until_it_is_invoiced(array $columns, bool $takes): void
+    {
+        $agreement = $this->agreement(['ends_on' => '2026-02-28']);
+        $this->at('2026-02-01');
+        $this->issue($this->generate($agreement, '2026-02-01'));
+        $late = $this->hours('2026-01-20');
+        $this->draft($agreement, 'SYNTHETIC-CLOSING', $columns);
         $this->at('2026-03-10');
 
         $this->assertSame($takes ? [] : [[$late->public_id, 'agreement_ended']], $this->listed());
@@ -330,7 +370,7 @@ final class TimeGivenUpOrStrandedTest extends TestCase
         $this->issue($this->generate($agreement, '2026-02-01'));
         $late = $this->hours('2026-01-20');
         $this->draft($agreement, 'SYNTHETIC-UNDATED', ['service_period_end' => null]);
-        $this->at('2026-03-10');
+        $this->at('2026-04-10');
 
         $this->assertSame([[$late->public_id, 'agreement_ended']], $this->listed());
     }
@@ -360,7 +400,9 @@ final class TimeGivenUpOrStrandedTest extends TestCase
         ClientTimeEntry::query()->whereKey($missed->id)->update(['billing_eligibility_event_id' => $missed->billing_eligibility_event_id]);
         $this->assertSame([[$missed->public_id, 'missed_at_issue']], $this->listed());
 
-        $this->at('2026-03-01');
+        $this->at('2026-03-31');
+        $this->assertSame([[$missed->public_id, 'missed_at_issue']], $this->listed(), 'Its closing period can still take it.');
+        $this->at('2026-04-01');
         $this->assertSame([[$missed->public_id, 'agreement_ended']], $this->listed());
         $open = $this->draft($agreement, 'SYNTHETIC-DRAFT', ['service_period_end' => '2026-02-28']);
         $this->assertSame([[$missed->public_id, 'missed_at_issue']], $this->listed());
@@ -403,7 +445,7 @@ final class TimeGivenUpOrStrandedTest extends TestCase
     }
 
     /** The next draft carries it, until the agreement has ended and there is none. */
-    public function test_flat_hourly_time_answered_late_is_listed_only_once_the_agreement_has_ended(): void
+    public function test_flat_hourly_time_answered_late_is_listed_only_once_no_draft_will_take_it(): void
     {
         $agreement = $this->agreement(['ends_on' => '2026-02-28']);
         $answered = $this->hours('2026-01-20', self::FLAT + ['client_disputed_at' => '2026-01-30 09:00:00']);
@@ -412,8 +454,10 @@ final class TimeGivenUpOrStrandedTest extends TestCase
         ClientTimeEntry::query()->whereKey($answered->id)->update(['client_disputed_at' => null, 'client_dispute_settlement' => 'answered']);
         $this->assertSame([], $this->listed());
 
-        $this->at('2026-03-01');
+        $this->at('2026-04-01');
         $this->assertSame([[$answered->public_id, 'agreement_ended']], $this->listed());
+        $this->at('2026-03-01');
+        $this->assertSame([], $this->listed());
         $this->assertSame([$this->generate($agreement, '2026-03-01')->id], $this->carrying($answered));
     }
 

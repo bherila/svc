@@ -217,7 +217,7 @@ A company with no agreement in force, ended, or starting within the month is lis
 
 ## Generate Cadence Drafts
 
-Creates the draft for every active recurring agreement whose current cadence period has started with no non-void invoice — the periods `billing_audit.stale_and_missing` reports missing — through the same guard and engine as `invoices.generate_period`. It only creates drafts: nothing is issued or sent. Agreements with an active billing schedule are skipped, because their schedule issues their invoices, and older gaps are left for an operator to look at.
+Creates the draft for every recurring agreement whose current cadence period has started with no non-void invoice, including the closing period of an ended agreement while it has something to bill — the periods `billing_audit.stale_and_missing` reports missing — through the same guard and engine as `invoices.generate_period`. It only creates drafts: nothing is issued or sent. Agreements with an active billing schedule are skipped, because their schedule issues their invoices, and older gaps are left for an operator to look at.
 
 ```bash
 php artisan svc:billing:generate-cadence-drafts                      # list what it would create

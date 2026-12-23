@@ -611,6 +611,18 @@ a discard would waive its cycle for good, and if the history is corrected - the
 successor's start moved, say - the draft is regenerated and bills what is then
 the outgoing agreement's again. An operator may still discard it.
 
+The outgoing agreement's last work is billed by its **closing period**, the
+cycle after the one it ends in (`BillingCycleResolver::closingCycle()`), whether
+or not there is a successor. `CadencePeriodGuard` accepts every period through that
+one, whatever ended the agreement, and none after it; a paused agreement drafts
+nothing. `UncoveredCadencePeriods` finds the closing period while it is the current
+one and `ClosingWork` finds something for it to bill, so the stale-and-missing audit
+lists it and the scheduled cadence drafts write it, unless the agreement has an
+active billing schedule: that command always leaves such an agreement alone, so an
+owner drafts its closing period. It is only ever a draft: a
+package that issues its own invoices leaves it to an owner
+(`PackageRecurringInvoices::issuesFor()`). Pinned by `ClosingPeriodDraftTest`.
+
 A termination with no successor hands nothing over: work logged after it still
 bills on the outgoing agreement's post-termination invoices, monthly and
 non-monthly alike (#689). Such a draft never sells a retainer, and a cycle
