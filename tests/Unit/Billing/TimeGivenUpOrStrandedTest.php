@@ -323,6 +323,32 @@ final class TimeGivenUpOrStrandedTest extends TestCase
         $this->assertSame($takes ? [] : [[$late->public_id, 'agreement_ended']], $this->listed());
     }
 
+    public function test_an_open_draft_with_no_period_reaches_nothing(): void
+    {
+        $agreement = $this->agreement(['ends_on' => '2026-02-28']);
+        $this->at('2026-02-01');
+        $this->issue($this->generate($agreement, '2026-02-01'));
+        $late = $this->hours('2026-01-20');
+        $this->draft($agreement, 'SYNTHETIC-UNDATED', ['service_period_end' => null]);
+        $this->at('2026-03-10');
+
+        $this->assertSame([[$late->public_id, 'agreement_ended']], $this->listed());
+    }
+
+    /** A period nobody has invoiced is a missing period, not one whose time was left off. */
+    public function test_only_time_in_a_period_already_invoiced_is_listed(): void
+    {
+        $agreement = $this->agreement(['ends_on' => '2026-02-28']);
+        $this->draft($agreement, 'SYNTHETIC-FEBRUARY', [
+            'service_period_start' => '2026-02-01', 'service_period_end' => '2026-02-28', 'status' => 'issued', 'issued_at' => '2026-03-01 09:00:00',
+        ]);
+        $this->at('2026-03-10');
+        $this->hours('2026-01-31');
+        $late = $this->hours('2026-02-01');
+
+        $this->assertSame([[$late->public_id, 'agreement_ended']], $this->listed());
+    }
+
     /** An hour the invoice missed can no longer be rolled forward once nothing will be drafted. */
     public function test_a_missed_hour_of_an_ended_agreement_is_to_be_invoiced_by_hand(): void
     {

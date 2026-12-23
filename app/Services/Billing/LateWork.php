@@ -98,7 +98,7 @@ final class LateWork
         return $entries->filter(fn (ClientTimeEntry $entry): bool => $charged->contains(
             fn (ClientInvoice $invoice): bool => $this->covers($invoice, $entry)
                 && ($ownership->divides($entry->client_project_id) || $this->arrivedAfter($entry, $invoice, $positions)),
-        ))->values();
+        ));
     }
 
     /**

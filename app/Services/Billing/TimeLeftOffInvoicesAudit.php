@@ -58,7 +58,7 @@ final class TimeLeftOffInvoicesAudit
             $stranded = static fn (ClientTimeEntry $entry): bool => $ended && ($reach === null || $entry->worked_on->toDateString() > $reach);
             // Flat-hourly time whose dispute was answered after its period was
             // invoiced goes on the next draft (InvoiceLineComposer), if there is one.
-            $left = $this->lateWork->leftOff(clone $work, $agreement)->filter(static fn (ClientTimeEntry $entry): bool => $stranded($entry)
+            $left = $this->lateWork->leftOff($work, $agreement)->filter(static fn (ClientTimeEntry $entry): bool => $stranded($entry)
                 || $entry->client_dispute_settlement !== DisputeSettlement::Answered->value);
             $late = $ended ? $this->lateWork->rows($work, $agreement)->filter($stranded) : [];
             foreach ([...$left, ...$late] as $entry) {
@@ -113,9 +113,8 @@ final class TimeLeftOffInvoicesAudit
         return ClientInvoice::query()->where('workspace_id', $workspace->id)->where('client_agreement_id', $agreement->id)
             ->where('status', InvoiceStatus::Draft->value)
             ->where(fn (Builder $kind): Builder => $kind->whereNull('invoice_kind')->orWhere('invoice_kind', InvoiceKind::CadencePeriod->value))
-            ->whereNotNull('service_period_end')
             ->orderByDesc('service_period_end')
-            ->first(['id', 'service_period_end'])?->service_period_end?->toDateString();
+            ->first(['service_period_end'])?->service_period_end?->toDateString();
     }
 
     /**

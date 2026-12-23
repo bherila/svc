@@ -2906,7 +2906,7 @@ final class InvoiceLifecycleService
                 ->where('workspace_id', $workspaceId)
                 ->tap(Locks::forUpdate())
                 ->get();
-            if (InvoiceKind::tryFrom($invoice->invoiceKindValue())?->releasesTimeAsNewWork() === true) {
+            if (InvoiceKind::from($invoice->invoiceKindValue())->releasesTimeAsNewWork()) {
                 app(BillingEligibilityOrder::class)->recordReleased($released);
             }
             ClientTimeEntry::query()

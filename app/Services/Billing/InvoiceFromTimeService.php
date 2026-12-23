@@ -18,6 +18,7 @@ use App\Support\Billing\SelectedTimeInvoiceTerms;
 use App\Support\Concurrency\Locks;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -355,7 +356,7 @@ final class InvoiceFromTimeService
     /**
      * @param  list<string>  $timeEntryIds
      * @param  list<array<string, mixed>>  $manualLines
-     * @return array{list<array<string,mixed>>,array<int,int>,list<ClientTimeEntry>} the last is the time an edited draft gives up
+     * @return array{list<array<string,mixed>>,array<int,int>,Collection<int,ClientTimeEntry>} the last is the time an edited draft gives up
      */
     private function prepareLines(Workspace $workspace, ClientCompany $company, string $currency, array $timeEntryIds, array $manualLines, ?ClientInvoice $currentInvoice = null, bool $checkAllocations = true): array
     {
@@ -431,7 +432,7 @@ final class InvoiceFromTimeService
             throw new DomainException('Select time or provide a manual line.');
         }
 
-        return [$lines, $subtotalOverrides, array_values($locked->whereNotIn('public_id', $timeEntryIds)->all())];
+        return [$lines, $subtotalOverrides, $locked->whereNotIn('public_id', $timeEntryIds)];
     }
 
     /**
