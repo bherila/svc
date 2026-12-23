@@ -98,7 +98,6 @@ final class ClientAgreementsController extends Controller
             'proposal_rate' => $manages ? RetainerRate::from($this->activeAgreements->of($workspace, $clientCompany), null, RequestProposals::DEFAULT_CURRENCY) : null,
             'proposals' => $proposals->map(fn (ClientProposal $proposal): array => [
                 ...AgentProposalPresenter::summary($proposal, $today),
-                'hourly_rate_amount' => $proposal->hourly_rate_amount,
                 'version' => AgentApiVersion::for($proposal),
                 'href' => route('clients.proposal', [$workspace, $clientCompany, $proposal], absolute: false),
                 'send_href' => $manages && $proposal->status === 'draft'

@@ -133,6 +133,7 @@ final class ProposalProjectVisibilityTest extends TestCase
                 $api = app(RequestProposals::class)->forApi($request, $this->company, $reader, $this->workspace, RequestSide::Workspace);
                 $this->assertSame($shown ? ['For the request', 20000, 25000] : null, $api === null ? null : [$api['title'], $api['hourly_rate_amount'], $api['total_amount']]);
                 if ($api !== null) {
+                    $this->assertSame($request->proposal?->public_id, $api['id']);
                     $this->assertSame(route('clients.proposal', [$this->workspace, $this->company, $request->proposal]), $api['web_url']);
                 }
             }
