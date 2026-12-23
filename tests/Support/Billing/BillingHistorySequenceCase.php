@@ -12,7 +12,9 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Approval\DisputedDraftRebuilder;
 use App\Services\Approval\DisputeSettlements;
+use App\Services\Billing\BillingCycleResolver;
 use App\Services\Billing\BillingEligibilityOrder;
+use App\Services\Billing\CadencePeriodGuard;
 use App\Services\Billing\ClientInvoicingService;
 use App\Services\Billing\CreditPurchase;
 use App\Services\Billing\DeferredBuyDownAction;
@@ -35,6 +37,7 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Random\Engine\Mt19937;
 use Random\Randomizer;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -378,6 +381,7 @@ abstract class BillingHistorySequenceCase extends TestCase
     {
         $period = $this->periods[$agreementId][0];
         $agreement = $this->agreements[$agreementId];
+        $this->assertCanBeDrafted($agreement->fresh() ?? $agreement, $period);
         $invoice = app(ClientInvoicingService::class)->generateCadencePeriod($this->company, $agreement->fresh() ?? $agreement, Carbon::parse($period));
         array_shift($this->periods[$agreementId]);
         $this->generatedFor[$invoice->id] = $period;
@@ -385,6 +389,28 @@ abstract class BillingHistorySequenceCase extends TestCase
         $this->assertTakesItsAgreementsWork($invoice, "generating {$period}");
 
         return "{$period} as #{$invoice->id}, total {$invoice->total_amount}".($this->isAPair() ? ($agreementId === $this->companyWide ? ', company-wide' : ', the project\'s') : '');
+    }
+
+    /**
+     * These steps call the engine directly. An operator goes through the guard,
+     * which must accept each period up to the one that bills the agreement's last
+     * work, and none after it.
+     */
+    private function assertCanBeDrafted(ClientAgreement $agreement, string $period): void
+    {
+        $closing = app(BillingCycleResolver::class)->closingCycle($agreement);
+        $refusal = $this->inSavepoint(function () use ($agreement, $period): ?string {
+            try {
+                app(CadencePeriodGuard::class)->lock($this->workspace, $agreement->public_id, $period, null);
+            } catch (ValidationException $refused) {
+                return $refused->getMessage();
+            } catch (HttpExceptionInterface) {
+                // Already invoiced: past the check this asks about.
+            }
+
+            return null;
+        });
+        $this->assertSame($closing === null || $period <= $closing->start->toDateString(), $refusal === null, "Drafting {$period}: ".($refusal ?? 'accepted'));
     }
 
     /**

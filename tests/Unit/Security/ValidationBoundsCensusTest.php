@@ -84,7 +84,7 @@ final class ValidationBoundsCensusTest extends TestCase
             .'time. Omitting it already means "from the beginning", so an early value asks for nothing more.',
         'app/Services/AgentApi/AgentInvoiceOperations.php::period_start' => 'invoices.generate_period and '
             .'invoices.preview_period: CadencePeriodGuard::lock() refuses any period_start that is not the start of a '
-            .'cadence period between the agreement\'s starts_on and today, before anything is generated.',
+            .'cadence period between the agreement\'s starts_on and today, or is later than the one after its end, before anything is generated.',
         'app/Http/Controllers/Packages/PortalCancellationController.php::end_date' => 'AgreementCancellations::'
             .'cancelByContact() accepts only an end date from the set the agreement\'s terms offer (assertOffered), '
             .'computed on the server.',

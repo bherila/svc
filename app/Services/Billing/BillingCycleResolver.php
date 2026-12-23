@@ -95,6 +95,23 @@ class BillingCycleResolver
     }
 
     /**
+     * The cycle after the one the agreement ends in, or null if it has no end.
+     *
+     * A cadence invoice reconciles the cycle before the one it sells, so the
+     * agreement's last work is billed by the invoice of this closing cycle, which
+     * sells nothing.
+     */
+    public function closingCycle(RetainerAgreementTerms $agreement): ?BillingCycle
+    {
+        $endsOn = $agreement->retainerEndsOn();
+        if ($endsOn === null || $endsOn->toDateString() < $agreement->retainerStartsOn()->toDateString()) {
+            return null;
+        }
+
+        return $this->cycleContaining($agreement, $this->cycleContaining($agreement, $endsOn)->end->copy()->addDay());
+    }
+
+    /**
      * Generate monthly cycles (one per calendar month) between $from and $ceiling.
      *
      * The first cycle starts at $from (not at the beginning of that month), so

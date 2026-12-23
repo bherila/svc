@@ -394,7 +394,7 @@ final class AgentInvoiceOperationsParityTest extends TestCase
         yield 'terminated' => [['status' => 'terminated'], '2026-10-01'];
         yield 'one time' => [['billing_cadence' => 'one_time'], '2026-10-01'];
         yield 'not begun' => [['starts_on' => '2026-10-15'], '2026-10-01'];
-        yield 'after end' => [['ends_on' => '2026-09-30'], '2026-10-01'];
+        yield 'after its closing period' => [['ends_on' => '2026-08-31'], '2026-10-01'];
     }
 
     #[DataProvider('invalidPeriods')]

@@ -20,10 +20,11 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 
 /**
- * Create the draft for every active recurring agreement whose current cadence
- * period has started with nothing billed for it - the periods
+ * Create the draft for every recurring agreement whose current cadence period
+ * has started with nothing billed for it - the periods
  * `billing_audit.stale_and_missing` reports missing - so a month does not go
- * unbilled because nobody called `invoices.generate_period` on the 1st.
+ * unbilled because nobody called `invoices.generate_period` on the 1st. That
+ * includes the closing period of one that has ended, which bills its last work.
  *
  * Drafts only. Issuing is the act of asking a client for money and stays an
  * operator's, as does sending; a draft charges nobody and an operator can
@@ -81,8 +82,9 @@ final class GenerateCadenceDraftsCommand extends MutationCommand
         foreach ($workspaces->lazyById(100) as $workspace) {
             $scheduled = ClientBillingSchedule::query()->where('workspace_id', $workspace->id)->where('is_active', true)->pluck('client_agreement_id')->flip();
             $automatic = EnsureServicePackagesEnabled::enabled() ? $packages->automaticEnrollments($workspace) : [];
-            $uncovered->each($workspace, $clock->today($workspace), function (ClientAgreement $agreement, BillingCycle $cycle) use ($workspace, $scheduled, $automatic, &$due): void {
-                if (! $scheduled->has($agreement->id) && ! isset($automatic[$agreement->id])) {
+            $today = $clock->today($workspace);
+            $uncovered->each($workspace, $today, function (ClientAgreement $agreement, BillingCycle $cycle) use ($workspace, $scheduled, $automatic, $today, &$due): void {
+                if (! $scheduled->has($agreement->id) && ! (isset($automatic[$agreement->id]) && PackageRecurringInvoices::issuesFor($agreement, $today))) {
                     $due[] = [$workspace, $agreement, $cycle];
                 }
             });

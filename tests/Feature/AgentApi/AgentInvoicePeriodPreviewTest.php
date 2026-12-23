@@ -57,6 +57,15 @@ final class AgentInvoicePeriodPreviewTest extends TestCase
             '2026-09-01',
             '2026-09-30',
         ];
+        // Ended: this invoice is its closing one. It sells no retainer and bills
+        // the last month's overage.
+        yield 'monthly, ended' => [
+            ['status' => 'terminated', 'ends_on' => '2026-09-30', 'billing_cadence' => 'monthly', 'starts_on' => '2026-01-01', 'retainer_minutes' => 600, 'retainer_amount' => 100000],
+            '2026-10-01',
+            [['2026-09-10', 900], ['2026-09-20', 600]],
+            '2026-09-01',
+            '2026-09-30',
+        ];
         // The non-monthly engine path, with interim overage billing on, so
         // generation also reconciles the cycle's interim invoices.
         yield 'quarterly with interim overage' => [
@@ -239,7 +248,8 @@ final class AgentInvoicePeriodPreviewTest extends TestCase
         yield 'before agreement' => [[], '2025-12-01'];
         yield 'terminated' => [['status' => 'terminated'], '2026-10-01'];
         yield 'one time' => [['billing_cadence' => 'one_time'], '2026-10-01'];
-        yield 'after end' => [['ends_on' => '2026-09-30'], '2026-10-01'];
+        yield 'after its closing period' => [['ends_on' => '2026-08-31'], '2026-10-01'];
+        yield 'paused' => [['status' => 'paused', 'ends_on' => '2026-09-30'], '2026-10-01'];
         yield 'not a date' => [[], '2026-10'];
     }
 

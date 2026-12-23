@@ -99,6 +99,31 @@ final class GenerateCadenceDraftsCommandTest extends TestCase
         $this->assertSame([], $this->getJson('/api/v1/workspaces/'.$workspace->public_id.'/billing-audits/stale-and-missing')->assertOk()->json('data.missing_periods'));
     }
 
+    /**
+     * An ended agreement's last work is billed in the period after it ends. That
+     * period is drafted for an owner to issue, and left alone with nothing to bill.
+     */
+    public function test_the_closing_period_of_an_ended_agreement_is_drafted_when_it_has_work(): void
+    {
+        [$workspace, $owner, $company, $agreement, $project] = $this->fixture();
+        $agreement->forceFill(['status' => 'terminated', 'ends_on' => '2026-09-30'])->save();
+        $this->agreement($workspace, $this->client($workspace, 'nothing-left'), ['title' => 'Synthetic Nothing Left', 'status' => 'terminated', 'ends_on' => '2026-09-30']);
+        $entry = $this->entry($workspace, $company, $project, '2026-09-10', 700);
+        $this->actingAsMcp($owner, ['mcp:use', 'identity:read', 'billing:read']);
+        $this->assertSame(
+            [['agreement_id' => $agreement->public_id, 'period_start' => '2026-10-01', 'period_end' => '2026-10-31']],
+            $this->getJson('/api/v1/workspaces/'.$workspace->public_id.'/billing-audits/stale-and-missing')->assertOk()->json('data.missing_periods'),
+        );
+
+        $applied = $this->run_(['--apply' => true]);
+        $this->assertSame([0, 1, []], [$applied['exit'], count($applied['generated']), $applied['nothing_to_bill']]);
+        $draft = ClientInvoice::query()->where('workspace_id', $workspace->id)->sole();
+        $this->assertSame(['draft', $agreement->id, '2026-09-30'], [$draft->status, $draft->client_agreement_id, $draft->service_period_end->toDateString()]);
+        $this->assertTrue($entry->invoiceLines()->where('client_invoice_id', $draft->id)->exists());
+        $this->assertSame(0, (int) $draft->lines()->where('type', 'retainer')->sum('total_amount'));
+        $this->assertSame([], $this->run_(['--apply' => true])['generated']);
+    }
+
     public function test_a_period_already_billed_is_left_alone_and_a_voided_one_is_regenerated(): void
     {
         [$workspace, $owner, $company, $agreement, $project] = $this->fixture();

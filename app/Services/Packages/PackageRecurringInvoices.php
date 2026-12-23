@@ -33,6 +33,7 @@ use App\Support\Packages\Migration\MigrationTargetStatus;
 use App\Support\Packages\PackageInvoiceIssuing;
 use App\Support\WorkspaceClock;
 use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use DomainException;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
@@ -152,14 +153,25 @@ final class PackageRecurringInvoices
             return [];
         }
         $due = $this->waitedForMove($workspace, $enrollments);
-        $this->uncovered->each($workspace, $this->clock->today($workspace), function (ClientAgreement $agreement, BillingCycle $cycle) use ($enrollments, &$due): void {
+        $today = $this->clock->today($workspace);
+        $this->uncovered->each($workspace, $today, function (ClientAgreement $agreement, BillingCycle $cycle) use ($enrollments, $today, &$due): void {
             $enrollment = $enrollments[$agreement->id] ?? null;
-            if ($enrollment !== null) {
+            if ($enrollment !== null && self::issuesFor($agreement, $today)) {
                 $due[] = [$enrollment, $agreement, $cycle];
             }
         });
 
         return $due;
+    }
+
+    /**
+     * Whether this agreement's current period is automation's to issue. Not once
+     * the agreement has ended: what it still owes is drafted for an owner to
+     * review ({@see UncoveredCadencePeriods}), and is never charged on its own.
+     */
+    public static function issuesFor(ClientAgreement $agreement, CarbonInterface $today): bool
+    {
+        return $agreement->status === 'active' && ($agreement->ends_on === null || $agreement->ends_on->toDateString() >= $today->toDateString());
     }
 
     /**

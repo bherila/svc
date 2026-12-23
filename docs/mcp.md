@@ -1954,7 +1954,7 @@ service period and agreement project and appear in the resulting draft. This
 preserves retainer, rollover and overage accounting. Other draft kinds are
 refused. Use the returned version for a subsequent write.
 
-`invoices.generate_period` requires an active recurring agreement, its version,
+`invoices.generate_period` requires a recurring agreement, its version,
 `confirm: true`, and an explicit `period_start` on a cadence boundary that has
 already begun. This is the **retainer cycle start**: the resulting invoice's
 `service_period_start` and `service_period_end` describe the preceding work
@@ -1964,10 +1964,19 @@ engine, including any interim reconciliation it requires. It does not issue or
 send. Repeating the same key replays the result and writes nothing; another key
 for a period with a non-void invoice is refused with 409.
 
+An agreement that has ended - terminated, expired, or past its `ends_on` - can
+still draft each period that began by its end, and its **closing period**: the
+cycle after the one it ends in, whose invoice bills the last work and sells no
+retainer. One that ended on 31 January is closed by `period_start` 1 February. A
+later period is refused, as is any period of a paused agreement or of an ended one
+with no recorded end. The draft is dated the first day of the closing period, which
+must have begun, so an annual agreement that ends early waits until its year is over;
+invoice its last work from selected time to bill it sooner.
+
 Where a deployment turns on `SVC_BILLING_SCHEDULED_CADENCE_DRAFTS`
 (`svc.billing.scheduled_cadence_drafts`), the scheduler runs
 `svc:billing:generate-cadence-drafts --apply` hourly. It creates the draft for
-every active recurring agreement whose *current* period has started with no
+every recurring agreement whose *current* period has started with no
 non-void invoice, through the same guard and engine as
 `invoices.generate_period`, and skips any agreement with an active billing
 schedule, which issues its own invoices. A period whose draft would bill
@@ -1978,9 +1987,11 @@ sending stay an operator's. It does not reach back for older gaps. A refusal is
 logged and retried on the next run. With the flag off, or for an older period,
 a started period without a draft is waiting for an agent or operator to call
 `invoices.generate_period` (the on-demand design of #377).
-`billing_audit.stale_and_missing` lists every active recurring agreement whose
+`billing_audit.stale_and_missing` lists every recurring agreement whose
 started period has no non-void invoice, with the `agreement_id` and
-`period_start` these two tools take.
+`period_start` these two tools take. Both cover an ended agreement's closing
+period while it is the current one and has something to bill: unbilled time or
+deferred work the agreement bills, an expense or a completed milestone.
 
 `invoices.preview_period` (manager only, `billing:read`) answers what
 generation would write without writing it. It runs generation's own guard
@@ -2727,8 +2738,9 @@ hand: check first. Each entry's `reason` says what to do next:
   work. Unapproving clears a rate the agreement gave, and approving uses the
   agreement's rate of today: read the entry's rate first, and state it on approval to
   keep it.
-- `agreement_ended`: the agreement has ended and no open draft of it covers the entry,
-  as when work is logged after its last invoice. Invoice the entry from selected time:
+- `agreement_ended`: the agreement has ended, and neither an open draft of it nor its
+  closing period, until that is invoiced or over, covers the entry, as when work is
+  logged after its last invoice. Invoice the entry from selected time:
   another period of the agreement would take only work logged after its last invoice.
 
 An entry the client disputes can be on this list, and no invoice takes it until the
