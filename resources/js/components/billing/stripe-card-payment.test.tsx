@@ -81,7 +81,10 @@ describe('paying by card', () => {
         expect(await screen.findByRole('status')).toHaveTextContent(
             'Payment submitted',
         );
-        expect(stub.element.destroy).toHaveBeenCalledTimes(1);
+        // Removed by the same effect's cleanup, also after the render.
+        await waitFor(() =>
+            expect(stub.element.destroy).toHaveBeenCalledTimes(1),
+        );
         expect(stub.instance.confirmPayment).toHaveBeenCalledWith(
             expect.objectContaining({ redirect: 'if_required' }),
         );
