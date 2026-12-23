@@ -2724,10 +2724,15 @@ hand: check first. Each entry's `reason` says what to do next:
   themselves. Unapprove and approve an entry to roll it forward too: an hourly one goes
   on the next draft, and one drawing on a retainer becomes deferred work, billed as
   capacity allows. Neither has billed it yet, and it leaves this list once it is late
-  work.
+  work. Unapproving clears a rate the agreement gave, and approving uses the
+  agreement's rate of today: read the entry's rate first, and state it on approval to
+  keep it.
 - `agreement_ended`: the agreement has ended and no open draft of it covers the entry,
-  as when work is logged after its last invoice. Generate its last period if that is
-  still allowed, or invoice the entry from selected time.
+  as when work is logged after its last invoice. Invoice the entry from selected time:
+  another period of the agreement would take only work logged after its last invoice.
+
+An entry the client disputes can be on this list, and no invoice takes it until the
+dispute is settled (`time_entries.settle_dispute`).
 
 An invoice drafted before drafts recorded what they were priced
 from is judged by when its draft was created, so check those with more care.

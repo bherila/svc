@@ -193,6 +193,32 @@ final class TimeGivenUpOrStrandedTest extends TestCase
         }
     }
 
+    /**
+     * An invoice issued before eligibility was ordered has nothing to compare a
+     * new position with, so time given up after it is listed instead.
+     */
+    public function test_time_given_up_beside_an_invoice_older_than_eligibility_ordering_is_listed(): void
+    {
+        $agreement = $this->agreement();
+        $charged = $this->hours('2026-01-10');
+        $held = $this->hours('2026-01-12');
+        $byHand = $this->byHand([$held]);
+        $this->at('2026-02-01');
+        $invoice = $this->generate($agreement, '2026-02-01');
+        $this->issue($invoice);
+        ClientInvoice::query()->whereKey($invoice->id)->update(['billing_eligibility_event_id' => null, 'pricing_basis' => null]);
+        // As stored before ordering: billed there, with no link and no event.
+        ClientTimeEntry::query()->whereKey($charged->id)->update(['billing_eligibility_event_id' => null, 'status' => 'approved']);
+        $charged->invoiceLines()->detach();
+        $this->assertSame([], $this->listed());
+
+        app(InvoiceLifecycleService::class)->discardDraft($byHand->fresh() ?? $byHand, $this->workspace, 'Synthetic discard');
+        $this->assertSame([[$held->public_id, 'missed_at_issue']], $this->listed());
+        $this->at('2026-03-01');
+        $this->generate($agreement, '2026-03-01');
+        $this->assertSame([], $this->carrying($held));
+    }
+
     // ---- stranded on an ended agreement ----
 
     /** @return iterable<string, array{array<string, mixed>, string, string}> terms, the agreement's last day, its last invoice's date */

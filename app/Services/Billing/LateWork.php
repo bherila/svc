@@ -108,8 +108,8 @@ final class LateWork
      * invoice given up since. Listed for an operator and never billed from here:
      * they may have been billed by hand since. An invoice that recorded what it
      * was priced from links every hour it charges, so one on no invoice was not
-     * charged; an older one may not, and is judged by whether the row arrived
-     * after its draft was created.
+     * charged; an older one may not, and is judged by whether the row changed
+     * after it, or arrived after its draft was created.
      *
      * @param  Builder<ClientTimeEntry>  $work
      * @return Collection<int, ClientTimeEntry>
@@ -135,6 +135,11 @@ final class LateWork
     private function unchargedOn(ClientTimeEntry $entry, ClientInvoice $invoice): bool
     {
         if (PricingBasis::fromStored($invoice->pricing_basis) instanceof PricingBasis) {
+            return true;
+        }
+        // Issued before eligibility was ordered, so the entry changed after it: a
+        // hand-made invoice gave it up, or its date or billing was corrected.
+        if ($invoice->billing_eligibility_event_id === null && $entry->billing_eligibility_event_id !== null) {
             return true;
         }
         $drafted = $invoice->created_at;
