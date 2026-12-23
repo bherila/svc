@@ -93,9 +93,11 @@ class StripeWebhookTest extends TestCase
     private function overtake(int $attempts): void
     {
         DB::listen(static function (QueryExecuted $query) use (&$attempts): void {
-            if ($attempts > 0 && str_starts_with($query->sql, 'select * from "client_companies"')) {
+            // MariaDB quotes names with backticks, SQLite with double quotes.
+            $sql = str_replace(['"', '`'], '', $query->sql);
+            if ($attempts > 0 && str_starts_with($sql, 'select * from client_companies')) {
                 DB::table('client_companies')->increment('credit_revision');
-            } elseif (str_starts_with($query->sql, 'select "credit_revision"')) {
+            } elseif (str_starts_with($sql, 'select credit_revision')) {
                 $attempts--;
             }
         });
