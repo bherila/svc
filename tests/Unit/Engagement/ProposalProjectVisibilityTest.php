@@ -1,0 +1,189 @@
+<?php
+
+namespace Tests\Unit\Engagement;
+
+use App\Http\Controllers\Clients\ClientAgreementsController;
+use App\Models\ClientCompany;
+use App\Models\ClientProject;
+use App\Models\ClientProjectMembership;
+use App\Models\ClientProposal;
+use App\Models\ClientRequest;
+use App\Models\User;
+use App\Models\Workspace;
+use App\Queries\ClientHome\OperatorClientHomeQuery;
+use App\Services\Engagement\ProposalWorkflow;
+use App\Services\Requests\RequestProposals;
+use App\Services\Search\PaletteRecordSearch;
+use App\Support\Requests\RequestSide;
+use App\Support\Requests\RequestTransition;
+use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
+use PHPUnit\Framework\Attributes\CoversClass;
+use Tests\Concerns\BuildsClientRequests;
+use Tests\TestCase;
+
+/**
+ * A proposal for a project is read by those who hold the project, wherever it
+ * is listed; one for the whole client by everyone who reaches the client.
+ */
+#[CoversClass(ClientProposal::class)]
+#[CoversClass(ClientAgreementsController::class)]
+#[CoversClass(OperatorClientHomeQuery::class)]
+#[CoversClass(PaletteRecordSearch::class)]
+#[CoversClass(RequestProposals::class)]
+final class ProposalProjectVisibilityTest extends TestCase
+{
+    use BuildsClientRequests;
+    use RefreshDatabase;
+
+    private Workspace $workspace;
+
+    private User $owner;
+
+    private ClientCompany $company;
+
+    private ClientProject $held;
+
+    private ClientProject $other;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['svc.client_requests.enabled' => true]);
+        $this->travelTo(CarbonImmutable::parse('2026-06-15 12:00:00', 'UTC'));
+        [$this->workspace, $this->owner, $this->company, $this->held] = $this->requestWorld('visible');
+        $this->other = ClientProject::query()->create(['workspace_id' => $this->workspace->id, 'client_company_id' => $this->company->id, 'name' => 'Synthetic other project']);
+    }
+
+    public function test_the_scope_keeps_the_held_projects_and_the_whole_clients(): void
+    {
+        $this->propose('Whole client');
+        $this->propose('Held', $this->held);
+        $this->propose('Unheld', $this->other);
+
+        foreach ([[null, ['Whole client', 'Held', 'Unheld']], [[$this->held->id], ['Whole client', 'Held']], [[], ['Whole client']]] as [$projects, $expected]) {
+            $this->assertSame($expected, ClientProposal::query()->withinProjects($projects)->orderBy('id')->pluck('title')->all());
+        }
+    }
+
+    /** The project condition is one condition, not an alternative to the ones beside it. */
+    public function test_another_workspaces_proposals_stay_out_of_the_tab_and_home(): void
+    {
+        [$foreign, $foreignOwner, $foreignCompany] = $this->requestWorld('foreign');
+        app(ProposalWorkflow::class)->send($this->propose('Foreign', null, $foreignCompany, $foreign, $foreignOwner), $foreignOwner);
+
+        $this->assertSame([], $this->tab($this->member($this->held)));
+        $this->assertNull($this->banner($this->member($this->held)));
+    }
+
+    public function test_the_agreements_tab_leaves_out_a_project_the_reader_does_not_hold(): void
+    {
+        $this->propose('Whole client');
+        $this->propose('Held', $this->held);
+        $this->propose('Unheld', $this->other);
+
+        $this->assertSame(['Unheld', 'Held', 'Whole client'], $this->tab($this->owner));
+        $this->assertSame(['Held', 'Whole client'], $this->tab($this->member($this->held)));
+        $this->assertSame(['Unheld', 'Whole client'], $this->tab($this->member($this->other)));
+    }
+
+    public function test_the_clients_home_names_the_latest_one_the_reader_may_open(): void
+    {
+        $member = $this->member($this->held);
+        $workflow = app(ProposalWorkflow::class);
+
+        $workflow->send($this->propose('Unheld', $this->other), $this->owner);
+        $this->assertNull($this->banner($member));
+        $this->assertSame('Unheld', $this->banner($this->member($this->other)));
+
+        $this->travelTo(CarbonImmutable::parse('2026-06-14 12:00:00', 'UTC'));
+        $workflow->send($this->propose('Held', $this->held), $this->owner);
+        $this->travelTo(CarbonImmutable::parse('2026-06-15 12:00:00', 'UTC'));
+        $this->assertSame('Held', $this->banner($member));
+        $this->assertSame('Unheld', $this->banner($this->member($this->other)));
+    }
+
+    public function test_search_finds_only_the_ones_the_reader_may_open(): void
+    {
+        $this->propose('Findable whole client');
+        $this->propose('Findable held', $this->held);
+        $this->propose('Findable unheld', $this->other);
+
+        foreach ([[$this->owner, ['Findable held', 'Findable unheld', 'Findable whole client']], [$this->member($this->held), ['Findable held', 'Findable whole client']]] as [$reader, $expected]) {
+            $results = $this->actingAs($reader, 'web')->getJson(route('search', ['q' => 'Findable']))->assertOk()->json('results');
+            $titles = array_column(is_array($results) ? $results : [], 'title');
+            sort($titles);
+            $this->assertSame($expected, $titles);
+        }
+    }
+
+    public function test_a_requests_proposal_is_read_by_those_who_hold_its_project(): void
+    {
+        $member = $this->member($this->held);
+        foreach ([[$this->other, false], [$this->held, true], [null, true]] as [$project, $reads]) {
+            $request = $this->answered($project);
+            $page = "/workspaces/{$this->workspace->public_id}/clients/{$this->company->public_id}/requests/{$request->public_id}";
+
+            foreach ([[$this->owner, true], [$member, $reads]] as [$reader, $shown]) {
+                $this->actingAs($reader, 'web')->get($page)->assertOk()->assertInertia(fn (Assert $assert) => $shown
+                    ? $assert->where('proposal.title', 'For the request')->where('proposal.hourly_rate_amount', 20000)->where('proposal.totals_by_cadence.0.amount', 25000)
+                    : $assert->where('proposal', null));
+
+                $api = app(RequestProposals::class)->forApi($request, $this->company, $reader, $this->workspace, RequestSide::Workspace);
+                $this->assertSame($shown ? ['For the request', 20000, 25000] : null, $api === null ? null : [$api['title'], $api['hourly_rate_amount'], $api['total_amount']]);
+                if ($api !== null) {
+                    $this->assertSame(route('clients.proposal', [$this->workspace, $this->company, $request->proposal]), $api['web_url']);
+                }
+            }
+        }
+    }
+
+    /** @return list<string> */
+    private function tab(User $reader): array
+    {
+        $proposals = $this->props($reader, 'clients.agreements')['proposals'];
+        $this->assertIsArray($proposals);
+
+        return array_map(strval(...), array_column($proposals, 'title'));
+    }
+
+    private function banner(User $reader): ?string
+    {
+        $engagement = app(OperatorClientHomeQuery::class)->for($this->workspace, $this->company, $reader)->engagement;
+        $this->assertSame($engagement->proposalTitle === null, $engagement->proposalHref === null);
+
+        return $engagement->proposalTitle;
+    }
+
+    /** @return array<string, mixed> */
+    private function props(User $reader, string $route): array
+    {
+        return $this->actingAs($reader, 'web')->get(route($route, [$this->workspace, $this->company]))->assertOk()->viewData('page')['props'];
+    }
+
+    private function answered(?ClientProject $project): ClientRequest
+    {
+        $request = $this->moveRequest($this->submitRequest($this->company, $this->owner, client: false, project: $this->held), $this->owner, RequestTransition::Review);
+        $request->forceFill(['client_proposal_id' => $this->propose('For the request', $project)->id])->save();
+
+        return $request->refresh();
+    }
+
+    private function propose(string $title, ?ClientProject $project = null, ?ClientCompany $company = null, ?Workspace $workspace = null, ?User $author = null): ClientProposal
+    {
+        return app(ProposalWorkflow::class)->create($workspace ?? $this->workspace, $company ?? $this->company, $project, $author ?? $this->owner, [
+            'title' => $title, 'currency' => 'USD', 'hourly_rate_amount' => 20000,
+            'items' => [['description' => 'Synthetic hosting', 'quantity' => 1, 'unit_amount' => 25000, 'cadence' => 'monthly']],
+        ])->refresh();
+    }
+
+    private function member(ClientProject $project): User
+    {
+        $member = User::factory()->create();
+        $this->workspace->memberships()->create(['user_id' => $member->id, 'role' => 'member']);
+        ClientProjectMembership::query()->create(['workspace_id' => $this->workspace->id, 'client_project_id' => $project->id, 'user_id' => $member->id, 'role' => 'manager']);
+
+        return $member;
+    }
+}

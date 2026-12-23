@@ -193,6 +193,19 @@ describe('client agreements page', () => {
         expect(screen.queryByLabelText('Proposal title')).toBeNull();
     });
 
+    it.each([
+        ['/api/v1/workspaces/workspace-1/proposals', 'No proposals yet.'],
+        // The reader may be one some are withheld from, so it claims nothing.
+        [null, 'No proposals to show.'],
+    ])('says what an empty list means to its reader (%s)', (href, words) => {
+        render(
+            <ClientAgreements
+                {...props({ create_proposal_href: href, proposals: [] })}
+            />,
+        );
+        expect(screen.getByText(words)).toBeInTheDocument();
+    });
+
     it('shows an overlap refusal beside the confirmed API activation control', async () => {
         const message =
             'This agreement cannot overlap another active agreement. Ask an operator to verify its terms.';

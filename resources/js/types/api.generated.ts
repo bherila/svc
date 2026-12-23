@@ -4449,6 +4449,7 @@ export interface components {
             comments: components['schemas']['ClientRequestComment'][];
             comments_truncated: boolean;
             files: components['schemas']['ClientRequestFiles'] | null;
+            /** @description Null while the request has none, to a team member who does not hold the proposal's project, and to a client contact until it is sent and visible to them. */
             proposal: components['schemas']['ClientRequestProposal'] | null;
         };
         ClientRequestComment: {
@@ -4565,7 +4566,7 @@ export interface components {
             /** @description Not a price: every item added up once whatever its cadence, so a one-time fee and a monthly fee become one figure. It is a price only when every item has the same cadence. Read totals_by_cadence instead. */
             total_amount: number;
             currency: string;
-            /** @description What an hour of time on this work costs, in minor units; null when the proposal states no rate. The agreement made by accepting the proposal takes this rate. Also null to a team member who does not hold the proposal's project. */
+            /** @description What an hour of time on this work costs, in minor units; null when the proposal states no rate. The agreement made by accepting the proposal takes this rate. */
             hourly_rate_amount: number | null;
             /** Format: date */
             valid_until: string | null;

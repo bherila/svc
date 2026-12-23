@@ -28967,7 +28967,8 @@
                             {
                                 "type": "null"
                             }
-                        ]
+                        ],
+                        "description": "Null while the request has none, to a team member who does not hold the proposal's project, and to a client contact until it is sent and visible to them."
                     }
                 }
             },
@@ -29399,7 +29400,7 @@
                             "null"
                         ],
                         "minimum": 0,
-                        "description": "What an hour of time on this work costs, in minor units; null when the proposal states no rate. The agreement made by accepting the proposal takes this rate. Also null to a team member who does not hold the proposal's project."
+                        "description": "What an hour of time on this work costs, in minor units; null when the proposal states no rate. The agreement made by accepting the proposal takes this rate."
                     },
                     "valid_until": {
                         "type": [

@@ -145,6 +145,21 @@ class ClientProposal extends Model implements WorkspaceOwned
         };
     }
 
+    /**
+     * The proposals a teammate who holds these projects may read, null being
+     * every project: their own projects' and the whole client's. A project's
+     * terms are for those who hold it, as on the proposal's own page.
+     *
+     * @param  Builder<ClientProposal>  $query
+     * @param  list<int>|null  $projectIds
+     * @return Builder<ClientProposal>
+     */
+    protected function scopeWithinProjects(Builder $query, ?array $projectIds): Builder
+    {
+        return $projectIds === null ? $query : $query->where(fn (Builder $scope): Builder => $scope
+            ->whereNull('client_proposals.client_project_id')->orWhereIn('client_proposals.client_project_id', $projectIds));
+    }
+
     /** What its loaded items come to, for each cadence they bill on. */
     public function totals(): ProposalTotals
     {
