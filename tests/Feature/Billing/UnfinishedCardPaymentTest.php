@@ -325,7 +325,7 @@ class UnfinishedCardPaymentTest extends TestCase
         $version = $first['payment']->refresh()->lock_version;
         $this->travel(23)->hours();
         $this->open($invoice, 'second-visit');
-        $this->assertSame($version, $first['payment']->refresh()->lock_version, 'Opening a form is no change to the payment an agent read.');
+        $this->assertSame($version + 1, $first['payment']->refresh()->lock_version);
 
         $this->travel(23)->hours();
         $this->assertSame([], $this->cleanUp());

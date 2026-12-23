@@ -64,10 +64,9 @@ final class StripePaymentIntentService
         if (! $payment->wasRecentlyCreated && $result['client_secret'] !== null) {
             // Handed back, so its day starts again: cancelAbandoned() must not
             // take away a form the client has just reopened. After the commit,
-            // because a payment is locked before its invoice, and through the
-            // query, because opening a form is no change an agent must re-read.
+            // because a payment is locked before its invoice.
             ClientInvoicePayment::query()->where('workspace_id', $payment->workspace_id)->whereKey($payment->id)
-                ->where('status', InvoicePaymentStatus::Pending->value)->update(['updated_at' => $this->clock->now()->utc()]);
+                ->where('status', InvoicePaymentStatus::Pending->value)->update(['updated_at' => $this->clock->now()->utc(), 'lock_version' => DB::raw('lock_version + 1')]);
         }
 
         return $result;
