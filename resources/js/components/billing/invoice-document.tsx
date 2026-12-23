@@ -145,8 +145,15 @@ function entries(count: number): string {
     return `${count} ${count === 1 ? 'entry' : 'entries'}`;
 }
 
-function period(start: string | null, end: string | null): string {
-    return `${start === null ? 'open' : formatDay(start)} to ${end === null ? 'open' : formatDay(end)}`;
+/** The period as a reader says it, or null for an invoice that states none. */
+function period(start: string | null, end: string | null): string | null {
+    if (start === null) {
+        return end === null ? null : `through ${formatDay(end)}`;
+    }
+
+    return end === null
+        ? `from ${formatDay(start)}`
+        : `${formatDay(start)} to ${formatDay(end)}`;
 }
 
 /**
@@ -173,6 +180,10 @@ export function InvoiceDocument({
 }) {
     const [printed, setPrinted] = useState(defaultPrinted);
     const money = (minor: number) => formatMoney(minor, document.currency);
+    const servicePeriod = period(
+        document.service_period_start,
+        document.service_period_end,
+    );
 
     return (
         <section
@@ -248,17 +259,14 @@ export function InvoiceDocument({
                         <dt className="text-muted-foreground">Issued</dt>
                         <dd>{formatDay(document.issue_date)}</dd>
                     </div>
-                    <div className="flex flex-wrap gap-x-2">
-                        <dt className="text-muted-foreground">
-                            Service period
-                        </dt>
-                        <dd>
-                            {period(
-                                document.service_period_start,
-                                document.service_period_end,
-                            )}
-                        </dd>
-                    </div>
+                    {servicePeriod !== null && (
+                        <div className="flex flex-wrap gap-x-2">
+                            <dt className="text-muted-foreground">
+                                Service period
+                            </dt>
+                            <dd>{servicePeriod}</dd>
+                        </div>
+                    )}
                     <div className="flex flex-wrap gap-x-2">
                         <dt className="text-muted-foreground">Due</dt>
                         <dd>{formatDay(document.due_date)}</dd>

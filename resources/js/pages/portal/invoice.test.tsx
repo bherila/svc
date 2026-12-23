@@ -77,6 +77,33 @@ describe('the portal invoice', () => {
         ).toHaveAttribute('href', '/invoices/invoice-fixture/pdf');
     });
 
+    it.each([
+        ['disputed', 83_700, true],
+        ['disputed', 0, false],
+        ['partially_paid', 83_700, false],
+    ])(
+        'says why a %s invoice owing %d cannot be paid online',
+        (status, balance, says) => {
+            const document = documentFixture({ status }, false);
+            render(
+                <PortalInvoice
+                    {...props({
+                        document: {
+                            ...document,
+                            totals: { ...document.totals, balance },
+                        },
+                    })}
+                />,
+            );
+
+            expect(
+                screen.queryByText(
+                    /is in dispute, so it cannot be paid online/,
+                ) !== null,
+            ).toBe(says);
+        },
+    );
+
     it('offers card payment through the server-supplied Stripe route', () => {
         render(
             <PortalInvoice

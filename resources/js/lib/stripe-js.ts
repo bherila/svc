@@ -10,7 +10,7 @@ export type StripeInstance = {
         elements: StripeElements;
         confirmParams: { return_url: string };
         redirect: 'if_required';
-    }) => Promise<{ error?: { message?: string } }>;
+    }) => Promise<{ error?: { code?: string; message?: string } }>;
     confirmSetup: (options: {
         elements: StripeElements;
         confirmParams: { return_url: string };

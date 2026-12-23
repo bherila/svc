@@ -75,6 +75,17 @@ export default function PortalInvoice({
                             <PortalInvoiceAutopayCard autopay={autopay} />
                         )}
                         <InvoicePaymentState document={document}>
+                            {document.status === 'disputed' &&
+                                document.totals.balance > 0 && (
+                                    <p
+                                        role="note"
+                                        className="text-sm wrap-anywhere text-muted-foreground"
+                                    >
+                                        A payment on this invoice is in dispute,
+                                        so it cannot be paid online until that
+                                        is settled.
+                                    </p>
+                                )}
                             {stripe !== null && (
                                 <StripeCardPayment
                                     intentHref={stripe.intent_href}

@@ -77,6 +77,23 @@ class InvoicePdfRendererTest extends TestCase
         $this->assertSame('proforma-inv-syn-pro-1.pdf', $service->filename($invoice, DocumentMode::Proforma));
     }
 
+    public function test_the_service_period_is_printed_only_where_there_is_one(): void
+    {
+        foreach ([
+            ['2026-08-01', '2026-08-31', 'Service period: 2026-08-01 – 2026-08-31'],
+            ['2026-08-01', null, 'Service period: from 2026-08-01'],
+            [null, '2026-08-31', 'Service period: through 2026-08-31'],
+            [null, null, null],
+        ] as [$start, $end, $printed]) {
+            $invoice = $this->goldenInvoice(['service_period_start' => $start, 'service_period_end' => $end]);
+            $html = app(InvoiceDocumentService::class)->html($invoice)->render();
+            $this->assertSame($printed === null ? 0 : 1, substr_count($html, 'Service period:'));
+            if ($printed !== null) {
+                $this->assertStringContainsString('<p class="muted">'.$printed.'</p>', $html);
+            }
+        }
+    }
+
     public function test_an_unknown_renderer_in_configuration_is_refused(): void
     {
         config(['svc.invoice_pdf_renderer' => 'latex']);

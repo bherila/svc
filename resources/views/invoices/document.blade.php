@@ -121,7 +121,13 @@
 @if ($document->reissueNotice() !== null)
 <p class="muted">{{ $document->reissueNotice() }}</p>
 @endif
+@if ($document->servicePeriodStart !== null && $document->servicePeriodEnd !== null)
 <p class="muted">Service period: {{ $document->servicePeriodStart }} – {{ $document->servicePeriodEnd }}</p>
+@elseif ($document->servicePeriodStart !== null)
+<p class="muted">Service period: from {{ $document->servicePeriodStart }}</p>
+@elseif ($document->servicePeriodEnd !== null)
+<p class="muted">Service period: through {{ $document->servicePeriodEnd }}</p>
+@endif
 @if ($document->voidNotice() !== null)
 <p class="notice voided">{{ $document->voidNotice() }}</p>
 @endif
