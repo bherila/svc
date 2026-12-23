@@ -9,6 +9,7 @@ use App\Models\Workspace;
 use App\Models\WorkspacePaymentConnection;
 use App\Services\Billing\InvoiceLifecycleService;
 use App\Services\Billing\StripePaymentIntentService;
+use Closure;
 use DomainException;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -37,6 +38,9 @@ class UnfinishedCardPaymentTest extends TestCase
     /** Whether Stripe refuses to cancel, as it does once a payment has started. */
     private bool $cancelRefused = false;
 
+    /** Runs once, when the next intent is read or canceled. */
+    private ?Closure $onRead = null;
+
     private const string OTHER_KEY = 'sk_test_synthetic_other_workspace';
 
     /** Whether calls with the other workspace's key break in a way nobody foresaw. */
@@ -60,6 +64,10 @@ class UnfinishedCardPaymentTest extends TestCase
                 ]];
             }
             $id = explode('/', $path)[3] ?? '';
+            if ($this->onRead !== null) {
+                [$then, $this->onRead] = [$this->onRead, null];
+                $then();
+            }
             if (! isset($this->intents[$id])) {
                 return [['error' => ['type' => 'invalid_request_error', 'code' => 'resource_missing', 'message' => 'No such payment_intent.']], 404];
             }
@@ -364,6 +372,19 @@ class UnfinishedCardPaymentTest extends TestCase
 
         $this->assertSame([false], array_column($this->cleanUp(), 'canceled'));
         $this->assertSame('pending', $first['payment']->refresh()->status);
+    }
+
+    public function test_a_form_reopened_while_the_cleanup_runs_is_kept(): void
+    {
+        $invoice = $this->owing();
+        $first = $this->open($invoice, 'first-visit');
+        $this->travel(1)->days();
+        $this->onRead = function () use ($invoice, $first): void {
+            $this->assertSame($first['client_secret'], $this->open($invoice, 'back-again')['client_secret']);
+        };
+
+        $this->assertSame([], $this->cleanUp());
+        $this->assertSame(['requires_payment_method', 'pending'], [$this->intents[$first['payment_intent_id']]['status'], $first['payment']->refresh()->status]);
     }
 
     /** Paid by check meanwhile: the form left open could still collect it again. */

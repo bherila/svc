@@ -89,13 +89,11 @@ final class StripePaymentIntentService
     public function cancelAbandoned(int $limit, bool $apply): array
     {
         $found = [];
-        $candidates = ClientInvoicePayment::query()
+        $abandoned = ClientInvoicePayment::query()
             ->where('provider', 'stripe')
             ->where('status', InvoicePaymentStatus::Pending->value)
-            ->where('updated_at', '<=', $this->clock->now()->utc()->subHours(self::ABANDONED_AFTER_HOURS))
-            ->with('invoice.workspace')
-            ->lazyById(100);
-        foreach ($candidates as $payment) {
+            ->where('updated_at', '<=', $this->clock->now()->utc()->subHours(self::ABANDONED_AFTER_HOURS));
+        foreach ($abandoned->clone()->with('invoice.workspace')->lazyById(100) as $payment) {
             if (count($found) >= $limit) {
                 break;
             }
@@ -106,6 +104,11 @@ final class StripePaymentIntentService
             try {
                 $intent = $this->formIntent($invoice, $payment);
                 if ($intent === null || (! $this->isWaiting($intent) && $intent->status !== PaymentIntent::STATUS_CANCELED)) {
+                    continue;
+                }
+                // Asked again just before canceling: the client may have
+                // reopened it while this run was reading Stripe.
+                if (! $abandoned->clone()->whereKey($payment->id)->exists()) {
                     continue;
                 }
                 $canceled = $apply && $this->cancelForm($invoice, $payment, $intent, $invoice->workspace);
