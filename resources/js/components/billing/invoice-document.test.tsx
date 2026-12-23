@@ -63,6 +63,32 @@ describe('the invoice document', () => {
         expect(within(tags[0].closest('tr')!).getByText('—')).toBeVisible();
     });
 
+    it.each([
+        ['2026-08-01', '2026-08-31', /^Aug.* to .*Aug/],
+        ['2026-08-01', null, /^from Aug/],
+        [null, '2026-08-31', /^through Aug/],
+        [null, null, null],
+    ])('states the service period %s to %s', (start, end, shown) => {
+        render(
+            <InvoiceDocument
+                document={documentFixture({
+                    service_period_start: start,
+                    service_period_end: end,
+                })}
+            />,
+        );
+
+        const label = screen.queryByText('Service period');
+
+        if (shown === null) {
+            expect(label).toBeNull();
+
+            return;
+        }
+
+        expect(label?.nextElementSibling?.textContent).toMatch(shown);
+    });
+
     it('leaves out the parts the invoice does not have', () => {
         render(
             <InvoiceDocument

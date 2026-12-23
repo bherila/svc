@@ -229,6 +229,15 @@ A period whose draft would bill nothing (a $0 retainer with no priced line, no b
 
 Each period commits on its own. A refusal is logged, reported with its reason, retried on the next run, and makes the command exit non-zero. `--limit` caps the drafts created, not the periods attempted, so a period that keeps being refused never holds back the agreements after it. The scheduler runs it hourly with `--apply` once `SVC_BILLING_SCHEDULED_CADENCE_DRAFTS=true` (`svc.billing.scheduled_cadence_drafts`). Running it by hand works whether or not the flag is on.
 
+## Cancel Abandoned Card Forms
+
+Cancels card forms a client opened and left unpaid for 24 hours, at Stripe first and then here, so autopay can charge the invoice or it can be voided. Payments already on their way are never touched; see [A card form left unpaid](stripe-billing.md#a-card-form-left-unpaid). The scheduler runs it hourly.
+
+```bash
+php artisan svc:billing:cancel-abandoned-card-forms                  # list what it would cancel (reads Stripe)
+php artisan svc:billing:cancel-abandoned-card-forms --apply          # cancel them
+```
+
 ## Retired client-management commands
 
 The old `client-management:*` commands documented here no longer exist. Use the

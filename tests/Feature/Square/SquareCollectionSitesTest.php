@@ -50,8 +50,8 @@ final class SquareCollectionSitesTest extends TestCase
         'App\Services\Billing\InvoiceEmailService::sendAutomatic' => '->deliver() after its own guard check under the invoice lock',
         'App\Services\Billing\StripePaymentIntentService::createLocked' => '->paymentIntents, after the guard',
         // A card form left unpaid: read, and handed back only by createLocked(), after its guard.
-        'App\Services\Billing\StripePaymentIntentService::unfinishedIntent' => '->paymentIntents retrieve of an existing intent; only createLocked() returns it to the client, after the guard',
-        'App\Services\Billing\StripePaymentIntentService::cancelOutdatedAttempt' => '->paymentIntents cancel of an unfinished intent for an amount no longer owed; collects nothing',
+        'App\Services\Billing\StripePaymentIntentService::formIntent' => '->paymentIntents retrieve of an existing intent; only createLocked() returns it to the client, after the guard',
+        'App\Services\Billing\StripePaymentIntentService::cancelForm' => '->paymentIntents cancel of an unfinished intent, abandoned or for an amount no longer owed; collects nothing',
         'App\Services\Billing\InvoiceLifecycleService::issue' => 'schedules automatic delivery unless the guard says Square collects',
         'App\Services\Billing\InvoiceCorrectionService::setHold' => 'puts a held delivery back on the schedule, after the guard',
         // Autopay (#636) decides on AutopayReader::context(), which asks the guard, and

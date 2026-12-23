@@ -12,7 +12,9 @@ vi.mock('@/lib/refresh-page-props', () => ({
     refreshPageProps: vi.fn(() => Promise.resolve(true)),
 }));
 
-function stripeStub(confirm: () => Promise<{ error?: { message?: string } }>) {
+function stripeStub(
+    confirm: () => Promise<{ error?: { code?: string; message?: string } }>,
+) {
     const element = { mount: vi.fn(), destroy: vi.fn() };
     const elements = { create: vi.fn(() => element) };
     const instance = {
@@ -141,6 +143,39 @@ describe('paying by card', () => {
                 screen.getByRole('button', { name: 'Pay now' }),
             ).toBeEnabled(),
         );
+    });
+
+    it.each([
+        [
+            'payment_intent_authentication_failure',
+            'Your bank did not confirm this payment, so nothing was charged. Try again, or use another payment method.',
+        ],
+        [
+            'payment_intent_unexpected_state',
+            'This payment form is out of date. Reload the page to see what is owed and pay it.',
+        ],
+        ['card_declined', 'Stripe’s own words'],
+    ])('explains %s', async (code, shown) => {
+        stripeStub(() =>
+            Promise.resolve({ error: { code, message: 'Stripe’s own words' } }),
+        );
+        apiRequest.mockResolvedValue({
+            ok: true,
+            status: 201,
+            data: { client_secret: 'cs_fixture' },
+        });
+        render(
+            <StripeCardPayment
+                intentHref="/pay"
+                publishableKey="pk_test_fixture"
+                primary
+            />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Pay by card' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Pay now' }));
+
+        expect((await screen.findByRole('alert')).textContent).toBe(shown);
     });
 
     it('does not offer a second try on an intent an earlier attempt already made', async () => {

@@ -6,6 +6,18 @@ import { refreshPageProps } from '@/lib/refresh-page-props';
 import { loadStripe } from '@/lib/stripe-js';
 import type { StripeElements, StripeInstance } from '@/lib/stripe-js';
 
+/**
+ * Stripe's own words mislead for these two: they ask for another card when the
+ * bank's check was only closed or failed once, and call a form that was
+ * replaced or canceled "a processing error". Everything else is shown as sent.
+ */
+const PAYMENT_ERRORS: Partial<Record<string, string>> = {
+    payment_intent_authentication_failure:
+        'Your bank did not confirm this payment, so nothing was charged. Try again, or use another payment method.',
+    payment_intent_unexpected_state:
+        'This payment form is out of date. Reload the page to see what is owed and pay it.',
+};
+
 type Phase = 'idle' | 'starting' | 'ready' | 'paying' | 'submitted';
 
 /**
@@ -104,7 +116,11 @@ export function StripeCardPayment({
         });
 
         if (result.error !== undefined) {
-            setError(result.error.message ?? 'The payment was not accepted.');
+            setError(
+                PAYMENT_ERRORS[result.error.code ?? ''] ??
+                    result.error.message ??
+                    'The payment was not accepted.',
+            );
             setPhase('ready');
 
             return;
