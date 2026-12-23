@@ -2,13 +2,19 @@
 
 namespace Tests\Feature\Billing;
 
+use App\Models\ClientCompany;
 use App\Models\ClientInvoice;
 use App\Models\ClientInvoicePayment;
+use App\Models\Workspace;
+use App\Models\WorkspacePaymentConnection;
 use App\Services\Billing\InvoiceLifecycleService;
 use App\Services\Billing\StripePaymentIntentService;
 use DomainException;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\Concerns\BuildsGoldenInvoices;
 use Tests\Concerns\FakesStripeKeys;
 use Tests\TestCase;
@@ -31,12 +37,20 @@ class UnfinishedCardPaymentTest extends TestCase
     /** Whether Stripe refuses to cancel, as it does once a payment has started. */
     private bool $cancelRefused = false;
 
+    private const string OTHER_KEY = 'sk_test_synthetic_other_workspace';
+
+    /** Whether calls with the other workspace's key break in a way nobody foresaw. */
+    private bool $otherKeyFails = false;
+
     protected function setUp(): void
     {
         parent::setUp();
         $this->setUpGoldenTenant();
         config(['services.stripe.secret_key' => 'sk_test_synthetic_unfinished']);
-        $this->fakeStripeKeys(function (string $method, string $path, array $params): array {
+        $this->fakeStripeKeys(function (string $method, string $path, array $params, string $key): array {
+            if ($this->otherKeyFails && $key === self::OTHER_KEY) {
+                throw new RuntimeException('synthetic failure');
+            }
             if ($path === '/v1/payment_intents' && $method === 'post') {
                 $id = 'pi_synthetic_'.(count($this->intents) + 1);
 
@@ -254,5 +268,164 @@ class UnfinishedCardPaymentTest extends TestCase
         $this->cancelRefused = true;
 
         $this->assertRefused($invoice);
+    }
+
+    /** @return list<array{payment_id: string, invoice_number: string|null, canceled: bool}> */
+    private function cleanUp(bool $apply = true, int $limit = 50): array
+    {
+        $this->assertSame(0, Artisan::call('svc:billing:cancel-abandoned-card-forms', ['--apply' => $apply, '--limit' => $limit, '--format' => 'json']));
+        $report = json_decode(trim(Artisan::output()), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame([! $apply, $apply], [$report['dry_run'], $report['executed']]);
+
+        return $report['card_forms'];
+    }
+
+    #[DataProvider('waitingForTheClient')]
+    public function test_a_form_nobody_opened_for_a_day_is_canceled_and_frees_the_invoice(string $status, ?string $nextAction): void
+    {
+        $invoice = $this->owing();
+        $first = $this->open($invoice, 'first-visit');
+        $id = $first['payment_intent_id'];
+        $this->intents[$id]['status'] = $status;
+        $this->intents[$id]['next_action'] = $nextAction === null ? null : ['type' => $nextAction];
+
+        $this->travel(24 * 60 - 1)->minutes();
+        $this->assertSame([], $this->cleanUp(), 'Not before a whole day.');
+        $this->assertSame([$status, 'pending'], [$this->intents[$id]['status'], $first['payment']->refresh()->status]);
+
+        $this->travel(1)->minutes();
+        $row = ['payment_id' => $first['payment']->public_id, 'invoice_number' => $invoice->invoice_number];
+        $this->assertSame([[...$row, 'canceled' => false]], $this->cleanUp(apply: false), 'A preview names it and changes nothing.');
+        $this->assertSame([$status, 'pending'], [$this->intents[$id]['status'], $first['payment']->refresh()->status]);
+
+        $this->assertSame([[...$row, 'canceled' => true]], $this->cleanUp());
+        $this->assertSame(['canceled', 'canceled'], [$this->intents[$id]['status'], $first['payment']->refresh()->status]);
+        $this->assertSame([], $this->cleanUp(), 'A second run finds nothing.');
+
+        // The client can still pay, with a new form; or the invoice can go.
+        $next = $this->open($invoice, 'next-visit');
+        $this->assertNotSame($id, $next['payment_intent_id']);
+        $this->travel(1)->days();
+        $this->cleanUp();
+        $this->assertSame('void', app(InvoiceLifecycleService::class)->void($invoice->fresh(), $this->workspace)->status);
+    }
+
+    public function test_reopening_a_form_starts_its_day_again(): void
+    {
+        $invoice = $this->owing();
+        $first = $this->open($invoice, 'first-visit');
+        $version = $first['payment']->refresh()->lock_version;
+        $this->travel(23)->hours();
+        $this->open($invoice, 'second-visit');
+        $this->assertSame($version, $first['payment']->refresh()->lock_version, 'Opening a form is no change to the payment an agent read.');
+
+        $this->travel(23)->hours();
+        $this->assertSame([], $this->cleanUp());
+        $this->travel(1)->hours();
+        $this->assertCount(1, $this->cleanUp());
+    }
+
+    #[DataProvider('notWaitingForThisForm')]
+    public function test_the_cleanup_never_touches_a_payment_that_may_be_moving(string $status, ?string $nextAction): void
+    {
+        $first = $this->open($this->owing(), 'first-visit');
+        $id = $first['payment_intent_id'];
+        $this->intents[$id]['status'] = $status;
+        $this->intents[$id]['next_action'] = $nextAction === null ? null : ['type' => $nextAction];
+        $this->travel(9)->days();
+
+        $forms = $this->cleanUp();
+
+        // Canceled at Stripe already, with the event still missing: recorded, not sent again.
+        $this->assertSame($status === 'canceled' ? [true] : [], array_column($forms, 'canceled'));
+        $this->assertSame($status, $this->intents[$id]['status']);
+        $this->assertSame($status === 'canceled' ? 'canceled' : 'pending', $first['payment']->refresh()->status);
+        $this->assertSame([], array_filter($this->keyedStripeCalls, static fn (array $call): bool => str_ends_with($call['path'], '/cancel')));
+    }
+
+    public function test_the_cleanup_leaves_autopay_charges_and_payments_made_elsewhere(): void
+    {
+        $autopay = $this->open($this->owing(), 'first-visit');
+        $this->intents[$autopay['payment_intent_id']]['metadata']['autopay_attempt_public_id'] = 'synthetic-attempt';
+        foreach ([['method' => 'wire'], ['method' => 'square', 'provider' => 'square', 'provider_payment_identifier' => 'synthetic-square-payment']] as $elsewhere) {
+            app(InvoiceLifecycleService::class)->applyPayment($this->owing(), ['amount' => 10_000, 'currency' => 'USD', 'status' => 'pending', ...$elsewhere], $this->workspace);
+        }
+        $this->travel(9)->days();
+
+        $this->assertSame([], $this->cleanUp());
+        $this->assertSame(3, ClientInvoicePayment::query()->where('status', 'pending')->count());
+    }
+
+    public function test_a_form_the_client_confirms_during_the_cleanup_keeps_its_reservation(): void
+    {
+        $first = $this->open($this->owing(), 'first-visit');
+        $this->travel(1)->days();
+        $this->cancelRefused = true;
+
+        $this->assertSame([false], array_column($this->cleanUp(), 'canceled'));
+        $this->assertSame('pending', $first['payment']->refresh()->status);
+    }
+
+    /** Paid by check meanwhile: the form left open could still collect it again. */
+    public function test_a_form_left_open_on_an_invoice_since_paid_is_canceled(): void
+    {
+        $invoice = $this->owing();
+        $first = $this->open($invoice, 'first-visit');
+        app(InvoiceLifecycleService::class)->applyPayment($invoice->fresh(), ['amount' => 10_000, 'currency' => 'USD', 'method' => 'check', 'status' => 'succeeded'], $this->workspace);
+        $this->travel(1)->days();
+
+        $this->assertSame([true], array_column($this->cleanUp(), 'canceled'));
+        $this->assertSame('canceled', $this->intents[$first['payment_intent_id']]['status']);
+        $this->assertSame(['paid', 0], [$invoice->fresh()?->status, $invoice->fresh()?->balance_amount]);
+    }
+
+    public function test_the_limit_counts_forms_and_skips_do_not_use_it_up(): void
+    {
+        $moving = $this->open($this->owing(), 'moving');
+        $this->intents[$moving['payment_intent_id']]['status'] = 'processing';
+        $forms = [$this->open($this->owing(), 'one'), $this->open($this->owing(), 'two')];
+        $this->travel(1)->days();
+
+        $this->assertSame([$forms[0]['payment']->public_id], array_column($this->cleanUp(limit: 1), 'payment_id'));
+        $this->assertSame([$forms[1]['payment']->public_id], array_column($this->cleanUp(limit: 1), 'payment_id'));
+        $this->assertSame('pending', $moving['payment']->refresh()->status);
+    }
+
+    public function test_each_workspaces_forms_are_canceled_with_its_own_key_and_one_failing_does_not_stop_the_rest(): void
+    {
+        [$ours, $company] = [$this->workspace, $this->company];
+        $this->workspace = Workspace::query()->create(['name' => 'Synthetic other workspace', 'slug' => 'synthetic-other']);
+        $this->company = ClientCompany::query()->create(['workspace_id' => $this->workspace->id, 'name' => 'Synthetic other client', 'slug' => 'synthetic-other-client']);
+        WorkspacePaymentConnection::query()->create([
+            'workspace_id' => $this->workspace->id, 'processor' => 'stripe', 'external_account_id' => 'acct_synthetic_other', 'origin' => 'entered',
+            'secret' => self::OTHER_KEY, 'endpoint_token' => str_repeat('x', 40), 'connected_at' => '2026-08-01 12:00:00', 'active_slot' => 'stripe',
+        ]);
+        $theirForm = $this->open($this->owing(), 'their-visit');
+        [$this->workspace, $this->company] = [$ours, $company];
+        $ourForm = $this->open($this->owing(), 'our-visit');
+        $this->travel(1)->days();
+
+        $this->otherKeyFails = true;
+        $this->assertSame([$ourForm['payment']->public_id], array_column($this->cleanUp(), 'payment_id'));
+        $this->assertSame(['pending', 'canceled'], [$theirForm['payment']->refresh()->status, $ourForm['payment']->refresh()->status]);
+
+        $this->otherKeyFails = false;
+        $this->assertSame([$theirForm['payment']->public_id], array_column($this->cleanUp(), 'payment_id'));
+        foreach ($this->keyedStripeCalls as $call) {
+            if (str_contains($call['path'], $theirForm['payment_intent_id'])) {
+                $this->assertSame(self::OTHER_KEY, $call['key']);
+            } elseif (str_contains($call['path'], $ourForm['payment_intent_id'])) {
+                $this->assertNotSame(self::OTHER_KEY, $call['key']);
+            }
+        }
+    }
+
+    public function test_the_cleanup_runs_hourly_without_overlap(): void
+    {
+        $events = collect(app(Schedule::class)->events())
+            ->filter(static fn ($event): bool => str_contains((string) $event->command, 'svc:billing:cancel-abandoned-card-forms'));
+        $this->assertCount(1, $events);
+        $this->assertStringContainsString('--apply', (string) $events->first()->command);
+        $this->assertSame(['0 * * * *', true], [$events->first()->expression, $events->first()->withoutOverlapping]);
     }
 }

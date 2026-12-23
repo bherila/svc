@@ -37,6 +37,10 @@ Schedule::command('svc:billing:send-payment-reminders --apply --limit=50')->ever
 // overlapping or repeated run charges nothing twice. Runs in the scheduler's own
 // process; there is no queue worker to hand it to.
 Schedule::command('svc:billing:charge-autopay --apply --limit=50')->everyFifteenMinutes()->withoutOverlapping(30);
+// Card forms opened and left unpaid for a day, canceled at Stripe first: until
+// then autopay skips the invoice and it cannot be voided. A payment already
+// moving is never touched, so a repeated or overlapping run changes nothing.
+Schedule::command('svc:billing:cancel-abandoned-card-forms --apply --limit=50')->hourly()->withoutOverlapping(30);
 // Cadence-period drafts for recurring agreements whose current period has
 // started with no invoice, withheld until svc.billing.scheduled_cadence_drafts
 // is on. Hourly, so the first of the month is reached in every workspace's own

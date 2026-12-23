@@ -209,6 +209,25 @@ final class StripeTestModeEndToEndTest extends StripeLiveTestCase
         $this->assertSame(['paid', 0], [$invoice->fresh()->status, $invoice->fresh()->balance_amount]);
     }
 
+    /** A form left for a day, once at a 3-D Secure check, is canceled at Stripe; its canceled event then changes nothing. */
+    public function test_a_card_form_left_for_a_day_is_canceled_at_stripe(): void
+    {
+        [$workspace, , $company] = $this->tenant();
+        $invoice = $this->dueInvoice($workspace, $company, 5_000);
+        $form = app(StripePaymentIntentService::class)->create($invoice->fresh(), $workspace, null, 'e2e-'.$this->runId.'-left');
+        $id = $form['payment_intent_id'];
+        $this->stripe->paymentIntents->confirm($id, ['payment_method' => 'pm_card_authenticationRequired', 'return_url' => 'https://portal.example.test/invoice']);
+
+        $this->travel(1)->days();
+        $forms = app(StripePaymentIntentService::class)->cancelAbandoned(50, true);
+        $this->travelBack();
+
+        $this->assertSame([[$form['payment']->public_id, true]], array_map(static fn (array $row): array => [$row['payment_id'], $row['canceled']], $forms));
+        $this->assertSame(['canceled', 'abandoned'], [$this->stripe->paymentIntents->retrieve($id)->status, $this->stripe->paymentIntents->retrieve($id)->cancellation_reason]);
+        $this->replayStripeEvents([$id], ['payment_intent.canceled']);
+        $this->assertSame(['canceled', 'issued', 5_000], [$form['payment']->refresh()->status, $invoice->fresh()->status, $invoice->fresh()->balance_amount]);
+    }
+
     /** @return array<string, array{0: string}> */
     public static function reorderings(): array
     {

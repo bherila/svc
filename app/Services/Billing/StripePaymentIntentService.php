@@ -16,11 +16,16 @@ use App\Support\WorkspaceClock;
 use DomainException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Stripe\Exception\ApiErrorException;
 use Stripe\PaymentIntent;
+use Throwable;
 
 final class StripePaymentIntentService
 {
+    /** How long a card form nobody finished keeps its invoice reserved, from when it was last opened. */
+    public const int ABANDONED_AFTER_HOURS = 24;
+
     public function __construct(
         private readonly StripeGateway $gateway,
         private readonly InvoiceLifecycleService $invoices,
@@ -41,7 +46,7 @@ final class StripePaymentIntentService
 
         $this->cancelOutdatedAttempt($invoice, $workspace);
 
-        return DB::transaction(function () use ($invoice, $workspace, $paymentMethodId, $idempotencyKey): array {
+        $result = DB::transaction(function () use ($invoice, $workspace, $paymentMethodId, $idempotencyKey): array {
             $workspaceId = $workspace->id ?? $invoice->workspace_id;
             BillingMaintenance::share($workspaceId);
             // The agreement first, in registry order: marking it billed in
@@ -55,6 +60,65 @@ final class StripePaymentIntentService
 
             return $this->createLocked($invoice, $workspace, $paymentMethodId, $idempotencyKey);
         });
+        $payment = $result['payment'];
+        if (! $payment->wasRecentlyCreated && $result['client_secret'] !== null) {
+            // Handed back, so its day starts again: cancelAbandoned() must not
+            // take away a form the client has just reopened. After the commit,
+            // because a payment is locked before its invoice, and through the
+            // query, because opening a form is no change an agent must re-read.
+            ClientInvoicePayment::query()->where('workspace_id', $payment->workspace_id)->whereKey($payment->id)
+                ->where('status', InvoicePaymentStatus::Pending->value)->update(['updated_at' => $this->clock->now()->utc()]);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Cancel the card forms nobody has opened for {@see self::ABANDONED_AFTER_HOURS}.
+     * One left open reserves its invoice, so autopay skips the invoice and it
+     * cannot be voided; and it can still collect, even after the invoice was
+     * paid another way.
+     *
+     * Only what {@see self::isWaiting()} accepts is canceled, and Stripe has
+     * the last word: a payment the client confirms at the same moment cannot
+     * be canceled and keeps its reservation. A form Stripe already shows as
+     * canceled is recorded as that, for a run that stopped in between.
+     *
+     * @return list<array{payment_id: string, invoice_number: string|null, canceled: bool}>
+     */
+    public function cancelAbandoned(int $limit, bool $apply): array
+    {
+        $found = [];
+        $candidates = ClientInvoicePayment::query()
+            ->where('provider', 'stripe')
+            ->where('status', InvoicePaymentStatus::Pending->value)
+            ->where('updated_at', '<=', $this->clock->now()->utc()->subHours(self::ABANDONED_AFTER_HOURS))
+            ->with('invoice.workspace')
+            ->lazyById(100);
+        foreach ($candidates as $payment) {
+            if (count($found) >= $limit) {
+                break;
+            }
+            $invoice = $payment->invoice;
+            if ($invoice === null || $invoice->workspace === null) {
+                continue;
+            }
+            try {
+                $intent = $this->formIntent($invoice, $payment);
+                if ($intent === null || (! $this->isWaiting($intent) && $intent->status !== PaymentIntent::STATUS_CANCELED)) {
+                    continue;
+                }
+                $canceled = $apply && $this->cancelForm($invoice, $payment, $intent, $invoice->workspace);
+            } catch (Throwable $failure) {
+                // One workspace's connection or row must not hold up the rest.
+                Log::warning('An abandoned card form could not be canceled.', ['payment' => $payment->public_id, 'exception' => $failure::class]);
+
+                continue;
+            }
+            $found[] = ['payment_id' => $payment->public_id, 'invoice_number' => $invoice->invoice_number, 'canceled' => $canceled];
+        }
+
+        return $found;
     }
 
     /** @return array{payment_intent_id:string,client_secret:string|null,payment:ClientInvoicePayment} */
@@ -212,16 +276,28 @@ final class StripePaymentIntentService
             return;
         }
         $intent = $this->unfinishedIntent($current, $payment);
-        $access = $intent === null || $current->workspace === null ? null : $this->gateway->access($current->workspace);
-        if ($intent === null || $access === null) {
-            return;
+        if ($intent !== null) {
+            $this->cancelForm($current, $payment, $intent, $workspace);
         }
-        try {
-            $access->client()->paymentIntents->cancel((string) $intent->id, ['cancellation_reason' => 'abandoned']);
-        } catch (ApiErrorException) {
-            return;
+    }
+
+    /** Cancel a form at Stripe and then here; false when Stripe refuses, which leaves the payment as it is. */
+    private function cancelForm(ClientInvoice $invoice, ClientInvoicePayment $payment, PaymentIntent $intent, ?Workspace $workspace): bool
+    {
+        $access = $invoice->workspace === null ? null : $this->gateway->access($invoice->workspace);
+        if ($access === null) {
+            return false;
+        }
+        if ($intent->status !== PaymentIntent::STATUS_CANCELED) {
+            try {
+                $access->client()->paymentIntents->cancel((string) $intent->id, ['cancellation_reason' => 'abandoned']);
+            } catch (ApiErrorException) {
+                return false;
+            }
         }
         $this->invoices->setPaymentStatus($payment, InvoicePaymentStatus::Canceled->value, $workspace);
+
+        return true;
     }
 
     /** @return Collection<int, ClientInvoicePayment> */
@@ -241,6 +317,14 @@ final class StripePaymentIntentService
      */
     private function unfinishedIntent(ClientInvoice $invoice, ClientInvoicePayment $payment): ?PaymentIntent
     {
+        $intent = $this->formIntent($invoice, $payment);
+
+        return $intent !== null && $this->isWaiting($intent) ? $intent : null;
+    }
+
+    /** The payment's Stripe intent when it is this invoice's own card form, whatever became of it, or null. */
+    private function formIntent(ClientInvoice $invoice, ClientInvoicePayment $payment): ?PaymentIntent
+    {
         $intentId = (string) $payment->provider_payment_identifier;
         $access = $invoice->workspace === null ? null : $this->gateway->access($invoice->workspace);
         if ($payment->provider !== 'stripe' || $intentId === '' || $access === null) {
@@ -253,7 +337,22 @@ final class StripePaymentIntentService
         }
         $facts = $intent->toArray();
         $metadata = is_array($facts['metadata'] ?? null) ? $facts['metadata'] : [];
-        $waiting = match ($facts['status'] ?? null) {
+
+        return ($facts['amount'] ?? null) === $payment->amount
+            && ($facts['currency'] ?? null) === strtolower($invoice->currency)
+            && ($metadata['invoice_public_id'] ?? null) === $invoice->public_id
+            && ! isset($metadata['autopay_attempt_public_id'])
+            && is_string($facts['client_secret'] ?? null) && $facts['client_secret'] !== ''
+                ? $intent
+                : null;
+    }
+
+    /** Whether the intent moves only if the client comes back to the form. */
+    private function isWaiting(PaymentIntent $intent): bool
+    {
+        $facts = $intent->toArray();
+
+        return match ($facts['status'] ?? null) {
             'requires_payment_method', 'requires_confirmation' => true,
             // A 3-D Secure check the client walked away from. Other next
             // actions, such as confirming bank micro-deposits, are finished
@@ -261,14 +360,5 @@ final class StripePaymentIntentService
             'requires_action' => in_array($facts['next_action']['type'] ?? null, ['use_stripe_sdk', 'redirect_to_url'], true),
             default => false,
         };
-
-        return $waiting
-            && ($facts['amount'] ?? null) === $payment->amount
-            && ($facts['currency'] ?? null) === strtolower($invoice->currency)
-            && ($metadata['invoice_public_id'] ?? null) === $invoice->public_id
-            && ! isset($metadata['autopay_attempt_public_id'])
-            && is_string($facts['client_secret'] ?? null) && $facts['client_secret'] !== ''
-                ? $intent
-                : null;
     }
 }
