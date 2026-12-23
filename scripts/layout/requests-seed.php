@@ -98,6 +98,7 @@ $proposed = $workflow->transition($proposed, $operator, RequestTransition::Revie
 $proposal = app(RequestProposals::class)->draft($owner, $proposed, RequestSide::Workspace, [
     'expected_version' => AgentApiVersion::for($proposed),
     'project' => $hourlyProject->public_id,
+    'hourly_rate_amount' => 900000000000,
     'valid_until' => CarbonImmutable::today()->addDays(30)->toDateString(),
     'items' => [
         ['description' => str_repeat('SyntheticUnbrokenLineItem', 10), 'quantity' => 1, 'unit_amount' => 1200000, 'cadence' => 'one_time'],

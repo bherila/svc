@@ -9,14 +9,17 @@ use App\Models\Workspace;
 use App\Services\AgentApi\AgentMutationContextFactory;
 use App\Services\AgentApi\AgentProposalMutationAction;
 use App\Services\AgentApi\AgentProposalReadService;
+use App\Services\Authorization\AgentTokenScopes;
+use App\Support\AgentApi\AgentApiScopes;
 use App\Support\Engagement\ProposalStatus;
+use App\Support\Engagement\RetainerRate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 final class AgentProposalController extends Controller
 {
-    public function __construct(private readonly AgentProposalReadService $reads, private readonly AgentProposalMutationAction $writes, private readonly AgentMutationContextFactory $contexts) {}
+    public function __construct(private readonly AgentProposalReadService $reads, private readonly AgentProposalMutationAction $writes, private readonly AgentMutationContextFactory $contexts, private readonly AgentTokenScopes $scopes) {}
 
     public function index(Request $request, Workspace $workspace): JsonResponse
     {
@@ -37,7 +40,9 @@ final class AgentProposalController extends Controller
 
     public function store(Request $request, Workspace $workspace): JsonResponse
     {
-        return $this->mutate($request, $workspace, 'proposals.create', null, 201);
+        $terms = RetainerRate::forCaller($request->all(), $this->scopes->allows($request, AgentApiScopes::BILLING_READ));
+
+        return $this->mutate($request, $workspace, 'proposals.create', null, 201, $terms);
     }
 
     public function send(Request $request, Workspace $workspace, string $proposal): JsonResponse
@@ -60,10 +65,11 @@ final class AgentProposalController extends Controller
         return $this->mutate($request, $workspace, 'proposals.withdraw', $proposal);
     }
 
-    private function mutate(Request $request, Workspace $workspace, string $operation, ?string $id, int $status = 200): JsonResponse
+    /** @param  array<string, mixed>|null  $payload  the request's own when null */
+    private function mutate(Request $request, Workspace $workspace, string $operation, ?string $id, int $status = 200, ?array $payload = null): JsonResponse
     {
         $context = $this->contexts->fromAuthenticatedClient($request);
-        $proposal = $this->writes->run($context->user, $workspace, $context->oauthClientId, $context->idempotencyKey, $operation, $id, $request->all());
+        $proposal = $this->writes->run($context->user, $workspace, $context->oauthClientId, $context->idempotencyKey, $operation, $id, $payload ?? $request->all());
 
         return response()->json(['data' => $this->reads->get($context->user, $workspace, $proposal->public_id)], $status);
     }

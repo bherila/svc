@@ -112,7 +112,14 @@ So triage asks one question, *Where does this work go?*, with two answers:
   side's and a manager's alone. The approve dialog's form takes several items
   (`ProposalItemsEditor`), each with its own description, quantity, price and
   cadence; the most it takes and the cadences it offers come from the server
-  (`where_work_goes.proposal_items`, the rule's own `ITEMS_MAX`). The request is
+  (`where_work_goes.proposal_items`, the rule's own `ITEMS_MAX`). The optional
+  hourly rate (`hourly_rate_amount`) starts as the client's active retainer's
+  (`RetainerRate`): the dialog is sent the one each draft would take
+  (`proposal_rate`, for a new engagement and for each project) and always sends
+  back what is on screen, null when cleared, while an API or MCP caller who
+  leaves it out gets the same default and reads it in the answer, unless its
+  token lacks `billing:read`: then the draft states none. A teammate who does
+  not hold the proposal's project is not shown its rate. The request is
   locked, then the proposal
   written and linked, and an internal `proposal_drafted` event recorded; the
   status does not move. One proposal is out at a time: a draft or sent one
@@ -157,7 +164,7 @@ So triage asks one question, *Where does this work go?*, with two answers:
   phrase, "$500.00 per month". The API's older `total_amount` adds the cadences
   together and is described as not a price. No screen says when a one-time
   amount falls due: accepting a proposal creates an agreement and bills nothing.
-- **The proposal card** shows status (`statusLabel`) and the price. The team gets its proposal page and, for a manager
+- **The proposal card** shows status (`statusLabel`), the price and the hourly rate, if any. The team gets its proposal page and, for a manager
   holding a draft, Send; a client contact sees the card only once the proposal
   is sent, visible to the client and within the projects they reach, with the
   portal page they accept it on. URLs arrive finished, or `null`.

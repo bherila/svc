@@ -53,6 +53,7 @@ function page(
                 terms: null,
                 status: 'sent',
                 currency: 'USD',
+                hourly_rate_amount: null,
                 valid_until: null,
                 sent_at: '2026-09-01T12:00:00Z',
                 accepted_at: null,
@@ -128,6 +129,17 @@ describe('client proposal detail', () => {
 
         page({ totals_by_cadence: [] });
         expect(screen.getByText(/^Total/)).toHaveTextContent(/^Total \$0\.00$/);
+    });
+
+    it('says what an hour costs only when the proposal states a rate', () => {
+        const without = page();
+        expect(screen.queryByText(/billed by the hour/)).toBeNull();
+        without.unmount();
+
+        page({ hourly_rate_amount: 15000 });
+        expect(screen.getByText(/^Time billed by the hour/)).toHaveTextContent(
+            /^Time billed by the hour \$150\.00 per hour$/,
+        );
     });
 
     it.each([

@@ -94,6 +94,7 @@ describe('engagement API controls', () => {
                 href="/api/synthetic/proposals"
                 companyId="synthetic-company"
                 version={version}
+                defaultRate={17500}
             />,
         );
         fireEvent.change(screen.getByLabelText('Proposal title'), {
@@ -105,6 +106,14 @@ describe('engagement API controls', () => {
         fireEvent.change(screen.getByLabelText('Price (USD)'), {
             target: { value: '12.50' },
         });
+        // It starts from the client's retainer; what is typed over it is what is sent, once it is an amount.
+        const rate = screen.getByLabelText('Hourly rate (USD, optional)');
+        expect(rate).toHaveValue('175.00');
+        fireEvent.change(rate, { target: { value: 'a lot' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Draft proposal' }));
+        expect(rate).toBeInvalid();
+        expect(api.request).not.toHaveBeenCalled();
+        fireEvent.change(rate, { target: { value: '200' } });
         fireEvent.click(screen.getByRole('button', { name: 'Draft proposal' }));
         expect(
             await screen.findByRole('button', { name: 'Retry draft proposal' }),
@@ -118,6 +127,7 @@ describe('engagement API controls', () => {
         expect(api.request.mock.calls[0][2]).toMatchObject({
             company_id: 'synthetic-company',
             expected_version: version,
+            hourly_rate_amount: 20000,
             items: [{ unit_amount: 1250 }],
         });
     });
@@ -193,6 +203,7 @@ describe('labelled engagement forms', () => {
                 href="/api/synthetic/proposals"
                 companyId="synthetic-company"
                 version={version}
+                defaultRate={17500}
             />,
         );
 
@@ -201,6 +212,7 @@ describe('labelled engagement forms', () => {
             'Proposal title',
             'Line description',
             'Price (USD)',
+            'Hourly rate (USD, optional)',
         ]);
     });
 

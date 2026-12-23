@@ -260,6 +260,7 @@ describe('client screens under data that does not fit', () => {
                     terms: 'SyntheticTerms'.repeat(20),
                     status: 'sent',
                     currency: 'USD',
+                    hourly_rate_amount: 900000000000,
                     valid_until: null,
                     sent_at: null,
                     accepted_at: null,

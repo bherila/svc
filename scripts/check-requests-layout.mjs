@@ -77,6 +77,9 @@ async function checkProposalDraft(page, dialog, width) {
         }
     }
 
+    const rate = dialog.getByLabel('Hourly rate (USD, optional)');
+    await rate.fill('9000000000');
+
     const total = dialog.getByRole('status', { name: 'Proposal total' });
     await expect(total.getByRole('listitem')).toHaveText([
         '$9,000,000,000.00 one-time',
@@ -138,14 +141,15 @@ async function checkProposalDraft(page, dialog, width) {
     await item(2).getByLabel('Description').fill('');
     await item(2).getByLabel('Quantity').fill('0');
     await item(3).getByLabel('Price each (USD)').fill('');
+    await rate.fill('a lot');
     await submit.click();
     await expect(item(2).getByLabel('Description')).toBeFocused();
-    await expect(dialog.getByRole('alert')).toHaveCount(3);
+    await expect(dialog.getByRole('alert')).toHaveCount(4);
     await shootWhole('proposal-draft-errors');
 
     await item(2).getByRole('button', { name: 'Remove item 2' }).click();
     await expect(item(2).getByLabel('Description')).toBeFocused();
-    await expect(dialog.getByRole('alert')).toHaveCount(1);
+    await expect(dialog.getByRole('alert')).toHaveCount(2);
 }
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));

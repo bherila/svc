@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatDay } from '@/lib/datetime';
 import { statusLabel } from '@/lib/labels';
+import { hourlyRate } from '@/lib/proposal-rate';
 import type { RequestProposalCard as Proposal } from '@/types/requests';
 
 /**
@@ -51,6 +52,19 @@ export function RequestProposalCard({
                             currency={proposal.currency}
                         />
                     </dd>
+                    {proposal.hourly_rate_amount !== null && (
+                        <div className="contents">
+                            <dt className="text-muted-foreground">
+                                Hourly rate
+                            </dt>
+                            <dd className="text-right tabular-nums">
+                                {hourlyRate(
+                                    proposal.hourly_rate_amount,
+                                    proposal.currency,
+                                )}
+                            </dd>
+                        </div>
+                    )}
                     {proposal.valid_until !== null && (
                         <div className="contents">
                             <dt className="text-muted-foreground">

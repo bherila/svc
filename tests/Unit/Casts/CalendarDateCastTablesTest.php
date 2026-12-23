@@ -152,6 +152,7 @@ final class CalendarDateCastTablesTest extends TestCase
             ],
             ClientProposal::class => [
                 'id' => 'int',
+                'hourly_rate_amount' => 'integer',
                 'is_visible_to_client' => 'boolean',
                 'valid_until' => DateOnly::class,
                 'sent_at' => 'immutable_datetime',

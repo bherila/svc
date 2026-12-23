@@ -68,6 +68,7 @@ function props(overrides: Record<string, unknown> = {}) {
         version: 'c'.repeat(64),
         timezone: 'UTC',
         create_proposal_href: '/api/v1/workspaces/workspace-1/proposals',
+        proposal_rate: 17500,
         proposals: [
             {
                 id: 'proposal-1',
@@ -85,6 +86,7 @@ function props(overrides: Record<string, unknown> = {}) {
                     { cadence: 'one_time', label: 'one-time', amount: 120000 },
                 ],
                 currency: 'USD',
+                hourly_rate_amount: 15000,
             },
         ],
         agreements: [
@@ -145,7 +147,9 @@ describe('client agreements page', () => {
             '/workspaces/workspace-1/clients/company-1/proposals/proposal-1',
         );
         expect(
-            screen.getByText(/^\$1,200\.00 one-time · Draft$/),
+            screen.getByText(
+                /^\$1,200\.00 one-time · \$150\.00 per hour · Draft$/,
+            ),
         ).toBeInTheDocument();
         expect(
             screen.getByRole('link', { name: 'Synthetic Agreement' }),

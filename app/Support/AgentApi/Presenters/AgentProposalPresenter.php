@@ -30,7 +30,8 @@ final class AgentProposalPresenter
 
         $totals = $proposal->totals();
 
-        return self::identity($proposal, $today) + ['totals_by_cadence' => $totals->toArray(), 'total_amount' => $totals->combined(), 'currency' => $proposal->currency];
+        return self::identity($proposal, $today) + ['totals_by_cadence' => $totals->toArray(), 'total_amount' => $totals->combined(), 'currency' => $proposal->currency,
+            'hourly_rate_amount' => $proposal->hourly_rate_amount];
     }
 
     /** @return array<string, mixed> */

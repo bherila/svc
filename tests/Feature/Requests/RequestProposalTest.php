@@ -304,7 +304,10 @@ final class RequestProposalTest extends TestCase
         $this->assertSame('USD', $props['currency']);
         $this->assertSame(RequestProposals::itemOptions(), $props['proposal_items']);
         $byProject = array_column($props['destinations'], null, 'project');
-        $this->assertSame(['project' => $retainer->public_id, 'agreement' => 'Support retainer', 'terms' => '6.5 of 10 h left this month', 'hourly_rate' => null, 'not_covered' => null], $byProject[$retainer->public_id]);
+        $this->assertSame(['project' => $retainer->public_id, 'agreement' => 'Support retainer', 'terms' => '6.5 of 10 h left this month', 'hourly_rate' => null, 'not_covered' => null, 'proposal_rate' => 15000], $byProject[$retainer->public_id]);
+        // Only the retainer's own project starts from its rate: the client has no company-wide one.
+        $this->assertNull($byProject[$hourly->public_id]['proposal_rate']);
+        $this->assertNull($props['proposal_rate']);
         $this->assertSame(['amount' => 15000, 'currency' => 'USD'], $byProject[$hourly->public_id]['hourly_rate']);
         $this->assertNull($byProject[$hourly->public_id]['not_covered']);
         $this->assertSame('Fixed fee — out of scope', $byProject[$fixed->public_id]['terms']);
@@ -320,6 +323,76 @@ final class RequestProposalTest extends TestCase
         $this->moveRequest($request, $owner, RequestTransition::Approve);
         $this->actingAs($owner)->get($this->operatorPage($workspace, $company, $request))->assertOk()
             ->assertInertia(fn (Assert $page) => $page->where('where_work_goes', null));
+    }
+
+    /** The dialog shows the rate the draft would take, sends what is on screen, and both sides read it. */
+    public function test_a_draft_starts_from_the_retainers_hourly_rate_and_shows_it_to_both_sides(): void
+    {
+        [$workspace, $owner, $company, $project] = $this->requestWorld('prop-rate');
+        $contact = $this->requestContact($company, 'prop-rate-contact');
+        $terms = ['starts_on' => '2026-01-01', 'billing_cadence' => 'monthly', 'retainer_minutes' => 600];
+        $this->agreement($company, $project, 'Company retainer', [...$terms, 'client_project_id' => null, 'hourly_rate_amount' => 17500]);
+        $this->agreement($company, $project, 'Project retainer', [...$terms, 'hourly_rate_amount' => 12500]);
+
+        foreach ([
+            [[], 17500],
+            [['project' => $project->public_id], 12500],
+            [['hourly_rate_amount' => null], null],
+            [['project' => $project->public_id, 'hourly_rate_amount' => 20000], 20000],
+        ] as [$extra, $expected]) {
+            $request = $this->reviewing($company, $owner, $contact);
+            $page = $this->actingAs($owner)->get($this->operatorPage($workspace, $company, $request))->assertOk();
+            $where = $page->viewData('page')['props']['where_work_goes'];
+            $this->assertSame(17500, $where['proposal_rate']);
+            $this->assertSame([$project->public_id => 12500], array_column($where['destinations'], 'proposal_rate', 'project'));
+
+            $drafted = $this->requestApi($owner, 'POST', $this->draftUrl($workspace, $request), $this->draftBody($request, $extra))->assertCreated()
+                ->assertJsonPath('data.proposal.hourly_rate_amount', $expected);
+            $proposal = ClientProposal::query()->where('public_id', $drafted->json('data.proposal.id'))->sole();
+            $this->send($owner, $workspace, $proposal);
+            foreach ([[$owner, $this->operatorPage($workspace, $company, $request)], [$contact, $this->portalPage($company, $request)]] as [$reader, $url]) {
+                $this->actingAs($reader)->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page->where('proposal.hourly_rate_amount', $expected));
+            }
+            $this->actingAs($contact)->get("/portal/{$company->public_id}/proposals/{$proposal->public_id}")->assertOk()
+                ->assertInertia(fn (Assert $page) => $page->where('proposal.hourly_rate_amount', $expected));
+        }
+
+        $request = $this->reviewing($company, $owner, $contact);
+        $refused = $this->requestApi($owner, 'POST', $this->draftUrl($workspace, $request), $this->draftBody($request, ['hourly_rate_amount' => -1]))->assertUnprocessable();
+        $this->assertSame('The hourly rate field must be at least 0.', $refused->json('errors.hourly_rate_amount.0'));
+    }
+
+    /** A project's rates are for those who hold it, on the page and over the API alike. */
+    public function test_a_teammate_without_the_proposals_project_is_not_shown_its_rate(): void
+    {
+        [$workspace, $owner, $company, $project] = $this->requestWorld('prop-rate-reach');
+        $other = ClientProject::query()->create(['workspace_id' => $workspace->id, 'client_company_id' => $company->id, 'name' => 'Synthetic other project']);
+        $request = $this->reviewing($company, $owner);
+        $this->requestApi($owner, 'POST', $this->draftUrl($workspace, $request), $this->draftBody($request, ['project' => $other->public_id, 'hourly_rate_amount' => 20000]))->assertCreated();
+
+        foreach ([[$owner, 20000], [$this->requestMember($workspace, $other, suffix: 'holds'), 20000], [$this->requestMember($workspace, $project, suffix: 'does-not'), null]] as [$reader, $expected]) {
+            $this->actingAs($reader)->get($this->operatorPage($workspace, $company, $request))->assertOk()
+                ->assertInertia(fn (Assert $page) => $page->where('proposal.status', 'draft')->where('proposal.hourly_rate_amount', $expected));
+            $this->requestApi($reader, 'GET', $this->requestApiUrl($workspace, $request))->assertOk()
+                ->assertJsonPath('data.proposal.status', 'draft')->assertJsonPath('data.proposal.hourly_rate_amount', $expected);
+        }
+    }
+
+    /** Drafting is no way to read a retainer's rate a token may not read. */
+    public function test_a_token_without_billing_read_drafts_with_no_rate_when_it_leaves_it_out(): void
+    {
+        [$workspace, $owner, $company, $project] = $this->requestWorld('prop-rate-scope');
+        $this->agreement($company, $project, 'Company retainer', ['client_project_id' => null, 'starts_on' => '2026-01-01', 'billing_cadence' => 'monthly', 'retainer_minutes' => 600, 'hourly_rate_amount' => 17500]);
+
+        foreach ([[['billing:read'], [], 17500], [[], [], null], [[], ['hourly_rate_amount' => 20000], 20000]] as $index => [$scopes, $extra, $expected]) {
+            $request = $this->reviewing($company, $owner);
+            $this->actingAsMcp($owner, ['mcp:use', 'requests:read', 'requests:write', 'proposals:write', ...$scopes]);
+            $result = $this->callTool($this->initialize(), 'requests.proposal.draft', [
+                'workspace_id' => $workspace->public_id, 'request_id' => $request->public_id, 'idempotency_key' => 'prop-rate-scope-'.$index,
+                ...$this->draftBody($request, $extra),
+            ])['result'];
+            $this->assertSame($expected, $result['structuredContent']['data']['proposal']['hourly_rate_amount'], (string) json_encode($result));
+        }
     }
 
     private function reviewing(ClientCompany $company, User $owner, ?User $contact = null): ClientRequest

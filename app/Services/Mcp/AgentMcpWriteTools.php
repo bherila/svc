@@ -25,7 +25,7 @@ final class AgentMcpWriteTools
     public function proposalsCreate(#[Schema(format: 'uuid')] string $workspace_id, #[Schema(format: 'uuid')] string $company_id, #[Schema(minLength: 64, maxLength: 64)] string $expected_version, #[Schema(minLength: 1, maxLength: 200)] string $title, #[Schema(pattern: '^[A-Z]{3}$')] string $currency, #[Schema(minLength: 1, maxLength: 255)] string $idempotency_key, RequestContext $request): array
     {
         $body = compact('company_id', 'expected_version', 'title', 'currency');
-        foreach (['project_id', 'summary', 'terms', 'valid_until', 'is_visible_to_client', 'items'] as $name) {
+        foreach (['project_id', 'summary', 'terms', 'valid_until', 'hourly_rate_amount', 'is_visible_to_client', 'items'] as $name) {
             if ($this->requestArguments->has($request, $name)) {
                 $body[$name] = $this->requestArguments->value($request, $name, null);
             }

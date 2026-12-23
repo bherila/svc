@@ -9,15 +9,18 @@ use App\Models\ClientCompany;
 use App\Models\ClientProposal;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Queries\Engagement\ActiveAgreementsQuery;
 use App\Services\Authorization\ProjectAccess;
 use App\Services\Engagement\ProposalLinks;
 use App\Services\Packages\PackageAgreementActivations;
+use App\Services\Requests\RequestProposals;
 use App\Services\WorkspaceAuthorization;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\AgentApi\Presenters\AgentClientPresenter;
 use App\Support\AgentApi\Presenters\AgentProposalPresenter;
 use App\Support\AgentApi\Presenters\AgreementReadPresenter;
 use App\Support\AgentApi\Presenters\BillingScheduleReadPresenter;
+use App\Support\Engagement\RetainerRate;
 use App\Support\WorkspaceClock;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -46,6 +49,7 @@ final class ClientAgreementsController extends Controller
         private readonly ProjectAccess $access,
         private readonly PackageAgreementActivations $packageActivations,
         private readonly WorkspaceClock $clock,
+        private readonly ActiveAgreementsQuery $activeAgreements,
     ) {}
 
     public function __invoke(Request $request, Workspace $workspace, ClientCompany $clientCompany): Response
@@ -57,6 +61,8 @@ final class ClientAgreementsController extends Controller
         $this->authorization->assertOwnedBy($workspace, $clientCompany);
         $reachable = $this->access->reachableCompanyIds($user, $workspace);
         abort_if($reachable !== null && ! in_array((int) $clientCompany->id, $reachable, true), 404);
+
+        $projects = $this->access->viewableProjectIds($user, $workspace);
 
         $manages = Gate::forUser($user)->allows('manage', $workspace);
 
@@ -89,8 +95,13 @@ final class ClientAgreementsController extends Controller
             // The workspace's calendar, which a schedule's first run is read on.
             'timezone' => $workspace->timezone,
             'create_proposal_href' => $manages ? route('agent-api.v1.proposals.store', [$workspace], absolute: false) : null,
+            // The hourly rate the draft form starts with; the form drafts in this currency.
+            'proposal_rate' => $manages ? RetainerRate::from($this->activeAgreements->of($workspace, $clientCompany), null, RequestProposals::DEFAULT_CURRENCY) : null,
             'proposals' => $proposals->map(fn (ClientProposal $proposal): array => [
                 ...AgentProposalPresenter::summary($proposal, $today),
+                // A project's rates are for those who hold it, as on the proposal's own page.
+                'hourly_rate_amount' => $projects === null || $proposal->client_project_id === null || in_array($proposal->client_project_id, $projects, true)
+                    ? $proposal->hourly_rate_amount : null,
                 'version' => AgentApiVersion::for($proposal),
                 'href' => route('clients.proposal', [$workspace, $clientCompany, $proposal], absolute: false),
                 'send_href' => $manages && $proposal->status === 'draft'

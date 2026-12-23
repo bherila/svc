@@ -11,10 +11,12 @@ use App\Models\ClientRequestEvent;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMembership;
+use App\Queries\Engagement\ActiveAgreementsQuery;
 use App\Services\Authorization\AgentAccess;
 use App\Services\Authorization\ProjectAccess;
 use App\Services\Requests\Files\RequestFileAudience;
 use App\Services\Requests\Files\RequestFilesPanel;
+use App\Support\Engagement\RetainerRate;
 use App\Support\Requests\OperatorRequestTab;
 use App\Support\Requests\PortalRequestTab;
 use App\Support\Requests\RequestAgentHandoff;
@@ -60,6 +62,7 @@ final class RequestPages
         private readonly RequestWorkDestinations $destinations,
         private readonly AgentAccess $access,
         private readonly RequestStanding $standing,
+        private readonly ActiveAgreementsQuery $activeAgreements,
     ) {}
 
     public function operatorViewer(User $user, Workspace $workspace): RequestViewer
@@ -355,7 +358,7 @@ final class RequestPages
      * terms here and drafts proposals.
      *
      * @param  Collection<int, ClientProject>  $projects
-     * @return array{destinations: list<array<string, mixed>>, proposal_url: string|null, currency: string, proposal_items: array{max: int, cadences: list<array{value: string, label: string, price_label: string}>}}|null
+     * @return array{destinations: list<array<string, mixed>>, proposal_url: string|null, currency: string, proposal_rate: int|null, proposal_items: array{max: int, cadences: list<array{value: string, label: string, price_label: string}>}}|null
      */
     private function whereWorkGoes(ClientRequest $request, ClientCompany $company, RequestViewer $viewer, Collection $projects): ?array
     {
@@ -363,11 +366,21 @@ final class RequestPages
             return null;
         }
         $work = $this->workDestinations($request, $company, $viewer->workspace, $projects);
+        // The hourly rate each proposal the dialog can draft starts with, as the drafting itself would choose it.
+        $agreements = $this->activeAgreements->of($viewer->workspace, $company);
+        $rates = [];
+        foreach ($projects as $project) {
+            $rates[$project->public_id] = RetainerRate::from($agreements, $project->id, $work['currency']);
+        }
 
         return [
-            'destinations' => $work['destinations'],
+            'destinations' => array_map(static fn (array $row): array => [
+                ...$row,
+                'proposal_rate' => $rates[$row['project']],
+            ], $work['destinations']),
             'proposal_url' => $work['proposal_outstanding'] ? null : $viewer->proposalDraftUrl($request),
             'currency' => $work['currency'],
+            'proposal_rate' => RetainerRate::from($agreements, null, $work['currency']),
             'proposal_items' => RequestProposals::itemOptions(),
         ];
     }

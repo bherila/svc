@@ -7,6 +7,7 @@ use App\Models\ClientProject;
 use App\Models\ClientProposal;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Queries\Engagement\ActiveAgreementsQuery;
 use App\Queries\Engagement\ProposalAcceptanceAgreementQuery;
 use App\Services\Activity\ClientActivityRecorder;
 use App\Services\Requests\RequestWorkflow;
@@ -14,6 +15,7 @@ use App\Services\WorkspaceAuthorization;
 use App\Support\Concurrency\Locks;
 use App\Support\Engagement\AcceptedAgreementCadence;
 use App\Support\Engagement\ProposalStatus;
+use App\Support\Engagement\RetainerRate;
 use App\Support\Requests\RequestSide;
 use App\Support\WorkspaceClock;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -26,12 +28,17 @@ class ProposalWorkflow
         private readonly ClientActivityRecorder $activities,
         private readonly ProposalAcceptanceAgreementQuery $acceptanceAgreements,
         private readonly AcceptedWorkProjects $workProjects,
+        private readonly ActiveAgreementsQuery $activeAgreements,
         private readonly WorkspaceClock $clock = new WorkspaceClock,
         private readonly RequestWorkflow $requests = new RequestWorkflow,
         private readonly ProposalExpiry $expiry = new ProposalExpiry,
     ) {}
 
     /**
+     * Write a draft. An `hourly_rate_amount` left out starts as the rate on the
+     * client's active retainer, if it has one ({@see RetainerRate}); null says
+     * the proposal states none.
+     *
      * @param  array<string, mixed>  $attributes
      */
     public function create(
@@ -44,6 +51,7 @@ class ProposalWorkflow
         $this->assertParents($workspace, $company, $project);
 
         return DB::transaction(function () use ($workspace, $company, $project, $creator, $attributes): ClientProposal {
+            $currency = strtoupper($attributes['currency']);
             $proposal = ClientProposal::query()->create([
                 'workspace_id' => $workspace->id,
                 'client_company_id' => $company->id,
@@ -53,7 +61,10 @@ class ProposalWorkflow
                 'summary' => $attributes['summary'] ?? null,
                 'terms' => $attributes['terms'] ?? null,
                 'valid_until' => $attributes['valid_until'] ?? null,
-                'currency' => strtoupper($attributes['currency']),
+                'currency' => $currency,
+                'hourly_rate_amount' => array_key_exists('hourly_rate_amount', $attributes)
+                    ? $attributes['hourly_rate_amount']
+                    : RetainerRate::from($this->activeAgreements->of($workspace, $company), $project?->id, $currency),
                 'is_visible_to_client' => $attributes['is_visible_to_client'] ?? false,
                 'status' => 'draft',
             ]);
@@ -182,6 +193,7 @@ class ProposalWorkflow
                         'agreement_text' => $this->agreementText($locked->summary, $locked->terms),
                         'is_visible_to_client' => $locked->is_visible_to_client,
                         'currency' => $locked->currency,
+                        'hourly_rate_amount' => $locked->hourly_rate_amount,
                         'billing_cadence' => AcceptedAgreementCadence::of($locked->items->pluck('cadence')),
                         'activated_at' => $acceptedAt->utc(),
                         'signed_at' => $acceptedAt->utc(),

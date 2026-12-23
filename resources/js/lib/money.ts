@@ -32,7 +32,8 @@ export function toMinorUnits(value: string): number | null {
         return null;
     }
 
-    const amount = Number(value);
+    const amount = Math.round(Number(value) * 100);
 
-    return Number.isFinite(amount) ? Math.round(amount * 100) : null;
+    // Checked after converting: 1e307 is a number, and its cents are Infinity.
+    return Number.isFinite(amount) ? amount : null;
 }

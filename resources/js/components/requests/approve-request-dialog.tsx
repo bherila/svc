@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { FormField, useFocusFirstInvalid } from '@/components/form-field';
 import { ProposalItemsEditor } from '@/components/proposals/proposal-items-editor';
+import { ProposalRateField } from '@/components/proposals/proposal-rate-field';
 import {
     requestFormFrom,
     requestPayload,
@@ -28,6 +29,7 @@ import {
     proposalItemsFrom,
 } from '@/lib/proposal-items';
 import type { ProposalItemErrors, ProposalItemRow } from '@/lib/proposal-items';
+import { RATE_NOT_AN_AMOUNT, rateFrom, rateText } from '@/lib/proposal-rate';
 import { refreshPageProps } from '@/lib/refresh-page-props';
 import { cn } from '@/lib/utils';
 import type {
@@ -57,6 +59,9 @@ type Attempt = {
 };
 
 type Destination = 'existing' | 'proposal';
+
+/** The draft form's own fields, besides its items, that show their refusal under them. */
+const DRAWN_FIELDS = ['hourly_rate_amount', 'valid_until'];
 
 /** One project's agreement, in words: its terms, or its hourly rate. */
 export function destinationTerms(destination: RequestWorkDestination): string {
@@ -135,6 +140,15 @@ function ApproveForm({
     const [refusals, setRefusals] = useState(0);
     const form = useRef<HTMLFormElement>(null);
     const [validUntil, setValidUntil] = useState('');
+    /** The rate as typed; null until it is, when the retainer's stands. */
+    const [typedRate, setTypedRate] = useState<string | null>(null);
+    const defaultRate =
+        proposalProject === null
+            ? (whereWorkGoes?.proposal_rate ?? null)
+            : (whereWorkGoes?.destinations.find(
+                  (row) => row.project === proposalProject,
+              )?.proposal_rate ?? null);
+    const rate = typedRate ?? rateText(defaultRate);
     const proposalAttempt = useRef<{ key: string; body: object } | null>(null);
     const [errors, setErrors] = useState<Errors>({});
     const [processing, setProcessing] = useState(false);
@@ -143,7 +157,9 @@ function ApproveForm({
 
     useFocusFirstInvalid(
         form,
-        Object.keys(itemErrors).length === 0 ? '' : String(refusals),
+        Object.keys(itemErrors).length === 0 && !errors.hourly_rate_amount
+            ? ''
+            : String(refusals),
     );
 
     useUnknownWriteGuard(
@@ -195,9 +211,15 @@ function ApproveForm({
 
         const entered = proposalItemsFrom(items);
 
-        if (!entered.ok) {
-            setErrors({});
-            setItemErrors(entered.errors);
+        const hourly = rateFrom(rate);
+
+        if (!entered.ok || hourly === 'invalid') {
+            setErrors(
+                hourly === 'invalid'
+                    ? { hourly_rate_amount: RATE_NOT_AN_AMOUNT }
+                    : {},
+            );
+            setItemErrors(entered.ok ? {} : entered.errors);
             setRefusals((count) => count + 1);
 
             return;
@@ -208,6 +230,7 @@ function ApproveForm({
             body: {
                 expected_version: request.version,
                 currency: whereWorkGoes.currency,
+                hourly_rate_amount: hourly,
                 ...(proposalProject === null
                     ? {}
                     : { project: proposalProject }),
@@ -242,10 +265,14 @@ function ApproveForm({
                 // Said once: the summary only repeats what each field now says.
                 if (
                     Object.keys(rows).length > 0 &&
-                    other.every((name) => name === 'valid_until')
+                    other.every((name) => DRAWN_FIELDS.includes(name))
                 ) {
-                    setErrors(({ valid_until }) =>
-                        valid_until === undefined ? {} : { valid_until },
+                    setErrors((all) =>
+                        Object.fromEntries(
+                            Object.entries(all).filter(([name]) =>
+                                DRAWN_FIELDS.includes(name),
+                            ),
+                        ),
                     );
                 }
 
@@ -538,6 +565,14 @@ function ApproveForm({
                                     errors={itemErrors}
                                     options={whereWorkGoes.proposal_items}
                                     currency={whereWorkGoes.currency}
+                                    disabled={locked}
+                                />
+                                <ProposalRateField
+                                    value={rate}
+                                    onChange={setTypedRate}
+                                    currency={whereWorkGoes.currency}
+                                    retainerRate={defaultRate}
+                                    error={errors.hourly_rate_amount}
                                     disabled={locked}
                                 />
                                 <FormField
