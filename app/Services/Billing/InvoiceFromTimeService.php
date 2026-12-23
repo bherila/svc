@@ -17,6 +17,8 @@ use App\Support\Billing\InvoiceLineDetail;
 use App\Support\Billing\SelectedTimeInvoiceTerms;
 use App\Support\Concurrency\Locks;
 use DomainException;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -81,9 +83,10 @@ final class InvoiceFromTimeService
             }
             abort_unless(AgentApiVersion::matches($locked, $expectedVersion), 409, 'The invoice has changed; read it and retry.');
             $attributes['currency'] = MoneyService::currency(strtoupper((string) ($attributes['currency'] ?? $locked->currency)));
-            [$lines, $subtotalOverrides] = $this->prepareLines($workspace, $locked->clientCompany, $attributes['currency'], $timeEntryIds, $manualLines, $locked);
+            [$lines, $subtotalOverrides, $takenOff] = $this->prepareLines($workspace, $locked->clientCompany, $attributes['currency'], $timeEntryIds, $manualLines, $locked);
             $updated = $this->invoices->updateDraft($locked, $workspace, $attributes, $lines, $subtotalOverrides);
             $this->attachTime($updated, $workspace, $lines);
+            app(BillingEligibilityOrder::class)->recordReleased($takenOff);
             app(OverpaymentCreditService::class)->applyCreditsToDraftInvoice($updated);
 
             return $updated->fresh(['lines', 'clientCompany']);
@@ -353,20 +356,30 @@ final class InvoiceFromTimeService
     /**
      * @param  list<string>  $timeEntryIds
      * @param  list<array<string, mixed>>  $manualLines
-     * @return array{list<array<string,mixed>>,array<int,int>}
+     * @return array{list<array<string,mixed>>,array<int,int>,Collection<int,ClientTimeEntry>} the last is the time an edited draft gives up
      */
     private function prepareLines(Workspace $workspace, ClientCompany $company, string $currency, array $timeEntryIds, array $manualLines, ?ClientInvoice $currentInvoice = null, bool $checkAllocations = true): array
     {
         if (count($timeEntryIds) !== count(array_unique($timeEntryIds))) {
             throw new DomainException('Selected time entries must be distinct.');
         }
-        $entriesById = ClientTimeEntry::query()
+        // An edited draft's own time too, in the same order: what the edit takes
+        // off it is given up, and is billable again from then. Its links change
+        // only under the draft's lock, which the caller holds at the version it
+        // was asked to edit, so an ordinary read names them all.
+        $heldIds = $currentInvoice === null ? [] : ClientTimeEntry::query()
             ->where('workspace_id', $workspace->id)
-            ->whereIn('public_id', $timeEntryIds)
+            ->whereHas('invoiceLines', fn (Builder $line): Builder => $line
+                ->where('client_invoice_lines.workspace_id', $workspace->id)
+                ->where('client_invoice_lines.client_invoice_id', $currentInvoice->id))
+            ->pluck('public_id')->all();
+        $locked = ClientTimeEntry::query()
+            ->where('workspace_id', $workspace->id)
+            ->whereIn('public_id', [...$timeEntryIds, ...$heldIds])
             ->orderBy('id')
             ->tap(Locks::forUpdate())
-            ->get()
-            ->keyBy('public_id');
+            ->get();
+        $entriesById = $locked->whereIn('public_id', $timeEntryIds)->keyBy('public_id');
         if ($entriesById->count() !== count($timeEntryIds)) {
             throw new DomainException('One or more selected time entries were not found.');
         }
@@ -419,7 +432,7 @@ final class InvoiceFromTimeService
             throw new DomainException('Select time or provide a manual line.');
         }
 
-        return [$lines, $subtotalOverrides];
+        return [$lines, $subtotalOverrides, $locked->whereNotIn('public_id', $timeEntryIds)];
     }
 
     /**

@@ -9,7 +9,7 @@ final readonly class StaleAndMissingInvoiceAudit
     /** @param array<string, int> $balances
      * @param array{count: int, invoices: list<array{invoice_id: string, successor_id: string, successor_starts_on: string, coverage_start: string, coverage_end: string}>, truncated: bool} $agreementHandovers
      * @param array{count: int, agreements: list<array{agreement_id: string, recurring_item_count: int}>, truncated: bool} $unbilledRecurringItems
-     * @param array{count: int, minutes: int, time_entries: list<array{time_entry_id: string, agreement_id: string, worked_on: string, minutes: int}>, truncated: bool} $timeLeftOffInvoices
+     * @param array{count: int, minutes: int, time_entries: list<array{time_entry_id: string, agreement_id: string, worked_on: string, minutes: int, reason: string}>, truncated: bool} $timeLeftOffInvoices
      * @param list<string> $draftIds
      * @param list<array{agreement_id: string, period_start: string, period_end: string}> $missingPeriods
      * @param array{count: int, invoices: list<array<string, string>>, truncated: bool} $squarePaymentMismatches

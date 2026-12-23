@@ -57,8 +57,13 @@ other application or installed-package `TransactionCommitting` listeners.
   approval or date/billable round trips can restore every ordinary column while
   changing whether older work belongs on this later draft. Such a draft must be
   rebuilt before issue.
-- Void/reopen and rollback-only replay restore previously eligible statuses and
-  keep their event; they do not manufacture newly logged or newly approved work.
+- Void/reopen of a cadence invoice and rollback-only replay restore previously eligible
+  statuses and keep their event; they do not manufacture newly logged or newly approved
+  work. The period is there to be billed again.
+- `BillingEligibilityOrder::recordReleased`: time a hand-made or interim invoice gives
+  up - discarded, voided, or edited off it - records a new event, because its period
+  may have been issued without it. A row with no event, and deferred work, keep what
+  they have.
 - Imports and existing rows start without ordering evidence. A missing event uses
   the previous strict timestamp comparison. Equal legacy timestamps are ambiguous
   and are not automatically billed; explicit operator correction is required.

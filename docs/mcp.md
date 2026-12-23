@@ -2715,14 +2715,26 @@ recurring items used to write such agreements (#820); it now takes the shortest
 recurring cadence. Existing ones are not changed: settle what is owed, then give
 each a recurring billing cadence (`agreements.update`, or the terms form).
 `billing_audit.stale_and_missing.time_left_off_invoices` lists approved, billable
-time on no invoice whose period its agreement has already invoiced, because it
-arrived between that invoice's draft and its issue (#824). New hours roll forward by
-themselves; these are from before that and are never billed automatically, since they
-may have been billed by hand. Once checked, unapprove and approve an entry to roll it
-forward: an hourly one goes on the next draft, and one drawing on a retainer becomes
-deferred work, billed as capacity allows. Neither has billed it yet, and it leaves this
-list once it is late work. If the agreement has ended and no further draft is due,
-invoice it from selected time instead. An invoice drafted before drafts recorded what they were priced
+time on no invoice whose period its agreement has already invoiced and which no draft
+will take. They are never billed automatically, since they may have been billed by
+hand: check first. Each entry's `reason` says what to do next:
+
+- `missed_at_issue`: it arrived between that invoice's draft and its issue (#824), or
+  was on a hand-made invoice discarded since. New hours of both kinds roll forward by
+  themselves. Unapprove and approve an entry to roll it forward too: an hourly one goes
+  on the next draft, and one drawing on a retainer becomes deferred work, billed as
+  capacity allows. Neither has billed it yet, and it leaves this list once it is late
+  work. Unapproving clears a rate the agreement gave, and approving uses the
+  agreement's rate of today: read the entry's rate first, and state it on approval to
+  keep it.
+- `agreement_ended`: the agreement has ended and no open draft of it covers the entry,
+  as when work is logged after its last invoice. Invoice the entry from selected time:
+  another period of the agreement would take only work logged after its last invoice.
+
+An entry the client disputes can be on this list, and no invoice takes it until the
+dispute is settled (`time_entries.settle_dispute`).
+
+An invoice drafted before drafts recorded what they were priced
 from is judged by when its draft was created, so check those with more care.
 
 The operator equivalent of the handover audit is `svc:billing:audit-handovers --workspace=<public-id>

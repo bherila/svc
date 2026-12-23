@@ -370,7 +370,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Workspace managers only. A stale draft is a draft whose due date or scheduled issue date is before today in the workspace's calendar; a missing period is the started current period of an active recurring agreement with no non-void invoice. unbilled_recurring_items lists up to 100 active agreements that hold a recurring item while billing on no recurring cadence and having no active billing schedule: no period of theirs is ever drafted or reported missing. Give each a recurring billing cadence with agreements.update once its owed periods are settled. time_left_off_invoices lists up to 100 approved billable time entries on no invoice whose period their agreement has already invoiced, because they arrived between that invoice's draft and its issue; count and minutes cover all of them. New ones roll forward by themselves. These are never billed automatically, since they may have been billed by hand: once checked, unapprove and approve one and it rolls forward: an hourly entry goes on the next draft, and one drawing on a retainer becomes deferred work, billed as capacity allows. If the agreement has ended and no further draft is due, invoice it from selected time instead. Where Square serves the workspace, square_payment_mismatches lists invoices paid outside Square while Square is still open, and square_billing_audit flags billed series periods with no linked svc invoice, Square payments svc has not recorded, unlinked Square customers with an open balance, and series whose cadence, currency or amount drifted from the agreement, from svc's mirror as of its last sync. agreement_handovers reports up to 100 issued cadence invoices whose stored coverage overlaps a successor, including potentially prorated invoices requiring review. This read only flags them: nothing issues, sends or generates an invoice, and nothing is written to Square. */
+        /** @description Workspace managers only. A stale draft is a draft whose due date or scheduled issue date is before today in the workspace's calendar; a missing period is the started current period of an active recurring agreement with no non-void invoice. unbilled_recurring_items lists up to 100 active agreements that hold a recurring item while billing on no recurring cadence and having no active billing schedule: no period of theirs is ever drafted or reported missing. Give each a recurring billing cadence with agreements.update once its owed periods are settled. time_left_off_invoices lists up to 100 approved billable time entries on no invoice whose period their agreement has already invoiced, and which no draft will take; count and minutes cover all of them. These are never billed automatically, since they may have been billed by hand: check first. reason says what to do next. missed_at_issue: the entry arrived between that invoice's draft and its issue, or was on a hand-made invoice discarded since. New ones roll forward by themselves; unapprove and approve one of these and it does too, at the agreement's rate of today unless the approval states one, so read its rate first: an hourly entry goes on the next draft, and one drawing on a retainer becomes deferred work, billed as capacity allows. agreement_ended: the agreement has ended and no open draft of it covers the entry; invoice it from selected time. An entry the client disputes is held from every invoice until time_entries.settle_dispute answers it. Where Square serves the workspace, square_payment_mismatches lists invoices paid outside Square while Square is still open, and square_billing_audit flags billed series periods with no linked svc invoice, Square payments svc has not recorded, unlinked Square customers with an open balance, and series whose cadence, currency or amount drifted from the agreement, from svc's mirror as of its last sync. agreement_handovers reports up to 100 issued cadence invoices whose stored coverage overlaps a successor, including potentially prorated invoices requiring review. This read only flags them: nothing issues, sends or generates an invoice, and nothing is written to Square. */
         get: operations['billing_audit.stale_and_missing'];
         put?: never;
         post?: never;
@@ -9225,7 +9225,7 @@ export interface components {
                 }[];
                 truncated: boolean;
             };
-            /** @description Approved billable time on no invoice, in a period its agreement has already invoiced, that arrived between that invoice's draft and its issue. Never billed automatically. */
+            /** @description Approved billable time on no invoice, in a period its agreement has already invoiced, that no draft will take. Never billed automatically. */
             time_left_off_invoices: {
                 count: number;
                 /** @description Of every such entry, listed or not. */
@@ -9236,6 +9236,11 @@ export interface components {
                     /** Format: date */
                     worked_on: string;
                     minutes: number;
+                    /**
+                     * @description missed_at_issue: billable before that invoice was issued and not on it; unapprove and approve it to roll it forward, stating its rate on approval if the agreement's has changed. agreement_ended: the agreement has ended and no open draft of it covers the entry; invoice it from selected time. Settle a client dispute on either first.
+                     * @enum {string}
+                     */
+                    reason: 'missed_at_issue' | 'agreement_ended';
                 }[];
                 truncated: boolean;
             };

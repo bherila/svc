@@ -61,6 +61,26 @@ enum InvoiceKind: string
         };
     }
 
+    /**
+     * Whether time this kind gives up - its draft discarded, the invoice voided,
+     * the entry taken off it - becomes billable work again at that moment.
+     *
+     * A cadence or terminal invoice bills its own period: given up, that period is
+     * there to be generated again and takes the time back. The others hold time
+     * whose period is billed by some other invoice, which may have been issued
+     * without it in the meantime; nothing would then ever take it. Deferred work
+     * goes back to its backlog, and a purchase holds no time.
+     *
+     * Exhaustive with no `default`: a new kind has to say which it is.
+     */
+    public function releasesTimeAsNewWork(): bool
+    {
+        return match ($this) {
+            self::InterimOverage, self::AdHoc => true,
+            self::CadencePeriod, self::Terminal, self::CreditPurchase, self::DeferredBuyDown => false,
+        };
+    }
+
     /** @return list<string> Explicit settlements retain their lines and claims during replay. */
     public static function preservedHistoryValues(): array
     {

@@ -348,8 +348,8 @@ final class WorkLeftOffAtIssueTest extends TestCase
     {
         $agreement = $this->agreement();
         $this->hours('2026-01-10');
-        // The last entry the draft saw: its id is the bound the draft recorded.
-        $atGeneration = $this->hours('2026-01-09', ['is_billable' => false]);
+        // Older than the draft, which left it out: no invoice will take it either.
+        $leftOut = $this->hours('2026-01-09', ['is_billable' => false]);
         $draft = $this->generate($agreement, '2026-02-01');
         $missed = $this->hours('2026-01-20', ['minutes' => 90]);
         $alsoMissed = $this->hours('2026-01-21', ['minutes' => 30]);
@@ -359,16 +359,15 @@ final class WorkLeftOffAtIssueTest extends TestCase
         foreach ([$missed, $alsoMissed] as $entry) {
             ClientTimeEntry::query()->whereKey($entry->id)->update(['billing_eligibility_event_id' => $entry->billing_eligibility_event_id]);
         }
-        // Priced out of the draft, not missed by it.
-        ClientTimeEntry::query()->whereKey($atGeneration->id)->update(['is_billable' => true]);
+        ClientTimeEntry::query()->whereKey($leftOut->id)->update(['is_billable' => true]);
         $this->hours('2026-01-22'); // late: the next draft takes it
         $this->hours('2026-02-10'); // no period charged yet
 
         $listed = fn (ClientTimeEntry $entry, int $minutes): array => [
-            'time_entry_id' => $entry->public_id, 'agreement_id' => $agreement->public_id, 'worked_on' => $entry->worked_on->toDateString(), 'minutes' => $minutes,
+            'time_entry_id' => $entry->public_id, 'agreement_id' => $agreement->public_id, 'worked_on' => $entry->worked_on->toDateString(), 'minutes' => $minutes, 'reason' => 'missed_at_issue',
         ];
         $report = fn (): array => app(TimeLeftOffInvoicesAudit::class)->report($this->workspace);
-        $expected = ['count' => 2, 'minutes' => 120, 'time_entries' => [$listed($missed, 90), $listed($alsoMissed, 30)], 'truncated' => false];
+        $expected = ['count' => 3, 'minutes' => 180, 'time_entries' => [$listed($leftOut, 60), $listed($missed, 90), $listed($alsoMissed, 30)], 'truncated' => false];
         $this->assertSame($expected, $report());
         [$otherWorkspace] = $this->client('elsewhere');
         $this->assertSame(['count' => 0, 'minutes' => 0, 'time_entries' => [], 'truncated' => false], app(TimeLeftOffInvoicesAudit::class)->report($otherWorkspace));
@@ -382,7 +381,7 @@ final class WorkLeftOffAtIssueTest extends TestCase
         $rebuilt = app(ClientInvoicingService::class)->regenerateDraftInvoice($next);
         $this->assertInstanceOf(ClientInvoice::class, $rebuilt);
         $this->assertSame([$rebuilt->id], $this->carrying($missed));
-        $this->assertSame([$listed($alsoMissed, 30)], $report()['time_entries']);
+        $this->assertSame([$listed($leftOut, 60), $listed($alsoMissed, 30)], $report()['time_entries']);
 
         // Voided, its period is charged by nothing: the hour is not missed.
         app(InvoiceLifecycleService::class)->discardDraft($rebuilt->fresh() ?? $rebuilt, $this->workspace, 'Synthetic discard');

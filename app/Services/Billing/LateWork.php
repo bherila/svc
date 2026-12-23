@@ -63,25 +63,53 @@ final class LateWork
         $entries = $work->where('workspace_id', $agreement->workspace_id)->where('client_company_id', $agreement->client_company_id)
             ->whereDate('worked_on', '<', $before->toDateString())
             ->get(['id', 'client_project_id', 'worked_on', 'created_at', 'approved_at', 'billing_eligibility_event_id']);
-        $ownership = app(ProjectWorkOwnershipReader::class)->forAgreement($agreement);
-        $positions = $this->positions($agreement, $entries, $charged);
 
-        return array_values($entries
-            ->filter(fn (ClientTimeEntry $entry): bool => $charged->contains(
-                fn (ClientInvoice $invoice): bool => $this->covers($invoice, $entry)
-                    && ($ownership->divides($entry->client_project_id) || $this->arrivedAfter($entry, $invoice, $positions)),
-            ))
+        return array_values($this->lateAmong($entries, $charged, $agreement)
             ->map(static fn (ClientTimeEntry $entry): int => $entry->id)
             ->all());
     }
 
     /**
-     * Which of these rows were never priced on the invoice that charged their
-     * period, though they were billable before it was issued, so no invoice
-     * will take them (#824). Listed for an operator and never billed from here:
+     * The rows {@see self::ids()} would name on any day, to list for an operator.
+     *
+     * @param  Builder<ClientTimeEntry>  $work
+     * @return Collection<int, ClientTimeEntry>
+     */
+    public function rows(Builder $work, ClientAgreement $agreement): Collection
+    {
+        return $this->lateAmong(
+            $work->where('workspace_id', $agreement->workspace_id)->where('client_company_id', $agreement->client_company_id)
+                ->get(['id', 'public_id', 'minutes', 'client_project_id', 'worked_on', 'created_at', 'approved_at', 'billing_eligibility_event_id']),
+            $this->charged($agreement)->get(['service_period_start', 'service_period_end', 'issued_at', 'billing_eligibility_event_id']),
+            $agreement,
+        );
+    }
+
+    /**
+     * @param  Collection<int, ClientTimeEntry>  $entries
+     * @param  Collection<int, ClientInvoice>  $charged
+     * @return Collection<int, ClientTimeEntry>
+     */
+    private function lateAmong(Collection $entries, Collection $charged, ClientAgreement $agreement): Collection
+    {
+        $ownership = app(ProjectWorkOwnershipReader::class)->forAgreement($agreement);
+        $positions = $this->positions($agreement, $entries, $charged);
+
+        return $entries->filter(fn (ClientTimeEntry $entry): bool => $charged->contains(
+            fn (ClientInvoice $invoice): bool => $this->covers($invoice, $entry)
+                && ($ownership->divides($entry->client_project_id) || $this->arrivedAfter($entry, $invoice, $positions)),
+        ));
+    }
+
+    /**
+     * Which of these rows the invoice that charged their period did not charge,
+     * though they were billable before it was issued, so no invoice will take
+     * them: they arrived after it was priced (#824), or were on a hand-made
+     * invoice given up since. Listed for an operator and never billed from here:
      * they may have been billed by hand since. An invoice that recorded what it
-     * was priced from says so exactly; an older one is judged by whether the
-     * row arrived after its draft was created.
+     * was priced from links every hour it charges, so one on no invoice was not
+     * charged; an older one may not, and is judged by whether the row changed
+     * after it, or arrived after its draft was created.
      *
      * @param  Builder<ClientTimeEntry>  $work
      * @return Collection<int, ClientTimeEntry>
@@ -90,7 +118,7 @@ final class LateWork
     {
         $charged = $this->charged($agreement)->get(['service_period_start', 'service_period_end', 'issued_at', 'billing_eligibility_event_id', 'pricing_basis', 'created_at']);
         $entries = $work->where('workspace_id', $agreement->workspace_id)->where('client_company_id', $agreement->client_company_id)
-            ->get(['id', 'public_id', 'minutes', 'client_project_id', 'worked_on', 'created_at', 'approved_at', 'billing_eligibility_event_id']);
+            ->get(['id', 'public_id', 'minutes', 'client_project_id', 'worked_on', 'created_at', 'approved_at', 'billing_eligibility_event_id', 'client_dispute_settlement']);
         $ownership = app(ProjectWorkOwnershipReader::class)->forAgreement($agreement);
         $positions = $this->positions($agreement, $entries, $charged);
 
@@ -100,15 +128,19 @@ final class LateWork
 
                 return ! $ownership->divides($entry->client_project_id)
                     && ! $covering->contains(fn (ClientInvoice $invoice): bool => $this->arrivedAfter($entry, $invoice, $positions))
-                    && $covering->contains(fn (ClientInvoice $invoice): bool => $this->unpricedOn($entry, $invoice));
+                    && $covering->contains(fn (ClientInvoice $invoice): bool => $this->unchargedOn($entry, $invoice));
             })->values();
     }
 
-    private function unpricedOn(ClientTimeEntry $entry, ClientInvoice $invoice): bool
+    private function unchargedOn(ClientTimeEntry $entry, ClientInvoice $invoice): bool
     {
-        $basis = PricingBasis::fromStored($invoice->pricing_basis);
-        if ($basis instanceof PricingBasis) {
-            return $entry->id > $basis->upTo;
+        if (PricingBasis::fromStored($invoice->pricing_basis) instanceof PricingBasis) {
+            return true;
+        }
+        // Issued before eligibility was ordered, so the entry changed after it: a
+        // hand-made invoice gave it up, or its date or billing was corrected.
+        if ($invoice->billing_eligibility_event_id === null && $entry->billing_eligibility_event_id !== null) {
+            return true;
         }
         $drafted = $invoice->created_at;
 

@@ -272,13 +272,25 @@ the draft after that takes it. When the agreement ends within the draft's period
 is no later draft, so the issue is refused while any unbilled hour that arrived since
 the draft was priced is left, one dated in an earlier period included, and regenerating
 the draft takes it. An hour with no recorded
-eligibility event (an imported one) is left alone. Hours missed before this are
-never billed by themselves, because they may have been billed by hand:
-`billing_audit.stale_and_missing.time_left_off_invoices` lists them, and
-unapproving and approving one rolls it forward by the rules above: onto the next draft
-if priced alone, into the deferred backlog if it draws on a retainer. An agreement that
-has ended may write no further draft; invoice its hours from selected time. See
+eligibility event (an imported one) is left alone. See
 [WorkLeftOffAtIssue](../../app/Services/Billing/WorkLeftOffAtIssue.php).
+
+An hour on a hand-made or interim invoice is on no period's invoice, and its period may
+be issued without it. When that invoice is discarded or voided, or an edit takes the
+hour off it, the hour is recorded as eligible from then
+(`InvoiceKind::releasesTimeAsNewWork()`): a period not yet issued bills it as its own,
+and one already issued makes it late. Time a cadence invoice gives up keeps its place,
+because its period is there to be generated again.
+
+Hours missed before these rules are never billed by themselves, because they may have
+been billed by hand. `billing_audit.stale_and_missing.time_left_off_invoices` lists
+them as `missed_at_issue`, and unapproving and approving one rolls it forward by the
+rules above: onto the next draft if priced alone, into the deferred backlog if it draws
+on a retainer. An agreement that has ended may write no further draft, so an hour that
+arrives after its last invoice has nothing to roll onto: the same audit lists it as
+`agreement_ended` once the end has passed and no open draft of the agreement reaches
+its day. Invoice it from selected time. See
+[TimeLeftOffInvoicesAudit](../../app/Services/Billing/TimeLeftOffInvoicesAudit.php).
 
 New work and approvals are ordered against the first issue by per-company commit
 sequence, including operations in the same stored second. Entry creation,
