@@ -617,7 +617,9 @@ or not there is a successor. `CadencePeriodGuard` accepts every period through t
 one, whatever ended the agreement, and none after it; a paused agreement drafts
 nothing. `UncoveredCadencePeriods` finds the closing period while it is the current
 one and `ClosingWork` finds something for it to bill, so the stale-and-missing audit
-lists it and the scheduled cadence drafts write it. It is only ever a draft: a
+lists it and the scheduled cadence drafts write it, unless the agreement has an
+active billing schedule: that command always leaves such an agreement alone, so an
+owner drafts its closing period. It is only ever a draft: a
 package that issues its own invoices leaves it to an owner
 (`PackageRecurringInvoices::issuesFor()`). Pinned by `ClosingPeriodDraftTest`.
 

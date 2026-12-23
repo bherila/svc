@@ -1967,7 +1967,7 @@ for a period with a non-void invoice is refused with 409.
 An agreement that has ended - terminated, expired, or past its `ends_on` - can
 still draft each period that began by its end, and its **closing period**: the
 cycle after the one it ends in, whose invoice bills the last work and sells no
-retainer. One that ended on 31 January is closed by `period_start` 1 February. A
+retainer. A monthly one that ended on 31 January is closed by `period_start` 1 February. A
 later period is refused, as is any period of a paused agreement or of an ended one
 with no recorded end. The draft is dated the first day of the closing period, which
 must have begun, so an annual agreement that ends early waits until its year is over;

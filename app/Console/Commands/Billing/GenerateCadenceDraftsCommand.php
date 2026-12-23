@@ -77,15 +77,16 @@ final class GenerateCadenceDraftsCommand extends MutationCommand
             $workspaces->whereKey($workspace->id);
         }
 
-        /** @var list<array{Workspace, ClientAgreement, BillingCycle}> $due */
+        /** @var list<array{Workspace, ClientAgreement, BillingCycle, bool}> $due the last: a package that issues its own invoices */
         $due = [];
         foreach ($workspaces->lazyById(100) as $workspace) {
             $scheduled = ClientBillingSchedule::query()->where('workspace_id', $workspace->id)->where('is_active', true)->pluck('client_agreement_id')->flip();
             $automatic = EnsureServicePackagesEnabled::enabled() ? $packages->automaticEnrollments($workspace) : [];
             $today = $clock->today($workspace);
             $uncovered->each($workspace, $today, function (ClientAgreement $agreement, BillingCycle $cycle) use ($workspace, $scheduled, $automatic, $today, &$due): void {
-                if (! $scheduled->has($agreement->id) && ! (isset($automatic[$agreement->id]) && PackageRecurringInvoices::issuesFor($agreement, $today))) {
-                    $due[] = [$workspace, $agreement, $cycle];
+                $issuesItself = isset($automatic[$agreement->id]);
+                if (! $scheduled->has($agreement->id) && ! ($issuesItself && PackageRecurringInvoices::issuesFor($agreement, $today))) {
+                    $due[] = [$workspace, $agreement, $cycle, $issuesItself];
                 }
             });
         }
@@ -94,7 +95,7 @@ final class GenerateCadenceDraftsCommand extends MutationCommand
         $skipped = [];
         $failed = [];
         $remaining = 0;
-        foreach ($due as $position => [$workspace, $agreement, $cycle]) {
+        foreach ($due as $position => [$workspace, $agreement, $cycle, $issuesItself]) {
             // The limit counts drafts, not attempts: a refused period keeps its
             // place in the order every run, and counting it would let the same
             // refusals hold every later agreement's slot indefinitely.
@@ -111,6 +112,10 @@ final class GenerateCadenceDraftsCommand extends MutationCommand
             $committed = false;
             try {
                 [$company, $record, $start] = $guard->lock($workspace, $agreement->public_id, $cycle->start->toDateString(), null);
+                if ($issuesItself && PackageRecurringInvoices::issuesFor($record, $clock->today($workspace))) {
+                    // Its end was moved since the read: the package bills it again.
+                    continue;
+                }
                 $draft = $cadence->generateCadencePeriod($company, $record, $start);
                 $draft = EmptyCadenceDraft::load($workspace, $draft);
                 if (EmptyCadenceDraft::billsNothing($draft)) {

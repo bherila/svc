@@ -22,9 +22,11 @@ use App\Support\Packages\AutoInvoiceResult;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Tests\Concerns\BuildsServicePackages;
@@ -179,6 +181,51 @@ final class PackageRecurringInvoicesTest extends TestCase
 
         $this->assertSame(1, ClientInvoice::query()->where('workspace_id', $workspace->id)->count());
         $this->assertSame('issued', $enrollment->refresh()->auto_invoice_outcome);
+    }
+
+    /** An agreement that ends between the scan and the lock is an owner's to bill, not automation's. */
+    #[Requirement('INV-1')]
+    public function test_a_run_that_read_the_period_as_due_before_the_agreement_ended_issues_nothing(): void
+    {
+        [$workspace, , $package, $company, $contact] = $this->world();
+        $enrollment = $this->accept($contact, $company, $package);
+        $recurring = app(PackageRecurringInvoices::class);
+        $due = $recurring->due($workspace, $recurring->automaticEnrollments($workspace));
+        $this->assertCount(1, $due);
+        ClientAgreement::query()->whereKey($enrollment->client_agreement_id)->update(['status' => 'terminated', 'ends_on' => '2026-11-30']);
+
+        $this->assertSame(AutoInvoiceResult::NOT_DUE, $recurring->invoice($workspace, ...$due[0])->label());
+        $this->assertSame(0, ClientInvoice::query()->where('workspace_id', $workspace->id)->count());
+        $this->assertSame([], $recurring->due($workspace, $recurring->automaticEnrollments($workspace)));
+    }
+
+    /** Once an automatic package's agreement has ended its period is drafted, unless the end is moved before that run reaches it. */
+    #[Requirement('INV-1', 'INV-2')]
+    public function test_the_drafts_command_leaves_a_period_to_a_package_whose_end_was_moved_meanwhile(): void
+    {
+        [$workspace, , $package, $company, $contact] = $this->world();
+        $enrollment = $this->accept($contact, $company, $package);
+        $agreement = ClientAgreement::query()->findOrFail($enrollment->client_agreement_id);
+        $this->travelTo(CarbonImmutable::parse('2026-11-20 10:00:00', 'UTC'));
+        $agreement->forceFill(['ends_on' => '2026-11-19'])->save();
+        $generated = static function (): array {
+            Artisan::call('svc:billing:generate-cadence-drafts', ['--apply' => true, '--format' => 'json']);
+
+            return json_decode(trim(Artisan::output()), true, flags: JSON_THROW_ON_ERROR)['generated'];
+        };
+        $moved = false;
+        Event::listen(TransactionBeginning::class, function () use ($agreement, &$moved): void {
+            if (! $moved) {
+                $moved = true;
+                ClientAgreement::query()->whereKey($agreement->id)->update(['ends_on' => null]);
+            }
+        });
+        $this->assertSame([], $generated());
+        $this->assertTrue($moved);
+
+        $agreement->fresh()?->forceFill(['ends_on' => '2026-11-19'])->save();
+        $this->assertCount(1, $generated());
+        $this->assertSame('draft', $this->invoiceFor($enrollment, '2026-11-01')->status);
     }
 
     /** Generation and issue commit together: an issue that fails leaves no claimed, unissued draft behind. */

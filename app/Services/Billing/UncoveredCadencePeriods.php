@@ -49,9 +49,6 @@ final class UncoveredCadencePeriods
                     }
                 }
                 $recurring = $agreements->filter(fn (ClientAgreement $agreement): bool => isset($periods[$agreement->id]));
-                if ($recurring->isEmpty()) {
-                    return;
-                }
                 // A distinct agreement and status is enough to classify
                 // coverage. Even duplicate legacy invoices cannot make this read
                 // hydrate more than one row per status for each of the 200
@@ -72,7 +69,7 @@ final class UncoveredCadencePeriods
                     })->distinct()->get(['client_agreement_id', 'status'])
                     ->filter(static fn (ClientInvoice $claim): bool => InvoiceStatus::claimsPeriod($claim->status))->keyBy('client_agreement_id');
                 foreach ($recurring as $agreement) {
-                    if (! $covered->has($agreement->id) && (! $closing[$agreement->id] || $this->closingWork->exists($agreement, $periods[$agreement->id]))) {
+                    if (! $covered->has($agreement->id) && (! $closing[$agreement->id] || $this->closingWork->exists($workspace, $agreement, $periods[$agreement->id]))) {
                         $visit($agreement, $periods[$agreement->id]);
                     }
                 }
