@@ -15,7 +15,7 @@ The tab lists the client's proposals, agreements and billing schedules, and hold
 - **Activate** a draft agreement. This enables its billing workflow, so it asks you to confirm.
 - **Add schedule** to an active agreement that has none, then **Generate due** to issue the invoices a schedule owes through today. Both confirm first.
 
-Only owners and admins see these controls. Everyone else who can see the client reads the lists.
+Only owners and admins see these controls. Everyone else who can see the client reads the lists, without the proposals, agreements and billing schedules of projects they are not on.
 
 ## A proposal's hourly rate
 

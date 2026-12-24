@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Casts\DateOnly;
 use App\Contracts\WorkspaceOwned;
+use App\Models\Concerns\BelongsToProjectOrClient;
 use App\Models\Concerns\BelongsToWorkspace;
 use App\Models\Concerns\HasPublicId;
 use App\Models\Concerns\IncrementsAgentRevision;
@@ -38,7 +39,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Hidden(['id', 'workspace_id', 'client_company_id', 'client_project_id', 'created_by_user_id', 'accepted_by_user_id', 'declined_by_user_id'])]
 class ClientProposal extends Model implements WorkspaceOwned
 {
-    use BelongsToWorkspace, HasPublicId, IncrementsAgentRevision;
+    use BelongsToProjectOrClient, BelongsToWorkspace, HasPublicId, IncrementsAgentRevision;
 
     protected static function booted(): void
     {
@@ -143,21 +144,6 @@ class ClientProposal extends Model implements WorkspaceOwned
                 ->orWhere(fn (Builder $lapsed): Builder => $lapsed->where('client_proposals.status', $sent)->where('client_proposals.valid_until', '<', $today->toDateString()))),
             ProposalStatus::Draft, ProposalStatus::Accepted, ProposalStatus::Declined, ProposalStatus::Withdrawn => $query->where('client_proposals.status', $status->value),
         };
-    }
-
-    /**
-     * The proposals a teammate who holds these projects may read, null being
-     * every project: their own projects' and the whole client's. A project's
-     * terms are for those who hold it, as on the proposal's own page.
-     *
-     * @param  Builder<ClientProposal>  $query
-     * @param  list<int>|null  $projectIds
-     * @return Builder<ClientProposal>
-     */
-    protected function scopeWithinProjects(Builder $query, ?array $projectIds): Builder
-    {
-        return $projectIds === null ? $query : $query->where(fn (Builder $scope): Builder => $scope
-            ->whereNull('client_proposals.client_project_id')->orWhereIn('client_proposals.client_project_id', $projectIds));
     }
 
     /** What its loaded items come to, for each cadence they bill on. */

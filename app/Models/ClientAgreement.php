@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Casts\DateOnly;
 use App\Contracts\RetainerAgreementTerms;
 use App\Contracts\WorkspaceOwned;
+use App\Models\Concerns\BelongsToProjectOrClient;
 use App\Models\Concerns\BelongsToWorkspace;
 use App\Models\Concerns\HasPublicId;
 use App\Models\Concerns\IncrementsAgentRevision;
@@ -71,7 +72,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Hidden(['id', 'workspace_id', 'lock_version', 'client_company_id', 'client_project_id', 'source_proposal_id', 'signed_by_user_id', 'square_series_key', 'square_location_id'])]
 class ClientAgreement extends Model implements RetainerAgreementTerms, WorkspaceOwned
 {
-    use BelongsToWorkspace, HasPublicId, IncrementsAgentRevision;
+    use BelongsToProjectOrClient, BelongsToWorkspace, HasPublicId, IncrementsAgentRevision;
 
     /**
      * The cancellation terms an agreement has until someone states others

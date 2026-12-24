@@ -194,16 +194,24 @@ describe('client agreements page', () => {
     });
 
     it.each([
-        ['/api/v1/workspaces/workspace-1/proposals', 'No proposals yet.'],
+        ['/api/v1/workspaces/workspace-1/proposals', 'yet.'],
         // The reader may be one some are withheld from, so it claims nothing.
-        [null, 'No proposals to show.'],
-    ])('says what an empty list means to its reader (%s)', (href, words) => {
+        [null, 'to show.'],
+    ])('says what each empty list means to its reader (%s)', (href, words) => {
         render(
             <ClientAgreements
-                {...props({ create_proposal_href: href, proposals: [] })}
+                {...props({
+                    create_proposal_href: href,
+                    proposals: [],
+                    agreements: [],
+                    billing_schedules: [],
+                })}
             />,
         );
-        expect(screen.getByText(words)).toBeInTheDocument();
+
+        for (const list of ['proposals', 'agreements', 'billing schedules']) {
+            expect(screen.getByText(`No ${list} ${words}`)).toBeInTheDocument();
+        }
     });
 
     it('shows an overlap refusal beside the confirmed API activation control', async () => {
