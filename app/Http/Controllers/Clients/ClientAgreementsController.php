@@ -10,6 +10,7 @@ use App\Models\ClientProposal;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Queries\Engagement\ActiveAgreementsQuery;
+use App\Services\Authorization\BillingRecordAccess;
 use App\Services\Authorization\ProjectAccess;
 use App\Services\Engagement\ProposalLinks;
 use App\Services\Packages\PackageAgreementActivations;
@@ -36,7 +37,9 @@ use Inertia\Response;
  * capability of an existing agent API route, offered only to a viewer who
  * manages the workspace and only when the record is in a state that route
  * accepts; nothing here decides a billing rule. Anyone who may view the client
- * reads the lists, except a proposal for a project they do not hold.
+ * reads the lists, except a proposal for a project they do not hold, an
+ * agreement whose own page refuses them ({@see BillingRecordAccess}), one for
+ * the whole client included, and the billing schedules of such an agreement.
  *
  * Every query names the workspace and the company: a company is bound by a
  * public id unique across workspaces, so the company alone is not a scope.
@@ -47,6 +50,7 @@ final class ClientAgreementsController extends Controller
         private readonly BillingScheduleReadPresenter $schedules,
         private readonly WorkspaceAuthorization $authorization,
         private readonly ProjectAccess $access,
+        private readonly BillingRecordAccess $billing,
         private readonly PackageAgreementActivations $packageActivations,
         private readonly WorkspaceClock $clock,
         private readonly ActiveAgreementsQuery $activeAgreements,
@@ -71,17 +75,21 @@ final class ClientAgreementsController extends Controller
             ->with(['items' => fn ($items) => $items->where('workspace_id', $workspace->id)])
             ->latest('id')
             ->get();
-        $agreements = ClientAgreement::query()
-            ->where('workspace_id', $workspace->id)
-            ->where('client_company_id', $clientCompany->id)
-            ->latest('id')
-            ->get();
+        $agreements = $this->billing->constrainAgreements(
+            ClientAgreement::query()
+                ->where('workspace_id', $workspace->id)
+                ->where('client_company_id', $clientCompany->id),
+            $user,
+            $workspace,
+        )->latest('id')->get();
         // A sign-up's draft agreement starts with its service, never through
         // agreements.activate (ACC-5): its control is the enrollment's.
         $packageActivations = $manages ? $this->packageActivations->forAgreements($workspace, array_values($agreements->map(static fn (ClientAgreement $agreement): int => (int) $agreement->id)->all())) : [];
         $schedules = ClientBillingSchedule::query()
             ->where('workspace_id', $workspace->id)
             ->where('client_company_id', $clientCompany->id)
+            // A schedule is its agreement's, so it is listed only beside it.
+            ->whereIn('client_agreement_id', $agreements->modelKeys())
             ->with('agreement')
             ->latest('id')
             ->get();

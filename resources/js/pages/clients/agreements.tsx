@@ -221,7 +221,11 @@ export default function ClientAgreements({
                     {agreements.length === 0 && (
                         <Card>
                             <CardContent>
-                                <Empty>No agreements yet.</Empty>
+                                <Empty>
+                                    {createProposalHref !== null
+                                        ? 'No agreements yet.'
+                                        : 'No agreements to show.'}
+                                </Empty>
                             </CardContent>
                         </Card>
                     )}
@@ -301,7 +305,11 @@ export default function ClientAgreements({
                     <Card>
                         <CardContent>
                             {billingSchedules.length === 0 ? (
-                                <Empty>No billing schedules yet.</Empty>
+                                <Empty>
+                                    {createProposalHref !== null
+                                        ? 'No billing schedules yet.'
+                                        : 'No billing schedules to show.'}
+                                </Empty>
                             ) : (
                                 <ul className="grid grid-cols-1 divide-y divide-border">
                                     {billingSchedules.map((schedule) => (

@@ -3,6 +3,8 @@
 namespace Tests\Unit\Engagement;
 
 use App\Http\Controllers\Clients\ClientAgreementsController;
+use App\Models\ClientAgreement;
+use App\Models\ClientBillingSchedule;
 use App\Models\ClientCompany;
 use App\Models\ClientProject;
 use App\Models\ClientProjectMembership;
@@ -28,7 +30,8 @@ use Tests\TestCase;
 
 /**
  * A proposal for a project is read by those who hold the project, wherever it
- * is listed; one for the whole client by everyone who reaches the client.
+ * is listed; one for the whole client by everyone who reaches the client. An
+ * agreement for the whole client is for the workspace's owners and admins.
  */
 #[CoversClass(ClientProposal::class)]
 #[CoversClass(ClientAgreementsController::class)]
@@ -91,6 +94,31 @@ final class ProposalProjectVisibilityTest extends TestCase
         $this->assertSame(['Unheld', 'Held', 'Whole client'], $this->tab($this->owner));
         $this->assertSame(['Held', 'Whole client'], $this->tab($this->member($this->held)));
         $this->assertSame(['Unheld', 'Whole client'], $this->tab($this->member($this->other)));
+    }
+
+    public function test_the_agreements_tab_lists_only_the_agreements_whose_page_opens_with_their_schedules(): void
+    {
+        foreach ([['Whole client', null], ['Held', $this->held], ['Unheld', $this->other]] as [$title, $project]) {
+            $this->agree($title, $project);
+        }
+        [$foreign, , $foreignCompany] = $this->requestWorld('foreign');
+        $this->agree('Foreign', null, $foreignCompany, $foreign);
+
+        foreach ([
+            [$this->owner, ['Unheld', 'Held', 'Whole client']],
+            [$this->member($this->held), ['Held']],
+            [$this->member($this->other), ['Unheld']],
+        ] as [$reader, $expected]) {
+            $props = $this->props($reader, 'clients.agreements');
+            $this->assertIsArray($props['agreements']);
+            $this->assertIsArray($props['billing_schedules']);
+            $this->assertSame($expected, array_column($props['agreements'], 'title'));
+            $this->assertSame(array_column($props['agreements'], 'id'), array_column($props['billing_schedules'], 'agreement_id'));
+
+            foreach (ClientAgreement::query()->where('client_company_id', $this->company->id)->get() as $agreement) {
+                $this->get(route('clients.agreement', [$this->workspace, $this->company, $agreement]))->assertStatus(in_array($agreement->title, $expected, true) ? 200 : 404);
+            }
+        }
     }
 
     public function test_the_clients_home_names_the_latest_one_the_reader_may_open(): void
@@ -203,6 +231,13 @@ final class ProposalProjectVisibilityTest extends TestCase
         $request->forceFill(['client_proposal_id' => $this->propose('For the request', $project)->id])->save();
 
         return $request->refresh();
+    }
+
+    private function agree(string $title, ?ClientProject $project, ?ClientCompany $company = null, ?Workspace $workspace = null): void
+    {
+        $owner = ['workspace_id' => ($workspace ?? $this->workspace)->id, 'client_company_id' => ($company ?? $this->company)->id];
+        $agreement = ClientAgreement::query()->create([...$owner, 'client_project_id' => $project?->id, 'title' => $title, 'status' => 'active', 'starts_on' => '2026-06-01', 'billing_cadence' => 'monthly', 'currency' => 'USD']);
+        ClientBillingSchedule::query()->create([...$owner, 'client_agreement_id' => $agreement->id, 'cadence' => 'monthly', 'anchor_day' => 1, 'next_run_on' => '2026-07-01', 'due_days' => 30, 'currency' => 'USD', 'is_active' => true, 'line_template' => []]);
     }
 
     private function propose(string $title, ?ClientProject $project = null, ?ClientCompany $company = null, ?Workspace $workspace = null, ?User $author = null): ClientProposal
