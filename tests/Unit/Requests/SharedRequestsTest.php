@@ -397,13 +397,17 @@ final class SharedRequestsTest extends TestCase
         }
         DB::table('client_request_comments')->where('id', $comment->id)->update(['is_internal' => false]);
 
+        $stale = $this->request->fresh();
+        $this->assertNotNull($stale);
         $this->moveRequest($this->request, $this->contact, RequestTransition::Withdraw);
         $this->request->refresh();
         $after = $this->requests()->page($this->alma, $this->door())['files'];
         $this->assertNull($after['upload']);
         $this->assertSame([$plan->public_id], array_column($after['files'], 'id'));
         try {
-            $uploads->record($this->alma, $this->request, RequestFileAudience::Subcontractor, $batch('late.txt'));
+            // Read while it was open, as a declaration that waited for the lock was.
+            $this->assertFalse($stale->status->isFinished());
+            $uploads->record($this->alma, $stale, RequestFileAudience::Subcontractor, $batch('late.txt'));
             $this->fail('A finished request takes no new file from a subcontractor.');
         } catch (ValidationException $refused) {
             $this->assertSame(['files' => ['This request is finished, so files can no longer be added to it.']], $refused->errors());
