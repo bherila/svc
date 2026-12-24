@@ -64,7 +64,8 @@ try {
         // dispute is blocked by the issue, rather than merely slow. Renamed
         // into place, or the test may read the file before its id is in it.
         $temporary = $input['session'].'.tmp';
-        if (file_put_contents($temporary, (string) DB::selectOne('select connection_id() as id')->id) === false || ! rename($temporary, $input['session'])) {
+        if (file_put_contents($temporary, (string) DB::selectOne('select connection_id() as id')->id) === false || ! @rename($temporary, $input['session'])) {
+            @unlink($temporary);
             exit(3);
         }
         DB::transaction(static function () use ($workspace, $input): void {
