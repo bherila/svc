@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\SharedProjects;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureClientRequestsEnabled;
 use App\Models\ClientProject;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Requests\SharedRequests;
 use App\Services\SharedProjects\SharedProjectAccess;
 use App\Services\SharedProjects\SharedProjectParticipations;
 use App\Services\SharedProjects\SharedProjectReadService;
@@ -33,6 +35,7 @@ final class SharedProjectController extends Controller
         private readonly SharedProjectAccess $access,
         private readonly SharedProjectReadService $reads,
         private readonly SharedProjectParticipations $participations,
+        private readonly SharedRequests $requests,
     ) {}
 
     public function index(Request $request, Workspace $workspace): InertiaResponse
@@ -88,6 +91,7 @@ final class SharedProjectController extends Controller
                 'host_project' => $context->isHost() ? route('clients.project', [$workspace, $context->project->clientCompany, $context->project], absolute: false) : null,
             ],
             'local_project_options' => $localOptions,
+            'requests' => $context->isHost() || ! EnsureClientRequestsEnabled::enabled() ? null : $this->requests->list($user, $context),
         ]);
     }
 

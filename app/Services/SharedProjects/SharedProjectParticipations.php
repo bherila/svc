@@ -14,6 +14,7 @@ use App\Models\Workspace;
 use App\Models\WorkspaceMembership;
 use App\Services\Access\AccessAuditLog;
 use App\Services\Authorization\ProjectAccess;
+use App\Services\Requests\RequestGrants;
 use App\Support\Access\AccessAuditAction;
 use App\Support\Access\AccessMutationContext;
 use App\Support\Access\StaffRole;
@@ -42,8 +43,8 @@ use Illuminate\Validation\ValidationException;
  * workspace changes, in the participant.
  *
  * Ending a participation (revoke or leave) in the same transaction:
- * clears the participant's link to the share, and removes the assignments it
- * held on the host's tasks. Comments it wrote stay: they are the host's record
+ * clears the participant's link to the share, removes the assignments it held
+ * on the host's tasks, and ends every client request opened to it. Comments it wrote stay: they are the host's record
  * of the conversation, and name the workspace that wrote them.
  */
 final class SharedProjectParticipations
@@ -56,6 +57,7 @@ final class SharedProjectParticipations
         private readonly ProjectAccess $roles,
         private readonly AccessAuditLog $audit,
         private readonly CreateWorkspace $createWorkspace,
+        private readonly RequestGrants $requestGrants,
         private readonly WorkspaceClock $clock = new WorkspaceClock,
     ) {}
 
@@ -292,7 +294,7 @@ final class SharedProjectParticipations
 
             $now = $this->clock->instant();
             $participation->forceFill(['revoked_at' => $now, 'revoked_by_user_id' => $actor->id, 'active_marker' => null])->save();
-            $this->end($participation, $project);
+            $this->end($participation, $project, $actor);
             $this->recordEnd($actor, $participation, $project, AccessAuditAction::SharedProjectParticipantRevoked);
 
             return $participation;
@@ -314,7 +316,7 @@ final class SharedProjectParticipations
 
             $now = $this->clock->instant();
             $participation->forceFill(['left_at' => $now, 'left_by_user_id' => $actor->id, 'active_marker' => null])->save();
-            $this->end($participation, $project);
+            $this->end($participation, $project, $actor);
             $this->recordEnd($actor, $participation, $project, AccessAuditAction::SharedProjectLeft);
 
             return $participation;
@@ -375,8 +377,9 @@ final class SharedProjectParticipations
             ->first();
     }
 
-    private function end(ClientProjectParticipation $participation, ClientProject $project): void
+    private function end(ClientProjectParticipation $participation, ClientProject $project, User $actor): void
     {
+        $this->requestGrants->endForParticipation($participation, $actor);
         ClientProject::query()
             ->where('workspace_id', $participation->participant_workspace_id)
             ->where('shared_participation_id', $participation->id)

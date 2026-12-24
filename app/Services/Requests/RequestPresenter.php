@@ -118,9 +118,10 @@ final class RequestPresenter
      *
      * @param  iterable<ClientRequestComment>  $comments
      * @param  iterable<ClientRequestEvent>  $events
-     * @return list<array{id: string, type: 'comment'|'event', author_name: string, author_side: string, body: string|null, summary: string|null, internal: bool, created_at: string}>
+     * @param  array<string, string>  $workspaces  a subcontractor's business by comment id ({@see RequestCommentAuthors}); the client is never told it
+     * @return list<array{id: string, type: 'comment'|'event', author_name: string, author_side: string, author_workspace_name: string|null, body: string|null, summary: string|null, internal: bool, created_at: string}>
      */
-    public function timeline(iterable $comments, iterable $events, RequestViewer $viewer, int $limit): array
+    public function timeline(iterable $comments, iterable $events, RequestViewer $viewer, int $limit, array $workspaces = []): array
     {
         $items = [];
 
@@ -134,6 +135,7 @@ final class RequestPresenter
                 'type' => 'event',
                 'author_name' => $event->actor_name,
                 'author_side' => $event->actor_side->value,
+                'author_workspace_name' => null,
                 'body' => null,
                 'summary' => $event->type->summary(
                     $event->actor_name,
@@ -155,6 +157,7 @@ final class RequestPresenter
                 'type' => 'comment',
                 'author_name' => $comment->author_name,
                 'author_side' => $comment->author_side->value,
+                'author_workspace_name' => $viewer->isClient() ? null : ($workspaces[$comment->public_id] ?? null),
                 'body' => $comment->body,
                 'summary' => null,
                 'internal' => ! $viewer->isClient() && $comment->is_internal,

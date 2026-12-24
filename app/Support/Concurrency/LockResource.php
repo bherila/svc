@@ -111,6 +111,12 @@ enum LockResource: string
     case ClientRequestCounter = 'client_request_counters';
     case ClientRequest = 'client_requests';
 
+    // Opening a request to a subcontractor (RequestParticipants) reads the
+    // participation it is given under and any grant already held, in that order,
+    // under the request; a subcontractor's reply reads their grant under it.
+    case ClientProjectParticipation = 'client_project_participations';
+    case ClientRequestParticipant = 'client_request_participants';
+
     // What an invoice is built out of.
     case ClientTimeEntry = 'client_time_entries';
 

@@ -11,8 +11,10 @@ use App\Services\Requests\Files\RequestFileAudience;
 use App\Services\Requests\Files\RequestFileUploads;
 use App\Services\Requests\RequestActor;
 use App\Services\Requests\RequestDetails;
+use App\Services\Requests\RequestParticipants;
 use App\Services\Requests\RequestProposals;
 use App\Services\Requests\RequestWorkflow;
+use App\Services\SharedProjects\SharedProjectParticipations;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Requests\RequestBudgetBand;
 use App\Support\Requests\RequestKind;
@@ -135,9 +137,25 @@ $declined = app(RequestProposals::class)->draft($owner, $turnedDown, RequestSide
 app(ProposalWorkflow::class)->send($declined, $owner);
 app(ProposalWorkflow::class)->decline($declined, $contact, RequestSide::Client, mb_substr("Synthetic reason that wraps.\n".str_repeat('SyntheticUnbrokenReason', 50), 0, 1000));
 
+// A partner taking part in the main request's project, given that request: the team's page shows who
+// has access, and the partner reads it from their own workspace.
+$partner = User::factory()->create(['name' => str_repeat('SyntheticPartner', 8), 'email' => 'requests-layout-partner@synthetic.test']);
+$partnerWorkspace = Workspace::query()->create(['name' => str_repeat('SyntheticPartnerStudio', 6), 'slug' => 'synthetic-requests-partner']);
+$partnerWorkspace->memberships()->create(['user_id' => $partner->id, 'role' => 'owner']);
+$sharing = app(SharedProjectParticipations::class);
+$sharing->accept($partner, $sharing->invite($owner, $workspace, $project->public_id, $partner->email)->public_id, $partnerWorkspace);
+$access = app(RequestParticipants::class);
+$access->grant($owner, $workspace, $main, $partnerWorkspace->public_id, $partner->public_id);
+$access->grant($owner, $workspace, $main, $partnerWorkspace->public_id, null);
+$workflow->comment($main->refresh(), RequestActor::subcontractor($partner, $partnerWorkspace), 'Synthetic reply from the partner. '.str_repeat('SyntheticPartnerReply', 30), false);
+
 file_put_contents($runtime.'/fixture.json', json_encode([
     'user_id' => $owner->id,
     'portal_user_id' => $contact->id,
+    'partner_user_id' => $partner->id,
+    'partner_root' => '/workspaces/'.$partnerWorkspace->public_id.'/',
+    'shared_project' => route('shared-projects.show', [$partnerWorkspace, $project->public_id], absolute: false),
+    'shared_request' => route('shared-projects.requests.show', [$partnerWorkspace, $project->public_id, $main->public_id], absolute: false),
     'workspace_index' => route('requests.workspace.index', [$workspace], absolute: false),
     'workspace_filtered' => route('requests.workspace.index', [$workspace, 'client' => $company->public_id, 'priority' => 'normal', 'assignee' => 'unassigned'], absolute: false),
     'client_index' => route('requests.client.index', [$workspace, $company], absolute: false),

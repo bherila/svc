@@ -22,7 +22,7 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * The client request operations' declarations, pinned against the checked
- * OpenAPI document and the registry: four reads, four request writes behind the
+ * OpenAPI document and the registry: the reads, the request writes behind the
  * request cutover, and the file operations behind request files as well, each
  * reached by an MCP tool of the same name in the `requests` toolset.
  */
@@ -39,6 +39,9 @@ final class ClientRequestOperationContractTest extends TestCase
         'requests.comment' => ['POST', '/workspaces/{workspace}/requests/{request}/comments', 201, true, ['requests:write', 'requests:read'], false],
         'requests.transition' => ['POST', '/workspaces/{workspace}/requests/{request}/transition', 200, true, ['requests:write', 'requests:read'], false],
         'requests.proposal.draft' => ['POST', '/workspaces/{workspace}/requests/{request}/proposal', 201, true, ['requests:write', 'requests:read', 'proposals:write'], false],
+        'requests.participants.list' => ['GET', '/workspaces/{workspace}/requests/{request}/participants', 200, false, ['requests:read'], false],
+        'requests.participants.grant' => ['POST', '/workspaces/{workspace}/requests/{request}/participants', 201, true, ['requests:write', 'requests:read'], false],
+        'requests.participants.revoke' => ['POST', '/workspaces/{workspace}/requests/{request}/participants/{participant}/revoke', 200, true, ['requests:write', 'requests:read'], false],
         'requests.files.download_urls' => ['POST', '/workspaces/{workspace}/requests/{request}/files/download-urls', 200, false, ['requests:read', 'files:read'], true],
         'requests.files.upload.declare' => ['POST', '/workspaces/{workspace}/requests/{request}/uploads', 201, true, ['requests:write', 'files:write'], true],
         'requests.files.upload.sign_parts' => ['POST', '/workspaces/{workspace}/requests/{request}/uploads/{file}/parts', 200, true, ['requests:write', 'files:write'], true],
@@ -157,8 +160,8 @@ final class ClientRequestOperationContractTest extends TestCase
             $names = array_map(static fn (string|array $parameter): string => is_string($parameter) ? $parameter : $parameter['name'], $documented['parameters']);
             $this->assertSame($write, in_array('IdempotencyKey', $names, true), $id);
             $this->assertContains('WorkspaceId', $names, $id);
-            // The options and billing reads are the workspace side's alone, so they offer no side to choose.
-            $this->assertSame(! in_array($id, ['requests.options', 'requests.work_destinations'], true), in_array('side', $names, true), $id);
+            // The options and billing reads and who else a request is open to are the workspace side's alone, so they offer no side to choose.
+            $this->assertSame(! in_array($id, ['requests.options', 'requests.work_destinations', 'requests.participants.list', 'requests.participants.grant', 'requests.participants.revoke'], true), in_array('side', $names, true), $id);
             foreach (array_keys($documented['errors']) as $code) {
                 $this->assertSame($documented['errors'][$code], $published['responses'][$code]['description'], "$id $code");
             }
@@ -239,7 +242,7 @@ final class ClientRequestOperationContractTest extends TestCase
         $this->assertSame(RequestPages::OPTION_LIMIT, $schema['properties']['destinations']['maxItems']);
         $this->assertSame(['data' => ['$ref' => '#/components/schemas/ClientRequestWorkDestinations']], ClientRequestOperations::schema('ClientRequestWorkDestinationsResponse')['properties']);
         $this->assertFalse(ClientRequestOperations::writes('requests.work_destinations'));
-        $this->assertSame(['requests.proposal.draft', 'requests.work_destinations'], ClientRequestOperations::MANAGER_OPERATIONS);
+        $this->assertSame(['requests.proposal.draft', 'requests.work_destinations', 'requests.participants.grant', 'requests.participants.revoke'], ClientRequestOperations::MANAGER_OPERATIONS);
 
         $description = ClientRequestOperations::documentation()['requests.work_destinations']['description'];
         foreach (['workspace managers only', 'as the web approve dialog shows it', 'covered says whether', 'not_covered says why', 'can_draft_proposal', 'and for a finished request, which must be reopened first', 'refused with 403', 'client contact answered 404', 'Read-only'] as $phrase) {
@@ -262,7 +265,7 @@ final class ClientRequestOperationContractTest extends TestCase
                 // Drafting a proposal sets terms on the client's behalf: a manager's act, as proposals.create is;
                 // and how the work would be billed is what leads to one, so it is a manager's read.
                 $proposes = in_array($id, ClientRequestOperations::PROPOSAL_OPERATIONS, true);
-                $this->assertSame(in_array($id, ['requests.proposal.draft', 'requests.work_destinations'], true), $catalog->isManagerOnly($id), $id);
+                $this->assertSame(in_array($id, ['requests.proposal.draft', 'requests.work_destinations', 'requests.participants.grant', 'requests.participants.revoke'], true), $catalog->isManagerOnly($id), $id);
                 $this->assertSame($proposes, in_array(AgentDeploymentFlags::PROPOSALS, $operation->requirement->flags, true), $id);
                 $this->assertSame($scopes, $operation->requirement->scopes, $id);
                 $flags = $operation->requirement->flags;

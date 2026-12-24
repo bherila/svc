@@ -179,6 +179,7 @@ const SCREENS = [
         portal: false,
         approve: true,
         assign: true,
+        subcontractors: true,
         unfinished: true,
     },
     {
@@ -208,6 +209,9 @@ const SCREENS = [
         confirm: 'Decline proposal',
     },
     { key: 'portal_declined_page', portal: true },
+    // The same request from the workspace of a subcontractor it was opened to.
+    { key: 'shared_project', portal: false },
+    { key: 'shared_request', portal: false },
 ];
 
 try {
@@ -302,7 +306,7 @@ $root = ${JSON.stringify(root)};
 $file = realpath($root.'/public'.parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH));
 if ($file !== false && str_starts_with($file, $root.'/public/build/') && is_file($file)) { return false; }
 $app = require $root.'/scripts/layout/bootstrap.php';
-Illuminate\\Support\\Facades\\Auth::onceUsingId(str_starts_with($path, '/portal/') || $uploads ? $fixture['portal_user_id'] : $fixture['user_id']);
+Illuminate\\Support\\Facades\\Auth::onceUsingId(str_starts_with($path, '/portal/') || $uploads ? $fixture['portal_user_id'] : (str_starts_with($path, $fixture['partner_root']) ? $fixture['partner_user_id'] : $fixture['user_id']));
 $app->handleRequest(Illuminate\\Http\\Request::capture());
 `,
     );
@@ -421,6 +425,25 @@ $app->handleRequest(Illuminate\\Http\\Request::capture());
                 await shoot(page, {
                     animations: 'disabled',
                     path: path.join(artifacts, `assign-dialog-${width}.png`),
+                });
+                await page.keyboard.press('Escape');
+                await expect(dialog).toHaveCount(0);
+            }
+
+            if (screen.subcontractors) {
+                await page
+                    .getByRole('button', { name: 'Give access', exact: true })
+                    .click();
+                const dialog = page.getByRole('dialog');
+                await expect(dialog).toBeVisible();
+                await expect(
+                    dialog.evaluate(
+                        (element) => element.scrollWidth <= element.clientWidth,
+                    ),
+                ).resolves.toBe(true);
+                await shoot(page, {
+                    animations: 'disabled',
+                    path: path.join(artifacts, `give-access-${width}.png`),
                 });
                 await page.keyboard.press('Escape');
                 await expect(dialog).toHaveCount(0);

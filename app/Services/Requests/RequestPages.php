@@ -63,6 +63,8 @@ final class RequestPages
         private readonly AgentAccess $access,
         private readonly RequestStanding $standing,
         private readonly ActiveAgreementsQuery $activeAgreements,
+        private readonly RequestCommentAuthors $authors,
+        private readonly RequestParticipants $participants,
     ) {}
 
     public function operatorViewer(User $user, Workspace $workspace): RequestViewer
@@ -151,6 +153,7 @@ final class RequestPages
             'interrupted_uploads' => fn (): ?array => $this->files->interruptedUploads($user, $request, RequestFileAudience::Operator),
             'agent' => $this->agentHandoff($request, $files, route('mcp.setup', $workspace, absolute: false)),
             'can_comment_internally' => true,
+            'subcontractors' => $this->subcontractors($user, $workspace, $request),
             'actions' => $this->presenter->actions($request, $company, $viewer),
             'update_url' => $open ? $viewer->updateUrl($request) : null,
             'options' => [
@@ -498,6 +501,30 @@ final class RequestPages
     }
 
     /**
+     * The request page's Subcontractors card, or null when there is nothing to
+     * show: the request's project is shared with nobody and never was with
+     * anyone who still holds the request.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function subcontractors(User $user, Workspace $workspace, ClientRequest $request): ?array
+    {
+        $access = $this->participants->present($user, $workspace, $request);
+        if ($access === null || ($access['participants'] === [] && $access['options'] === [])) {
+            return null;
+        }
+        $path = ['workspace' => $workspace->public_id, 'request' => $request->public_id];
+
+        return [
+            'participants' => array_map(static fn (array $row): array => $row + [
+                'revoke_url' => $access['can_manage'] ? route('agent-api.v1.requests.participants.revoke', [...$path, 'participant' => $row['id']], absolute: false) : null,
+            ], $access['participants']),
+            'options' => $access['options'],
+            'grant_url' => $access['can_manage'] ? route('agent-api.v1.requests.participants.store', $path, absolute: false) : null,
+        ];
+    }
+
+    /**
      * @return list<array<string, mixed>>
      */
     private function timeline(ClientRequest $request, RequestViewer $viewer): array
@@ -517,7 +544,8 @@ final class RequestPages
             ->limit(self::TIMELINE_LIMIT)
             ->get();
 
-        $items = $this->presenter->timeline($comments, $events, $viewer, self::TIMELINE_LIMIT);
+        $items = $this->presenter->timeline($comments, $events, $viewer, self::TIMELINE_LIMIT,
+            $viewer->isClient() ? [] : $this->authors->workspaceNames($comments));
 
         // Each comment's attached files, read once for the whole timeline.
         $commentIds = array_values(array_map(static fn (array $item): string => (string) $item['id'], array_filter($items, static fn (array $item): bool => $item['type'] === 'comment')));

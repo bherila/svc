@@ -131,6 +131,7 @@ final class AgentMcpServerFactory
             AgentMcpPortalInvitationTools::class => new AgentMcpPortalInvitationTools($rest, $this->requestArguments),
             AgentMcpPackageTools::class => new AgentMcpPackageTools($rest, $this->requestArguments),
             AgentMcpRequestTools::class => new AgentMcpRequestTools($rest, $this->requestArguments),
+            AgentMcpSharedRequestTools::class => new AgentMcpSharedRequestTools($rest, $this->requestArguments),
             AgentMcpTaskPlanningTools::class => new AgentMcpTaskPlanningTools($rest),
             AgentMcpAttachmentSharingTools::class => new AgentMcpAttachmentSharingTools($rest),
             AgentMcpTaskOrganizationTools::class => new AgentMcpTaskOrganizationTools($rest, $this->requestArguments),

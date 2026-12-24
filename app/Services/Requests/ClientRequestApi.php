@@ -58,6 +58,7 @@ final class ClientRequestApi
         private readonly RequestFilesPanel $files,
         private readonly RequestProposals $proposals,
         private readonly RequestStanding $standing,
+        private readonly RequestCommentAuthors $authors,
     ) {}
 
     /**
@@ -203,6 +204,7 @@ final class ClientRequestApi
             ->limit(self::COMMENT_LIMIT + 1)
             ->get();
         $truncated = $comments->count() > self::COMMENT_LIMIT;
+        $workspaces = $side === RequestSide::Workspace ? $this->authors->workspaceNames($comments) : [];
 
         return [
             ...$this->summary($user, $workspace, $request, $company, $side, $this->assigneeIds($workspace, new Collection([$request]), $side)),
@@ -219,6 +221,7 @@ final class ClientRequestApi
                     'id' => $comment->public_id,
                     'author_name' => $comment->author_name,
                     'author_side' => $comment->author_side->value,
+                    'author_workspace_name' => $workspaces[$comment->public_id] ?? null,
                     'body' => $comment->body,
                     'internal' => $side === RequestSide::Workspace && $comment->is_internal,
                     'created_at' => ($comment->created_at ?? $request->submitted_at)->toIso8601ZuluString(),

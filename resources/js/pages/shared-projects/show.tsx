@@ -3,6 +3,7 @@ import {
     ParticipantsCard,
     ParticipationCard,
 } from '@/components/shared-projects/participation-panels';
+import { SharedRequestList } from '@/components/shared-projects/shared-request-list';
 import { SharedTaskList } from '@/components/shared-projects/shared-task-list';
 import WorkspaceShell from '@/layouts/workspace-shell';
 import { statusLabel } from '@/lib/labels';
@@ -24,6 +25,7 @@ export default function SharedProjectShow({
     tasks_next_cursor: nextCursor,
     urls,
     local_project_options: localProjectOptions,
+    requests,
 }: SharedProjectShowProps) {
     const host = project.side === 'host';
 
@@ -63,11 +65,19 @@ export default function SharedProjectShow({
                     </section>
 
                     <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-                        <SharedTaskList
-                            tasks={tasks}
-                            options={project.assignee_options ?? []}
-                            hasMore={nextCursor !== null}
-                        />
+                        <div className="grid min-w-0 grid-cols-1 content-start gap-6">
+                            {requests !== null && requests.data.length > 0 && (
+                                <SharedRequestList
+                                    requests={requests.data}
+                                    hasMore={requests.next_cursor !== null}
+                                />
+                            )}
+                            <SharedTaskList
+                                tasks={tasks}
+                                options={project.assignee_options ?? []}
+                                hasMore={nextCursor !== null}
+                            />
+                        </div>
                         <div className="grid min-w-0 grid-cols-1 content-start gap-6">
                             {host && project.viewer.can_manage_participants && (
                                 <ParticipantsCard

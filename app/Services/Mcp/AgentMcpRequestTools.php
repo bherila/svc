@@ -114,6 +114,31 @@ final class AgentMcpRequestTools
     }
 
     /** @return array<string, mixed> */
+    public function participants(#[Schema(format: 'uuid')] string $workspace_id,
+        #[Schema(pattern: self::REQUEST)] string $request_id): array
+    {
+        return $this->rest->call('requests.participants.list', ['workspace' => $workspace_id, 'request' => $request_id]);
+    }
+
+    /** @return array<string, mixed> */
+    public function grantParticipant(#[Schema(format: 'uuid')] string $workspace_id,
+        #[Schema(pattern: self::REQUEST)] string $request_id,
+        #[Schema(minLength: 1, maxLength: 255)] string $idempotency_key,
+        RequestContext $request): array
+    {
+        return $this->write('requests.participants.grant', $workspace_id, $request_id, $idempotency_key, $request, null);
+    }
+
+    /** @return array<string, mixed> */
+    public function revokeParticipant(#[Schema(format: 'uuid')] string $workspace_id,
+        #[Schema(pattern: self::REQUEST)] string $request_id,
+        #[Schema(format: 'uuid')] string $participant_id,
+        #[Schema(minLength: 1, maxLength: 255)] string $idempotency_key): array
+    {
+        return $this->rest->call('requests.participants.revoke', ['workspace' => $workspace_id, 'request' => $request_id, 'participant' => $participant_id], [], $idempotency_key);
+    }
+
+    /** @return array<string, mixed> */
     public function downloadUrls(#[Schema(format: 'uuid')] string $workspace_id,
         #[Schema(pattern: self::REQUEST)] string $request_id,
         RequestContext $request,

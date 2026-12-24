@@ -26,6 +26,7 @@ import type {
 } from '@/components/requests/request-form-fields';
 import { RequestProposalCard } from '@/components/requests/request-proposal-card';
 import { RequestTimeline } from '@/components/requests/request-timeline';
+import { SubcontractorsCard } from '@/components/requests/subcontractors-card';
 import { useRequestMutation } from '@/components/requests/use-request-mutation';
 import { Button } from '@/components/ui/button';
 import {
@@ -196,6 +197,7 @@ export default function RequestShow({
     timeline,
     comment_url: commentUrl,
     can_comment_internally: canCommentInternally,
+    subcontractors,
     actions,
     files,
     interrupted_uploads: interruptedUploads,
@@ -322,6 +324,12 @@ export default function RequestShow({
                             proposal={proposal}
                             side="workspace"
                         />
+                        {subcontractors !== null && (
+                            <SubcontractorsCard
+                                access={subcontractors}
+                                reference={request.reference}
+                            />
+                        )}
                         <RequestFilesPanel
                             panel={files}
                             interrupted={interruptedUploads}

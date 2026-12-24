@@ -143,6 +143,9 @@ Workspace, ClientProject, WorkspaceMembership,
     ClientPortalInvitation, ClientCompanyMembership            invitation applied at sign-in
 ClientRequestCounter                                           request submission (numbering)
 ClientRequest                                                  request edit, transition, comment
+ClientRequest, ClientProjectParticipation,
+    ClientRequestParticipant                                   request opened to a subcontractor
+ClientRequest, ClientRequestParticipant                        request closed to a subcontractor, subcontractor's comment
 ```
 
 Client requests (docs/client-requests.md) take one lock per transaction, except
@@ -155,6 +158,14 @@ slice reaches them: approval may create tasks under the request's lock.
 Sending or accepting a request's proposal locks the proposal and then the
 request. Accepting a new engagement goes on to the company, the project it
 creates and its author's staff membership (*Project administration*).
+
+Opening a request to a subcontractor locks the request, the participation it is
+given under and the grants already held. It takes no workspace lock: the agent
+receipt's insert already share-locks that row, and two calls raising it to
+exclusive would deadlock. Ending a participation holds the workspace row, writes
+the participation and only then ends the grants under it with one update, so
+either the grant sees the participation ended or the update sees the grant.
+Moving a request to another project holds the request, as a grant does.
 
 ## The known inversions
 

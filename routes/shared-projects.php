@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\SharedProjects\SharedProjectController;
 use App\Http\Controllers\SharedProjects\SharedProjectInvitationController;
+use App\Http\Controllers\SharedProjects\SharedRequestController;
+use App\Http\Middleware\EnsureClientRequestsEnabled;
 use App\Http\Middleware\ResolveWorkspaceNavigation;
 use Illuminate\Support\Facades\Route;
 
@@ -15,6 +17,8 @@ Route::middleware('auth')->group(function (): void {
     Route::middleware(ResolveWorkspaceNavigation::class)->group(function (): void {
         Route::get('/workspaces/{workspace}/shared-projects', [SharedProjectController::class, 'index'])->name('shared-projects.index');
         Route::get('/workspaces/{workspace}/shared-projects/{sharedProject}', [SharedProjectController::class, 'show'])->whereUuid('sharedProject')->name('shared-projects.show');
+        // A client request the host opened to this workspace (docs/client-requests.md, "Subcontractors"). The page only: it writes through the agent API.
+        Route::get('/workspaces/{workspace}/shared-projects/{sharedProject}/requests/{clientRequest}', SharedRequestController::class)->middleware(EnsureClientRequestsEnabled::class)->whereUuid(['sharedProject', 'clientRequest'])->name('shared-projects.requests.show');
     });
 
     // Who takes part is a person's decision: browser-only, never REST or MCP.

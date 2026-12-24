@@ -219,6 +219,9 @@ final class AgentMcpInventoryTest extends TestCase
         'requests.get',
         'requests.list',
         'requests.options',
+        'requests.participants.grant',
+        'requests.participants.list',
+        'requests.participants.revoke',
         'requests.proposal.draft',
         'requests.transition',
         'requests.update',
@@ -232,6 +235,17 @@ final class AgentMcpInventoryTest extends TestCase
         'shared_projects.comments.list',
         'shared_projects.get',
         'shared_projects.list',
+        'shared_projects.requests.comment',
+        'shared_projects.requests.files.download_urls',
+        'shared_projects.requests.files.upload.abort',
+        'shared_projects.requests.files.upload.complete',
+        'shared_projects.requests.files.upload.complete_batch',
+        'shared_projects.requests.files.upload.declare',
+        'shared_projects.requests.files.upload.resume',
+        'shared_projects.requests.files.upload.sign_parts',
+        'shared_projects.requests.files.upload.status',
+        'shared_projects.requests.get',
+        'shared_projects.requests.list',
         'shared_projects.tasks.assign',
         'shared_projects.tasks.list',
         'square.customers.get',
@@ -312,8 +326,10 @@ final class AgentMcpInventoryTest extends TestCase
             'proposal_writes_enabled' => ['proposals.create', 'proposals.send', 'proposals.accept', 'proposals.decline', 'proposals.withdraw', 'requests.proposal.draft'],
             'package_writes_enabled' => ['packages.create', 'packages.update', 'packages.publish', 'packages.retire', 'package_requests.approve', 'package_requests.decline', 'package_requests.erase', 'enrollments.activate', 'package_migrations.schedule', 'package_migrations.cancel'],
             'workspace_writes_enabled' => ['workspaces.create'],
-            'file_writes_enabled' => ['attachments.upload_url', 'attachments.delete', 'attachments.visibility.update', 'collaboration.attachments.upload_url', 'collaboration.attachments.visibility.update', 'collaboration.attachments.delete', 'requests.files.upload.declare', 'requests.files.upload.sign_parts', 'requests.files.upload.complete', 'requests.files.upload.abort', 'requests.files.upload.complete_batch', 'requests.files.upload.resume'],
-            'request_writes_enabled' => ['requests.create', 'requests.update', 'requests.comment', 'requests.transition', 'requests.proposal.draft', 'requests.files.upload.declare', 'requests.files.upload.sign_parts', 'requests.files.upload.complete', 'requests.files.upload.abort', 'requests.files.upload.complete_batch', 'requests.files.upload.resume'],
+            'file_writes_enabled' => ['attachments.upload_url', 'attachments.delete', 'attachments.visibility.update', 'collaboration.attachments.upload_url', 'collaboration.attachments.visibility.update', 'collaboration.attachments.delete', 'requests.files.upload.declare', 'requests.files.upload.sign_parts', 'requests.files.upload.complete', 'requests.files.upload.abort', 'requests.files.upload.complete_batch', 'requests.files.upload.resume',
+                'shared_projects.requests.files.upload.abort', 'shared_projects.requests.files.upload.complete', 'shared_projects.requests.files.upload.complete_batch', 'shared_projects.requests.files.upload.declare', 'shared_projects.requests.files.upload.resume', 'shared_projects.requests.files.upload.sign_parts'],
+            'request_writes_enabled' => ['requests.create', 'requests.update', 'requests.comment', 'requests.transition', 'requests.proposal.draft', 'requests.files.upload.declare', 'requests.files.upload.sign_parts', 'requests.files.upload.complete', 'requests.files.upload.abort', 'requests.files.upload.complete_batch', 'requests.files.upload.resume',
+                'requests.participants.grant', 'requests.participants.revoke', 'shared_projects.requests.comment', 'shared_projects.requests.files.upload.abort', 'shared_projects.requests.files.upload.complete', 'shared_projects.requests.files.upload.complete_batch', 'shared_projects.requests.files.upload.declare', 'shared_projects.requests.files.upload.resume', 'shared_projects.requests.files.upload.sign_parts'],
         ];
     }
 
@@ -348,7 +364,7 @@ final class AgentMcpInventoryTest extends TestCase
             app(AgentWithheldTools::class)->for(fn (string $scope): bool => true, true));
     }
 
-    public function test_inventory_retains_all_262_tools_when_every_cutover_is_disabled(): void
+    public function test_inventory_retains_all_276_tools_when_every_cutover_is_disabled(): void
     {
         $this->enableAll();
         $disabled = ['task_planning.labels.create', 'task_planning.labels.update', 'task_planning.labels.archive', 'task_planning.labels.restore', 'task_planning.labels.replace', 'task_planning.dependencies.replace', 'task_planning.contacts.replace', 'task_organization.lists.archive', 'task_organization.lists.create', 'task_organization.lists.reorder', 'task_organization.lists.restore', 'task_organization.lists.update', 'task_organization.tasks.create', 'task_organization.tasks.move', 'task_organization.tasks.reorder', 'time_entries.approve', 'tasks.create', 'tasks.update', 'square.sync', 'invoices.square_reconcile'];
@@ -359,14 +375,14 @@ final class AgentMcpInventoryTest extends TestCase
         config(['agent_api.writes_enabled' => false]);
         $disabled = array_values(array_unique($disabled));
         sort($disabled);
-        $this->assertCount(262, self::TOOLS);
+        $this->assertCount(276, self::TOOLS);
         $this->assertSame(self::TOOLS, $this->inventory());
         $this->assertSame(array_values(array_diff(self::TOOLS, $disabled)), $this->deployed());
         $this->assertSame(array_map(fn (string $name): array => ['name' => $name, 'reason' => 'deployment_disabled'], $disabled),
             app(AgentWithheldTools::class)->for(fn (string $scope): bool => true, true));
     }
 
-    public function test_actual_mcp_discovery_and_context_partition_all_262_tools_after_every_cutover_is_disabled(): void
+    public function test_actual_mcp_discovery_and_context_partition_all_276_tools_after_every_cutover_is_disabled(): void
     {
         $this->enableAll();
         $owner = User::factory()->create();

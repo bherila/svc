@@ -2360,6 +2360,45 @@
             "mcp.switch:requests.options"
         ]
     },
+    "requests.participants.grant": {
+        "scopes": [
+            "requests:write",
+            "requests:read"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.requests",
+            "svc.client_requests",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:requests.participants.grant"
+        ]
+    },
+    "requests.participants.list": {
+        "scopes": [
+            "requests:read"
+        ],
+        "flags": [
+            "svc.client_requests",
+            "mcp",
+            "mcp.switch:mcp.read",
+            "mcp.switch:requests.participants.list"
+        ]
+    },
+    "requests.participants.revoke": {
+        "scopes": [
+            "requests:write",
+            "requests:read"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.requests",
+            "svc.client_requests",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:requests.participants.revoke"
+        ]
+    },
     "requests.proposal.draft": {
         "scopes": [
             "requests:write",
@@ -2530,6 +2569,166 @@
             "mcp",
             "mcp.switch:mcp.read",
             "mcp.switch:shared_projects.list"
+        ]
+    },
+    "shared_projects.requests.comment": {
+        "scopes": [
+            "requests:write",
+            "requests:read"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.requests",
+            "svc.client_requests",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:shared_projects.requests.comment"
+        ]
+    },
+    "shared_projects.requests.files.download_urls": {
+        "scopes": [
+            "requests:read",
+            "files:read"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "svc.client_requests",
+            "svc.request_files",
+            "mcp",
+            "mcp.switch:mcp.read",
+            "mcp.switch:shared_projects.requests.files.download_urls"
+        ]
+    },
+    "shared_projects.requests.files.upload.abort": {
+        "scopes": [
+            "requests:write",
+            "files:write"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.requests",
+            "agent.writes.files",
+            "svc.client_requests",
+            "svc.request_files",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:shared_projects.requests.files.upload.abort"
+        ]
+    },
+    "shared_projects.requests.files.upload.complete": {
+        "scopes": [
+            "requests:write",
+            "files:write"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.requests",
+            "agent.writes.files",
+            "svc.client_requests",
+            "svc.request_files",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:shared_projects.requests.files.upload.complete"
+        ]
+    },
+    "shared_projects.requests.files.upload.complete_batch": {
+        "scopes": [
+            "requests:write",
+            "files:write"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.requests",
+            "agent.writes.files",
+            "svc.client_requests",
+            "svc.request_files",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:shared_projects.requests.files.upload.complete_batch"
+        ]
+    },
+    "shared_projects.requests.files.upload.declare": {
+        "scopes": [
+            "requests:write",
+            "files:write"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.requests",
+            "agent.writes.files",
+            "svc.client_requests",
+            "svc.request_files",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:shared_projects.requests.files.upload.declare"
+        ]
+    },
+    "shared_projects.requests.files.upload.resume": {
+        "scopes": [
+            "requests:write",
+            "files:write"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.requests",
+            "agent.writes.files",
+            "svc.client_requests",
+            "svc.request_files",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:shared_projects.requests.files.upload.resume"
+        ]
+    },
+    "shared_projects.requests.files.upload.sign_parts": {
+        "scopes": [
+            "requests:write",
+            "files:write"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "agent.writes.requests",
+            "agent.writes.files",
+            "svc.client_requests",
+            "svc.request_files",
+            "mcp",
+            "mcp.switch:mcp.write",
+            "mcp.switch:shared_projects.requests.files.upload.sign_parts"
+        ]
+    },
+    "shared_projects.requests.files.upload.status": {
+        "scopes": [
+            "requests:write",
+            "files:write"
+        ],
+        "scope_rule": "all",
+        "flags": [
+            "svc.client_requests",
+            "svc.request_files",
+            "mcp",
+            "mcp.switch:mcp.read",
+            "mcp.switch:shared_projects.requests.files.upload.status"
+        ]
+    },
+    "shared_projects.requests.get": {
+        "scopes": [
+            "requests:read"
+        ],
+        "flags": [
+            "svc.client_requests",
+            "mcp",
+            "mcp.switch:mcp.read",
+            "mcp.switch:shared_projects.requests.get"
+        ]
+    },
+    "shared_projects.requests.list": {
+        "scopes": [
+            "requests:read"
+        ],
+        "flags": [
+            "svc.client_requests",
+            "mcp",
+            "mcp.switch:mcp.read",
+            "mcp.switch:shared_projects.requests.list"
         ]
     },
     "shared_projects.tasks.assign": {
