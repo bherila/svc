@@ -393,7 +393,7 @@ export function ParticipationCard({
                 <CardTitle>Your side</CardTitle>
             </CardHeader>
             <CardContent className="grid grid-cols-1 gap-4">
-                <p className="text-sm text-muted-foreground">
+                <p className="text-sm wrap-anywhere text-muted-foreground">
                     {project.host_workspace_name} hosts this project. Your time,
                     rates and invoices stay in your own workspace, against your
                     own project.

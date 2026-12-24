@@ -7,13 +7,15 @@ use App\Support\Requests\RequestSide;
 /**
  * The side a person reaches a request's files from, and so the door
  * that authorizes them: the workspace side (`ClientRequestPolicy::operate`) or
- * the client's portal (`ClientRequestPolicy::participate`). The portal never
- * falls back to operator authority, even for a person who holds both.
+ * the client's portal (`ClientRequestPolicy::participate`), or a shared project
+ * the request was opened to a subcontractor under (`contribute`). None falls
+ * back to another's authority, even for a person who holds both.
  */
 enum RequestFileAudience: string
 {
     case Operator = 'operator';
     case Portal = 'portal';
+    case Subcontractor = 'subcontractor';
 
     /** The policy ability that admits this audience to a request. */
     public function ability(): string
@@ -21,6 +23,7 @@ enum RequestFileAudience: string
         return match ($this) {
             self::Operator => 'operate',
             self::Portal => 'participate',
+            self::Subcontractor => 'contribute',
         };
     }
 
@@ -28,7 +31,7 @@ enum RequestFileAudience: string
     public function side(): RequestSide
     {
         return match ($this) {
-            self::Operator => RequestSide::Workspace,
+            self::Operator, self::Subcontractor => RequestSide::Workspace,
             self::Portal => RequestSide::Client,
         };
     }
@@ -38,7 +41,7 @@ enum RequestFileAudience: string
     {
         return match ($this) {
             self::Operator => true,
-            self::Portal => false,
+            self::Portal, self::Subcontractor => false,
         };
     }
 

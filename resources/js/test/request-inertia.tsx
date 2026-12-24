@@ -48,6 +48,8 @@ export const inertia: {
     reloads: number;
     navigations: string[];
     navigation: WorkspaceNavigation | null;
+    /** Reloads are refused by another `before` listener: Inertia then calls nothing back. */
+    refusesReloads: boolean;
     /** Answer the next API call with this instead of the default success. */
     respond: (status: number, body: unknown) => void;
     reset: () => void;
@@ -57,6 +59,7 @@ export const inertia: {
     reloads: 0,
     navigations: [],
     navigation: workspaceNavigation(),
+    refusesReloads: false,
     respond(status, body) {
         this.responses.push({ status, body });
     },
@@ -66,6 +69,8 @@ export const inertia: {
         this.reloads = 0;
         this.navigations = [];
         this.navigation = workspaceNavigation();
+        this.refusesReloads = false;
+        beforeListeners.clear();
         vi.stubGlobal(
             'fetch',
             vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -96,6 +101,12 @@ export const inertia: {
     },
 };
 
+type BeforeEvent = {
+    defaultPrevented: boolean;
+    detail: { visit: { method: string; url: string } };
+};
+const beforeListeners = new Set<(event: BeforeEvent) => void>();
+
 function succeed(options: Callbacks) {
     queueMicrotask(() => {
         options.onSuccess?.({ props: {} });
@@ -119,9 +130,30 @@ export function inertiaModule() {
             </a>
         ),
         router: {
-            on: () => () => undefined,
+            on: (_type: 'before', listener: (event: BeforeEvent) => void) => {
+                beforeListeners.add(listener);
+
+                return () => beforeListeners.delete(listener);
+            },
             reload: (options: Callbacks = {}) => {
                 inertia.reloads += 1;
+
+                if (inertia.refusesReloads) {
+                    beforeListeners.forEach((listener) =>
+                        listener({
+                            defaultPrevented: true,
+                            detail: {
+                                visit: {
+                                    method: 'get',
+                                    url: window.location.href,
+                                },
+                            },
+                        }),
+                    );
+
+                    return;
+                }
+
                 succeed(options);
             },
             visit: (url: string, options: Callbacks = {}) => {

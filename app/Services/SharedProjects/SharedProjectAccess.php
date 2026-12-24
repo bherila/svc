@@ -71,6 +71,14 @@ final class SharedProjectAccess
         return new SharedProjectContext($project, $host, $viewerWorkspace, new SharedViewer(ShareSide::Participant, $role), $participation);
     }
 
+    /** Refuse anyone but an owner or admin of the host: 404 for someone outside it, 403 for any other member. */
+    public function requireHostManager(User|AgentPrincipal $actor, Workspace $host): void
+    {
+        $role = StaffRole::tryFrom((string) $this->projects->workspaceRole($actor, $host));
+        abort_if($role === null, 404);
+        abort_unless($role->managesWorkspace(), 403);
+    }
+
     /** The viewer workspace's active participation in this project, if it has one. */
     public function activeParticipation(ClientProject $project, Workspace $workspace): ?ClientProjectParticipation
     {

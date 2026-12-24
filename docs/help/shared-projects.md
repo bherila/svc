@@ -1,14 +1,14 @@
 ---
 title: Shared projects and partners
 audience: [operator, partner]
-routes: [shared-projects.index, shared-projects.show, shared-project-invitations.show]
+routes: [shared-projects.index, shared-projects.show, shared-projects.requests.show, shared-project-invitations.show]
 terms: [Shared project, Partner]
 ---
 A **shared project** is run by one business with another taking part. Each business keeps its own books. The host shares the project's tasks and comments; time, rates, invoices and payments never cross between businesses.
 
 ## What is shared
 
-The host's workspace owns the project. A partner sees the tasks the host already shows its client, and the comments written into the shared conversation. A partner never sees the host's rates, hours, invoices, files, internal notes or other projects, and the host never sees the partner's.
+The host's workspace owns the project. A partner sees the tasks the host already shows its client, and the comments written into the shared conversation. A partner never sees the host's rates, hours, invoices, files, internal notes or other projects, and the host never sees the partner's. Client requests stay closed too, unless the host opens one.
 
 A task the host has hidden from its own client stays internal to the host. A partner who is not an owner or admin of its workspace sees only the tasks assigned to them.
 
@@ -23,6 +23,12 @@ The invited person signs in, sees the invitation under **Invited to a shared pro
 ## Working together
 
 Everyone who can see a task can read its comments and add their own. A comment written here is never shown to the host's client. The host can hand a task to people of its own and of each partner; each person is shown with the workspace they work for.
+
+## Client requests
+
+The host can open one of the client's [requests](help:requests) on the project to a partner, or to one person there. It then appears under **Client requests** on the shared project's page. Open it to read what the client asked, the conversation and the files, to reply, and to add files of your own. The client and the host both read what you write there.
+
+You do not see the client's budget, the host's internal notes or its proposal. The host can close the request to you again, and leaving the project closes it too.
 
 ## Your own books
 

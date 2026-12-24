@@ -140,7 +140,10 @@ export function RequestTimeline({
                         key={item.id}
                         authorName={item.author_name}
                         side={item.author_side}
-                        sideLabel={sideLabels[item.author_side]}
+                        sideLabel={
+                            item.author_workspace_name ??
+                            sideLabels[item.author_side]
+                        }
                         body={item.body ?? ''}
                         createdAt={item.created_at}
                         internal={item.internal}

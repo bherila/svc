@@ -43,6 +43,14 @@ Drop files or a whole folder onto the card, or use **Choose files** or **Choose 
 
 If the page is reloaded or closed before a file has finished, the upload stops. For about two days the **Files** card lists it under **Unfinished uploads**, to you alone. Choose the same file again, or the same folder for everything in it, and it carries on: a large file sends only what is missing, and a small one is sent again. SVC first compares the file's name, its size and the part already sent, and refuses it if any of them differ. **Discard** removes what was sent. If you changed the file in the meantime, discard the unfinished upload and add the new version. Leave an upload that is still going in another window or on another device.
 
+## Bringing in a subcontractor
+
+When a request is on a [shared project](help:shared-projects), its **Subcontractors** card shows which partners can open it. Taking part in the project does not open its requests: an owner or admin chooses **Give access**, then the business, and either everyone there or one person.
+
+They see what was asked, the conversation and the files, and can reply and add files while the request is open. The client reads their replies with their name, as part of your team. They never see internal notes, internal files, the budget or a proposal.
+
+**Remove…** ends that access at once. If you gave it both to a business and to someone there by name, remove both. It also ends when the partner leaves the shared project, or when the request moves to another project, and you would have to give it again. What they wrote stays on the request.
+
 ## Open in an agent
 
 The **Open in an agent** card gives the request's reference to paste into an agent connected to SVC over MCP, such as Claude Code. The agent can then read the request, reply to it and download its files.

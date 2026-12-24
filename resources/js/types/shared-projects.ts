@@ -1,3 +1,9 @@
+import type {
+    InterruptedUploadsProps,
+    RequestFilesPanelProps,
+} from '@/types/request-files';
+import type { RequestStatus, RequestTimelineItem } from '@/types/requests';
+
 /**
  * What a shared project page is sent (docs/ux-overhaul.md section 7a).
  *
@@ -99,6 +105,47 @@ export type SharedProjectShowProps = {
         host_project: string | null;
     };
     local_project_options: { id: string; name: string }[];
+    /** The client requests opened to this participant; null for the host and while requests are off. */
+    requests: {
+        data: SharedRequestSummary[];
+        /** The page of older ones; null when these are the last. */
+        older_url: string | null;
+        /** Back to the first page; null on it. */
+        newest_url: string | null;
+    } | null;
+};
+
+/** A client request as a subcontractor sees it: no client name, budget, proposal or internal note. */
+export type SharedRequestSummary = {
+    id: string;
+    reference: string;
+    title: string;
+    kind_label: string;
+    status: RequestStatus;
+    status_label: string;
+    priority_label: string;
+    project: { id: string; name: string };
+    host_workspace_name: string;
+    requested_by_name: string;
+    comment_count: number;
+    needed_by: string | null;
+    submitted_at: string;
+    updated_at: string;
+    web_url: string;
+};
+
+export type SharedRequestShowProps = {
+    request: SharedRequestSummary & {
+        body: string;
+        can_comment: boolean;
+        comments_truncated: boolean;
+    };
+    timeline: RequestTimelineItem[];
+    comment_url: string | null;
+    body_max: number;
+    files: RequestFilesPanelProps | null;
+    interrupted_uploads: InterruptedUploadsProps | null;
+    project_url: string;
 };
 
 export type SharedProjectIndexProps = {

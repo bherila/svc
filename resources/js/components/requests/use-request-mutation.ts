@@ -4,8 +4,8 @@ import { apiRequest, newIdempotencyKey } from '@/lib/api';
 import { refreshPageProps } from '@/lib/refresh-page-props';
 import { visitPage } from '@/lib/visit-page';
 
-/** What every request write answers: the request as it now stands. */
-type SavedRequest = { version: string; web_url: string };
+/** What every request write answers: the request as it now stands. Only its page is used here. */
+type SavedRequest = { web_url: string };
 type Attempt = {
     method: 'POST' | 'PATCH';
     url: string;
@@ -105,8 +105,6 @@ export function useRequestMutation() {
 
                 if (
                     !result.data ||
-                    typeof result.data.version !== 'string' ||
-                    result.data.version.trim() === '' ||
                     typeof result.data.web_url !== 'string' ||
                     result.data.web_url.trim() === ''
                 ) {

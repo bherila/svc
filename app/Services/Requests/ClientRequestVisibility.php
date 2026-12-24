@@ -5,11 +5,15 @@ namespace App\Services\Requests;
 use App\Models\ClientCompany;
 use App\Models\ClientCompanyMembership;
 use App\Models\ClientProject;
+use App\Models\ClientProjectParticipation;
 use App\Models\ClientRequest;
+use App\Models\ClientRequestParticipant;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Models\WorkspaceMembership;
 use App\Services\Authorization\PortalAccess;
 use App\Services\Authorization\ProjectAccess;
+use App\Support\Access\StaffRole;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
@@ -26,8 +30,12 @@ use Illuminate\Database\Eloquent\Builder;
  *   sees its requests. A contact narrowed to some projects sees the requests
  *   filed against those projects and the ones they asked themselves. Internal
  *   notes and internal events never reach this side.
+ * - **Subcontractor.** Someone in a workspace taking part in the request's
+ *   project, and only the requests opened to that workspace or to them there
+ *   (`ClientRequestParticipant`). Internal notes never reach them either, nor
+ *   the client's name, budget or proposal.
  *
- * The two are separate doors, chosen by the route family: one person can be
+ * They are separate doors, chosen by the route family: one person can be
  * an operator of one client and a contact of another, and the portal routes
  * never fall back to operator authority.
  */
@@ -101,6 +109,58 @@ final class ClientRequestVisibility
         return $query->where(fn (Builder $scope) => $scope
             ->whereIn('client_requests.client_project_id', $this->portalProjects($user, $company)->select('client_projects.id'))
             ->orWhere('client_requests.requested_by_user_id', $user->id));
+    }
+
+    /**
+     * The requests open to this person through one participation in the project
+     * they are on: granted to its whole workspace, or to them. The caller holds
+     * the participation from `SharedProjectAccess`, which decided it is active
+     * and the person's workspace's; a request since moved to another project,
+     * and a grant under any other participation, are not among them.
+     *
+     * @return Builder<ClientRequest>
+     */
+    public function forSubcontractor(User $user, ClientProjectParticipation $participation): Builder
+    {
+        return ClientRequest::query()
+            ->where('client_requests.workspace_id', $participation->host_workspace_id)
+            ->where('client_requests.client_project_id', $participation->client_project_id)
+            ->whereIn('client_requests.id', $this->grantsHeldBy($user)
+                ->where('client_request_participants.workspace_id', $participation->host_workspace_id)
+                ->where('client_request_participants.participation_id', $participation->id)
+                ->select('client_request_participants.client_request_id'));
+    }
+
+    /**
+     * Whether the request is open to this person through any workspace they
+     * belong to that takes part in its project today.
+     */
+    public function contributes(User $user, ClientRequest $request): bool
+    {
+        return $request->client_project_id !== null && $this->grantsHeldBy($user)
+            ->where('client_request_participants.workspace_id', $request->workspace_id)
+            ->where('client_request_participants.client_request_id', $request->id)
+            ->whereIn('client_request_participants.participation_id', ClientProjectParticipation::query()
+                ->where('host_workspace_id', $request->workspace_id)
+                ->where('client_project_id', $request->client_project_id)
+                ->whereNotNull('active_marker')
+                ->whereIn('participant_workspace_id', WorkspaceMembership::query()
+                    ->where('user_id', $user->id)->whereIn('role', StaffRole::cases())->select('workspace_id'))
+                ->select('id'))
+            ->exists();
+    }
+
+    /**
+     * Active grants naming this person, or their whole workspace. Says nothing
+     * about which workspace they are in: each caller narrows to participations.
+     *
+     * @return Builder<ClientRequestParticipant>
+     */
+    private function grantsHeldBy(User $user): Builder
+    {
+        return ClientRequestParticipant::query()
+            ->whereNotNull('client_request_participants.active_marker')
+            ->whereIn('client_request_participants.grantee_key', [ClientRequestParticipant::WHOLE_WORKSPACE, $user->id]);
     }
 
     /**

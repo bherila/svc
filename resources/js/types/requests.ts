@@ -99,6 +99,7 @@ export interface RequestTimelineItem {
     type: 'comment' | 'event';
     author_name: string;
     author_side: 'client' | 'workspace';
+    author_workspace_name?: string | null; // a subcontractor's business, on their comments; never told to the client
     body: string | null; // comment text (plain text, rendered with whitespace-pre-wrap)
     summary: string | null; // event sentence, e.g. "Sam Lee moved this to Reviewing"
     internal: boolean; // never true in portal payloads
@@ -190,6 +191,7 @@ export interface RequestShowProps {
     timeline: RequestTimelineItem[];
     comment_url: string | null;
     can_comment_internally: boolean;
+    subcontractors: RequestSubcontractors | null; // null while the request's project is shared with nobody, or the viewer does not hold it
     files: RequestFilesPanelProps | null; // null while request files are off
     interrupted_uploads: InterruptedUploadsProps | null; // the viewer's own; null when they may not upload
     agent: RequestAgentHandoff | null;
@@ -200,6 +202,22 @@ export interface RequestShowProps {
     project_value: string | null; // current value in options.projects
     proposal: RequestProposalCard | null;
     where_work_goes: RequestWhereWorkGoes | null; // null unless the viewer manages the workspace and the request can be approved
+}
+// The subcontractors the request is open to, and who a manager may open it to.
+export interface RequestSubcontractors {
+    participants: {
+        id: string;
+        workspace_name: string;
+        person_name: string | null; // null: everyone in the business
+        granted_at: string;
+        revoke_url: string | null; // /api/v1 requests.participants.revoke, for a manager
+    }[];
+    options: {
+        participant_workspace_id: string;
+        workspace_name: string;
+        people: { user_id: string; name: string }[];
+    }[];
+    grant_url: string | null; // /api/v1 requests.participants.grant, for a manager
 }
 // The request's proposal, as either side's request page shows it.
 export interface RequestProposalCard {

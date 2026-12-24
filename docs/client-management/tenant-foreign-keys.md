@@ -370,12 +370,16 @@ project lives in the host: `(host_workspace_id, client_project_id)` is a
 composite key onto `client_projects(workspace_id, id)` in both tables
 (`cppinv_host_project_fk`, `cppart_host_project_fk`).
 
-Three columns on tenant tables point at a *workspace* rather than at a tenant-owned
+These columns on tenant tables point at a *workspace* rather than at a tenant-owned
 row, so they are single-column keys to `workspaces`:
 `client_comments.author_workspace_id` and `client_task_assignments.assignee_workspace_id`
 name the participant workspace that wrote or was assigned, and
 `client_projects.shared_participation_id` points at the participation a
-participant's own project works against. None of them can grant access: every read
+participant's own project works against. Client requests opened to a subcontractor add two of
+the same kind: `client_request_comments.author_workspace_id`, and
+`client_request_participants.participation_id`, a single-column key to the
+participation the grant was given under (its request is an ordinary composite
+key, `creqp_ws_request_fk`). None of them can grant access: every read
 re-resolves the participation, so a stale value shows nothing.
 
 ## Reviewer grants belong to the granting workspace and are read from the other side

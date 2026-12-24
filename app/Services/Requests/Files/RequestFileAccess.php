@@ -49,6 +49,15 @@ final class RequestFileAccess
         abort_unless($this->canUpload($user, $request, $audience), 404);
     }
 
+    /**
+     * Whether new files may be added. A subcontractor adds them while the
+     * request is open, as they reply; one they already started can still finish.
+     */
+    public function acceptsFiles(ClientRequest $request, RequestFileAudience $audience): bool
+    {
+        return $audience !== RequestFileAudience::Subcontractor || ! $request->status->isFinished();
+    }
+
     /** Only the person who declared an upload may sign its parts, complete it or abort it. */
     public function assertUploader(User $user, ClientRequestFile $file): void
     {

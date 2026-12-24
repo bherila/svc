@@ -263,10 +263,10 @@ conversation timeline and notifications.
 Reuses the collaboration comment rules where they already exist.
 
 **`client_request_participants`** — explicit grants for subcontractors:
-`client_request_id`, `participant_workspace_id`, `user_id?`, granted/revoked
-by and at. Only valid while the request's project has an active
-`ClientProjectParticipation` for that workspace; revoking the participation
-revokes every request grant under it (tested).
+`client_request_id`, `participation_id` (the exact
+`ClientProjectParticipation` it is given under, so a business that leaves and
+comes back starts with nothing), `user_id?` (null is everyone there),
+granted/revoked by and at. See *Subcontractors*.
 
 **`client_request_files`** — one row per object:
 `public_id`, `client_request_id`, `client_request_comment_id?`,
@@ -293,11 +293,61 @@ list, search, MCP and REST read):
   excluding internal comments and files flagged internal.
 - **Subcontractor** → only requests with an active
   `client_request_participants` grant for their workspace (and user, when
-  set); never the client's budget band or internal notes.
+  set); never the client's budget band or internal notes. They come through
+  their own door, `ClientRequestPolicy::contribute`, not `view`: nothing that
+  asks about the host's or the client's side ever answers yes to them.
 
 Every query is workspace-scoped and has an isolation test: a request, comment,
 file and signed URL from workspace A is unreachable from B, from another
 company's portal contact, and from a subcontractor without a grant.
+
+## Subcontractors
+
+A subcontractor is a business taking part in the request's project as a
+**shared project** (`ClientProjectParticipation`). Taking part opens none of
+the client's requests; the host opens them one at a time.
+
+**Opening and closing one.** An owner or admin of the host workspace gives a
+request to a whole participating business or to one person who works on the
+project there, from the request page's *Subcontractors* card or
+`requests.participants.grant`. Both writes are recorded in the access audit of
+both workspaces. Whoever holds the project on the host's side can see who has
+access; the client's side is not told through this door. `RequestParticipants`
+decides, and refuses a request on no project, a business that does not take
+part, a person who does not work there, and access they already have.
+
+**What ends it**, at once: the host revoking it; the participation ending,
+whichever side ends it; the request moving to another project, by an edit or by
+an accepted proposal. None of these comes back by itself: a business that
+rejoins, or a request moved back, needs a new grant. Reads check the grant, the
+participation and the request's current project together
+(`ClientRequestVisibility::forSubcontractor()` and `contributes()`), so a grant
+left behind by mistake would open nothing. *Concurrency* records the lock order.
+
+**What they see and do.** They work from their own workspace, under the shared
+project: `/workspaces/{theirs}/shared-projects/{project}/requests/{request}`.
+`SharedRequests` builds that view field by field: reference, title, kind,
+status, priority, project, the host's name, who asked, the description, needed
+by, the conversation and the files. The budget band, the proposal, the decline
+reason, the assignee, internal notes, internal files and the client's own record
+are not in the contract at all. They can reply and add files while the request
+is open; they cannot edit it, move it along or write an internal note.
+
+**How others read them.** A reply is stored on the workspace side with the
+workspace it was written from (`client_request_comments.author_workspace_id`).
+The host's team sees the person and their business. The client sees the person's
+name among the team's, not the business: whom the host brings in is the host's
+to say. The *Give access* dialog tells the host that the client reads what they
+write.
+
+**Files** use the one upload and download protocol below. `RequestFileEndpoints`
+serves all three audiences, and `RequestFileRoutes` writes every URL in an
+answer for the door it came through, so a subcontractor's upload never points at
+the host's addresses.
+
+**Isolation tests** (`SubcontractorRequestsTest`) call every address with no
+grant, a colleague's grant, another business's grant, a revoked one and an ended
+participation, and expect 404 from each.
 
 ## Files: direct-to-storage uploads and downloads
 
@@ -674,8 +724,10 @@ toolset (not in the core list; `toolsets.enable` lists it). Scopes:
 | `requests.update` | `PATCH /requests/{id}` | the details; `expected_version` required, stale → 409; `assignee` and `project` only from `requests.options` |
 | `requests.comment` | `POST /requests/{id}/comments` | `internal` only for workspace members |
 | `requests.transition` | `POST /requests/{id}/transition` | `transition` plus `expected_version`; each checked against the table and the caller's relationship |
-| `requests.assign` | *later slice* | operator only; may grant a subcontractor |
 | `requests.proposal.draft` | `POST /requests/{id}/proposal` | workspace managers; scopes `requests:write`, `requests:read`, `proposals:write`; idempotency key and `expected_version` required; creates a linked draft proposal prefilled from the request; sending it is `proposals.send`, accepting one with no project creates it, and `proposals.decline` / `proposals.withdraw` end it and return the request to `reviewing` |
+| `requests.participants.list` | `GET /requests/{id}/participants` | workspace side only; the subcontractors with access and, for an owner or admin, who else could be given it |
+| `requests.participants.grant` | `POST /requests/{id}/participants` | owners and admins; `participant_workspace_id` and an optional `user_id`, both from the list's `options`; idempotency key required |
+| `requests.participants.revoke` | `POST /requests/{id}/participants/{participant}/revoke` | owners and admins; idempotency key required |
 | `requests.files.download_urls` | `POST /requests/{id}/files/download-urls` | signed GET URLs, see *Downloads* |
 | `requests.files.upload.declare` | `POST /requests/{id}/uploads` | idempotency key required; see *Upload protocol* |
 | `requests.files.upload.sign_parts` / `.complete` / `.abort` | `POST /requests/{id}/uploads/{file}/parts` / `/complete` / `/abort` | only the uploader; an agent can attach build output or a log bundle |
@@ -690,6 +742,14 @@ services, and the MCP tools (`AgentMcpRequestTools`) run their REST operation.
 `SVC_CLIENT_REQUESTS_ENABLED` (and `SVC_REQUEST_FILES_ENABLED` for the file
 operations); while either is off its operations answer 404. Agent writes also
 need `AGENT_API_REQUEST_WRITES_ENABLED`, which the signed-in pages do not.
+
+**The subcontractor's operations** are `shared_projects.requests.*`
+(`SharedRequestOperations`), under
+`/shared-projects/{project}/requests` in the subcontractor's own workspace:
+`list` (newest first, `limit` 1-50, `cursor`), `get`, `comment`, and `files.*`,
+one for each file operation above with the same bodies and answers. They are in
+the `requests` toolset, take the same scopes and switches, and answer 404
+without a live grant.
 
 **Ids an agent can use without guessing.** `requests.options` returns, for a
 request the caller works, the same choices the request page's edit form shows
@@ -779,4 +839,4 @@ One PR per slice, stacked commits inside each:
    retainer approval, tasks on approval, triage panel.
 4. REST + MCP `requests` toolset, `work-on-request` prompt, docs in
    `mcp-operations.md`.
-5. Subcontractor grants through shared-project participation.
+5. Subcontractor grants through shared-project participation (*Subcontractors*).

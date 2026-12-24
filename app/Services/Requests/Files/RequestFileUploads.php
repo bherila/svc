@@ -11,6 +11,7 @@ use App\Models\Workspace;
 use App\Support\Concurrency\Locks;
 use App\Support\WorkspaceClock;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -77,10 +78,14 @@ final class RequestFileUploads
         $declaredBytes = $batch->totalBytes();
         $commentId = $batch->commentId === null ? null : $this->ownComment($actor, $request, $audience, $batch->commentId);
 
-        [$record, $files] = DB::transaction(function () use ($actor, $request, $batch, $paths, $declaredBytes, $limits, $workspace, $commentId): array {
+        [$record, $files] = DB::transaction(function () use ($actor, $request, $batch, $paths, $declaredBytes, $limits, $workspace, $commentId, $audience): array {
             // Serialises declarations on one request, so its quota check and rows are one decision.
             $locked = ClientRequest::query()->where('workspace_id', $request->workspace_id)->whereKey($request->id)
                 ->tap(Locks::forUpdate())->firstOrFail();
+            // On the locked row: the request may have finished since it was read.
+            if (! $this->access->acceptsFiles($locked, $audience)) {
+                throw ValidationException::withMessages(['files' => 'This request is finished, so files can no longer be added to it.']);
+            }
             $stored = (int) ClientRequestFile::query()->where('workspace_id', $locked->workspace_id)
                 ->whereIn('state', ClientRequestFile::QUOTA_STATES)->sum('bytes');
             if (! $limits->withinQuota($stored, $declaredBytes)) {
@@ -132,6 +137,7 @@ final class RequestFileUploads
             ->where('public_id', $commentPublicId)
             ->where('author_user_id', $actor->id)
             ->where('author_side', $audience->side()->value)
+            ->when(! $audience->seesInternal(), fn (Builder $query) => $query->where('is_internal', false))
             ->value('id');
         if ($id === null) {
             throw ValidationException::withMessages(['comment' => ['Attach files to a comment you posted on this request.']]);

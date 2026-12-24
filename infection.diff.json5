@@ -41,6 +41,13 @@
         "global-ignore": [
             "App\\Services\\AgentApi\\Operations\\*Operations::documentation",
         ],
+        // BelongsToWorkspace calls this from inside the model that uses it, so
+        // `private` answers as `protected` does. What it answers stays mutated.
+        ProtectedVisibility: {
+            ignore: [
+                "App\\Models\\ClientRequestParticipant::workspaceOwnershipIsImmutable",
+            ],
+        },
         // A local Eloquent scope is reached through `Builder::__call`, which
         // calls it whatever its visibility, so `public` and `protected` answer
         // the same and no test can tell them apart. Named per scope: the

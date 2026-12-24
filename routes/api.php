@@ -28,6 +28,7 @@ use App\Http\Controllers\Api\V1\AgentProposalController;
 use App\Http\Controllers\Api\V1\AgentReadController;
 use App\Http\Controllers\Api\V1\AgentRevenueController;
 use App\Http\Controllers\Api\V1\AgentSharedProjectController;
+use App\Http\Controllers\Api\V1\AgentSharedRequestController;
 use App\Http\Controllers\Api\V1\AgentSquareController;
 use App\Http\Controllers\Api\V1\AgentSquareCoveredPaymentController;
 use App\Http\Controllers\Api\V1\AgentSquareLinkController;
@@ -126,6 +127,9 @@ Route::prefix('v1')
         $workspaceOperation('requests.comment', [AgentClientRequestController::class, 'comment'])->where('request', $requestRef);
         $workspaceOperation('requests.transition', [AgentClientRequestController::class, 'transition'])->where('request', $requestRef);
         $workspaceOperation('requests.proposal.draft', [AgentClientRequestController::class, 'draftProposal'])->where('request', $requestRef);
+        $workspaceOperation('requests.participants.list', [AgentClientRequestController::class, 'participants'])->where('request', $requestRef);
+        $workspaceOperation('requests.participants.grant', [AgentClientRequestController::class, 'grantParticipant'])->where('request', $requestRef);
+        $workspaceOperation('requests.participants.revoke', [AgentClientRequestController::class, 'revokeParticipant'])->where('request', $requestRef)->whereUuid('participant');
         $workspaceOperation('requests.files.download_urls', [AgentClientRequestController::class, 'downloadUrls'])->where('request', $requestRef);
         $workspaceOperation('requests.files.upload.declare', [AgentClientRequestController::class, 'declareUpload'])->where('request', $requestRef);
         $workspaceOperation('requests.files.upload.sign_parts', [AgentClientRequestController::class, 'signParts'])->where('request', $requestRef)->whereUuid('file');
@@ -134,6 +138,18 @@ Route::prefix('v1')
         $workspaceOperation('requests.files.upload.complete_batch', [AgentClientRequestController::class, 'completeUploads'])->where('request', $requestRef);
         $workspaceOperation('requests.files.upload.resume', [AgentClientRequestController::class, 'resumeUploads'])->where('request', $requestRef);
         $workspaceOperation('requests.files.upload.status', [AgentClientRequestController::class, 'uploadStatus'])->where('request', $requestRef)->whereUuid('file');
+        // The requests a host opened to a subcontractor, from the subcontractor's own workspace, under the shared project.
+        $workspaceOperation('shared_projects.requests.list', [AgentSharedRequestController::class, 'index'])->whereUuid('project');
+        $workspaceOperation('shared_projects.requests.get', [AgentSharedRequestController::class, 'show'])->whereUuid('project')->where('request', $requestRef);
+        $workspaceOperation('shared_projects.requests.comment', [AgentSharedRequestController::class, 'comment'])->whereUuid('project')->where('request', $requestRef);
+        $workspaceOperation('shared_projects.requests.files.download_urls', [AgentSharedRequestController::class, 'downloadUrls'])->whereUuid('project')->where('request', $requestRef);
+        $workspaceOperation('shared_projects.requests.files.upload.declare', [AgentSharedRequestController::class, 'declareUpload'])->whereUuid('project')->where('request', $requestRef);
+        $workspaceOperation('shared_projects.requests.files.upload.sign_parts', [AgentSharedRequestController::class, 'signParts'])->whereUuid('project')->where('request', $requestRef)->whereUuid('file');
+        $workspaceOperation('shared_projects.requests.files.upload.complete', [AgentSharedRequestController::class, 'completeUpload'])->whereUuid('project')->where('request', $requestRef)->whereUuid('file');
+        $workspaceOperation('shared_projects.requests.files.upload.abort', [AgentSharedRequestController::class, 'abortUpload'])->whereUuid('project')->where('request', $requestRef)->whereUuid('file');
+        $workspaceOperation('shared_projects.requests.files.upload.complete_batch', [AgentSharedRequestController::class, 'completeUploads'])->whereUuid('project')->where('request', $requestRef);
+        $workspaceOperation('shared_projects.requests.files.upload.resume', [AgentSharedRequestController::class, 'resumeUploads'])->whereUuid('project')->where('request', $requestRef);
+        $workspaceOperation('shared_projects.requests.files.upload.status', [AgentSharedRequestController::class, 'uploadStatus'])->whereUuid('project')->where('request', $requestRef)->whereUuid('file');
         $workspaceOperation('finance.invoice_lines.list', [AccountingReadController::class, 'lines']);
         $workspaceOperation('finance.cash_income.list', [AccountingReadController::class, 'income']);
         $workspaceOperation('finance.income.yearly', [AccountingReadController::class, 'yearly']);

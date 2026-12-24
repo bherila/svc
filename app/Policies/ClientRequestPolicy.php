@@ -15,8 +15,11 @@ use App\Services\Requests\ClientRequestVisibility;
  *   everything, internal notes included, edit, move and comment.
  * - `participate`: a portal contact who may see the request - read the
  *   client's view, reply and withdraw.
+ * - `contribute`: a subcontractor the request was opened to - read the
+ *   conversation and files the client sees, reply and add files. The route
+ *   decides which of their workspaces they stand in.
  *
- * Both re-read the relationship through `ClientRequestVisibility`, the scope
+ * Each re-reads the relationship through `ClientRequestVisibility`, the scope
  * every list uses, so a single read cannot disagree with the list it came from.
  */
 class ClientRequestPolicy
@@ -40,5 +43,10 @@ class ClientRequestPolicy
         return $company !== null
             && (int) $company->workspace_id === (int) $request->workspace_id
             && $this->visibility->forPortal($user, $company)->whereKey($request->id)->exists();
+    }
+
+    public function contribute(User $user, ClientRequest $request): bool
+    {
+        return $this->visibility->contributes($user, $request);
     }
 }

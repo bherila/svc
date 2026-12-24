@@ -6,6 +6,7 @@ use App\Models\ClientRequest;
 use App\Models\ClientRequestComment;
 use App\Models\ClientRequestFile;
 use App\Models\User;
+use App\Services\SharedProjects\SharedProjectContext;
 use App\Support\Http\RateLimits;
 use App\Support\WorkspaceClock;
 
@@ -38,18 +39,18 @@ final class RequestFilesPanel
     /**
      * @return array{files: list<array{id: string, relative_path: string, name: string, bytes: int, media_type: string, preview: string|null, uploaded_at: string|null}>, file_count: int, total_bytes: int, unlisted_count: int, download_urls_url: string, url_minutes: int, upload: array<string, int|string|null>|null}|null
      */
-    public function present(User $viewer, ClientRequest $request, RequestFileAudience $audience): ?array
+    public function present(User $viewer, ClientRequest $request, RequestFileAudience $audience, ?SharedProjectContext $share = null): ?array
     {
         $manifest = $this->manifest($viewer, $request, $audience);
 
         return $manifest === null ? null : [
             ...$manifest,
-            'download_urls_url' => RequestFileRoutes::downloadUrls($request, $audience),
+            'download_urls_url' => RequestFileRoutes::downloadUrls($request, $audience, $share),
             'url_minutes' => RequestFileLimits::fromConfig()->urlMinutes,
-            'upload' => $this->access->canUpload($viewer, $request, $audience) ? [
-                'declare_url' => RequestFileRoutes::declareUploads($request, $audience),
-                'complete_batch_url' => RequestFileRoutes::completeBatch($request, $audience),
-                'resume_url' => RequestFileRoutes::resumeUploads($request, $audience),
+            'upload' => $this->access->canUpload($viewer, $request, $audience) && $this->access->acceptsFiles($request, $audience) ? [
+                'declare_url' => RequestFileRoutes::declareUploads($request, $audience, $share),
+                'complete_batch_url' => RequestFileRoutes::completeBatch($request, $audience, $share),
+                'resume_url' => RequestFileRoutes::resumeUploads($request, $audience, $share),
                 ...(self::uploadLimits() ?? []),
             ] : null,
         ];
@@ -68,7 +69,7 @@ final class RequestFilesPanel
      *
      * @return array{uploads: list<array{id: string, batch_id: string, root_name: string|null, comment_id: string|null, relative_path: string, name: string, bytes: int, sha256: string|null, in_parts: bool, resumable_until: string|null, abort_url: string}>, unlisted_count: int}|null
      */
-    public function interruptedUploads(User $viewer, ClientRequest $request, RequestFileAudience $audience): ?array
+    public function interruptedUploads(User $viewer, ClientRequest $request, RequestFileAudience $audience, ?SharedProjectContext $share = null): ?array
     {
         if (! RequestFilesFeature::enabled() || ! $this->access->canUpload($viewer, $request, $audience)) {
             return null;
@@ -92,7 +93,7 @@ final class RequestFilesPanel
                 (string) $file->batch?->public_id,
                 $file->batch?->root_name,
                 is_string($comment) ? $comment : null,
-                RequestFileRoutes::upload($request, $audience, 'abort', $file->public_id),
+                RequestFileRoutes::upload($request, $audience, 'abort', $file->public_id, $share),
             );
         }
 

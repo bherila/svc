@@ -26,13 +26,14 @@ use LogicException;
  * @property int|null $author_user_id
  * @property string $author_name
  * @property RequestSide $author_side
+ * @property int|null $author_workspace_id the subcontractor's workspace; null for the host's team and the client
  * @property bool $is_internal
  * @property int $lock_version
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */
-#[Fillable(['workspace_id', 'client_request_id', 'body', 'author_user_id', 'author_name', 'author_side', 'is_internal'])]
-#[Hidden(['id', 'workspace_id', 'client_request_id', 'author_user_id'])]
+#[Fillable(['workspace_id', 'client_request_id', 'body', 'author_user_id', 'author_name', 'author_side', 'author_workspace_id', 'is_internal'])]
+#[Hidden(['id', 'workspace_id', 'client_request_id', 'author_user_id', 'author_workspace_id'])]
 class ClientRequestComment extends Model implements WorkspaceOwned
 {
     use BelongsToWorkspace, HasPublicId, IncrementsAgentRevision;
@@ -50,7 +51,7 @@ class ClientRequestComment extends Model implements WorkspaceOwned
     protected static function booted(): void
     {
         static::updating(function (self $comment): void {
-            if ($comment->isDirty(['public_id', 'workspace_id', 'client_request_id', 'author_user_id', 'author_name', 'author_side', 'is_internal'])) {
+            if ($comment->isDirty(['public_id', 'workspace_id', 'client_request_id', 'author_user_id', 'author_name', 'author_side', 'author_workspace_id', 'is_internal'])) {
                 throw new LogicException('A request comment\'s request, author and audience are fixed when it is posted.');
             }
         });

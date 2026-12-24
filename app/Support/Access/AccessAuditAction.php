@@ -35,6 +35,9 @@ enum AccessAuditAction: string
     /** A participant pointed (or stopped pointing) one of its own projects at the share. */
     case SharedProjectLinked = 'shared_project.linked';
     case SharedProjectUnlinked = 'shared_project.unlinked';
+    /** A host opened one client request to a participant, or to one person there. Recorded in the host and in the participant. */
+    case RequestAccessGranted = 'request.access_granted';
+    case RequestAccessRevoked = 'request.access_revoked';
 
     /** A provider workspace let a person or a workspace review one client's hours and expenses. */
     case ReviewerGranted = 'reviewer_grant.granted';

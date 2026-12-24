@@ -3,10 +3,14 @@
 namespace App\Http\Controllers\SharedProjects;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureClientRequestsEnabled;
 use App\Models\ClientProject;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Requests\RequestPages;
+use App\Services\Requests\SharedRequests;
 use App\Services\SharedProjects\SharedProjectAccess;
+use App\Services\SharedProjects\SharedProjectContext;
 use App\Services\SharedProjects\SharedProjectParticipations;
 use App\Services\SharedProjects\SharedProjectReadService;
 use Illuminate\Http\JsonResponse;
@@ -29,10 +33,14 @@ use Inertia\Response as InertiaResponse;
  */
 final class SharedProjectController extends Controller
 {
+    /** The query of an older page of the client requests: the number they come before. */
+    private const string REQUESTS_BEFORE = 'requests_before';
+
     public function __construct(
         private readonly SharedProjectAccess $access,
         private readonly SharedProjectReadService $reads,
         private readonly SharedProjectParticipations $participations,
+        private readonly SharedRequests $requests,
     ) {}
 
     public function index(Request $request, Workspace $workspace): InertiaResponse
@@ -49,6 +57,8 @@ final class SharedProjectController extends Controller
         $context = $this->access->resolve($user, $workspace, $sharedProject);
         abort_if($context === null, 404);
         abort_unless($context->viewer->canViewProject(), 404);
+        $input = $request->validate([self::REQUESTS_BEFORE => ['sometimes', 'integer', 'min:1', 'max:'.RequestPages::CURSOR_MAX]]);
+        $before = isset($input[self::REQUESTS_BEFORE]) ? (int) $input[self::REQUESTS_BEFORE] : null;
 
         $project = $this->reads->project($context, $user);
         $tasks = $this->reads->tasks($context, $user);
@@ -88,7 +98,27 @@ final class SharedProjectController extends Controller
                 'host_project' => $context->isHost() ? route('clients.project', [$workspace, $context->project->clientCompany, $context->project], absolute: false) : null,
             ],
             'local_project_options' => $localOptions,
+            'requests' => $context->isHost() || ! EnsureClientRequestsEnabled::enabled() ? null : $this->openRequests($user, $context, $before, $parameters),
         ]);
+    }
+
+    /**
+     * One page of the requests open to them, newest first, with the page's own
+     * address for the next and, past the first, for the newest.
+     *
+     * @param  array<int, mixed>  $parameters
+     * @return array{data: list<array<string, mixed>>, older_url: string|null, newest_url: string|null}
+     */
+    private function openRequests(User $user, SharedProjectContext $context, ?int $before, array $parameters): array
+    {
+        $page = $this->requests->list($user, $context, $before);
+        $url = static fn (array $query): string => route('shared-projects.show', [...$parameters, ...$query], absolute: false);
+
+        return [
+            'data' => $page['data'],
+            'older_url' => $page['next_cursor'] === null ? null : $url([self::REQUESTS_BEFORE => $page['next_cursor']]),
+            'newest_url' => $before === null ? null : $url([]),
+        ];
     }
 
     public function invite(Request $request, Workspace $workspace, string $sharedProject): JsonResponse

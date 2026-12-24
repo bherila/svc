@@ -10,6 +10,7 @@ use App\Services\Requests\Files\RequestFilePreview;
 use App\Services\Requests\Files\RequestFilesPanel;
 use App\Services\Requests\RequestFormLimits;
 use App\Services\Requests\RequestPages;
+use App\Services\Requests\RequestParticipants;
 use App\Services\Requests\RequestProposals;
 use App\Support\AgentApi\AgentApiScopes;
 use App\Support\Billing\ChargeCadence;
@@ -60,6 +61,9 @@ final class ClientRequestOperations
         'requests.comment' => ['requests.comments.store', '/workspaces/{workspace}/requests/{request}/comments', [201]],
         'requests.transition' => ['requests.transition', '/workspaces/{workspace}/requests/{request}/transition', [200]],
         'requests.proposal.draft' => ['requests.proposal.store', '/workspaces/{workspace}/requests/{request}/proposal', [201]],
+        'requests.participants.list' => ['requests.participants.index', '/workspaces/{workspace}/requests/{request}/participants', [200]],
+        'requests.participants.grant' => ['requests.participants.store', '/workspaces/{workspace}/requests/{request}/participants', [201]],
+        'requests.participants.revoke' => ['requests.participants.revoke', '/workspaces/{workspace}/requests/{request}/participants/{participant}/revoke', [200]],
         'requests.files.download_urls' => ['requests.files.download-urls', '/workspaces/{workspace}/requests/{request}/files/download-urls', [200]],
         'requests.files.upload.declare' => ['requests.uploads.store', '/workspaces/{workspace}/requests/{request}/uploads', [201]],
         'requests.files.upload.sign_parts' => ['requests.uploads.parts', '/workspaces/{workspace}/requests/{request}/uploads/{file}/parts', [200]],
@@ -81,6 +85,9 @@ final class ClientRequestOperations
         'requests.comment' => ['comment', 'Comment on client request', 'POST', 'ClientRequestCommentResponse', 'ClientRequestCommentRequest'],
         'requests.transition' => ['transition', 'Move client request', 'POST', 'ClientRequestResponse', 'ClientRequestTransitionRequest'],
         'requests.proposal.draft' => ['draftProposal', 'Draft a proposal from a client request', 'POST', 'ClientRequestResponse', 'ClientRequestProposalDraftRequest'],
+        'requests.participants.list' => ['participants', 'List subcontractors on client request', 'GET', 'ClientRequestParticipantsResponse', null],
+        'requests.participants.grant' => ['grantParticipant', 'Open client request to a subcontractor', 'POST', 'ClientRequestParticipantsResponse', 'ClientRequestParticipantGrantRequest'],
+        'requests.participants.revoke' => ['revokeParticipant', 'Close client request to a subcontractor', 'POST', 'ClientRequestParticipantsResponse', 'ClientRequestParticipantRevokeRequest'],
         'requests.files.download_urls' => ['downloadUrls', 'Get signed download URLs for request files', 'POST', 'RequestFileDownloadUrlsResponse', 'RequestFileDownloadUrlsRequest'],
         'requests.files.upload.declare' => ['declareUpload', 'Declare request file uploads', 'POST', 'RequestFileDeclarationResponse', 'RequestFileDeclarationRequest'],
         'requests.files.upload.sign_parts' => ['signParts', 'Sign request file upload parts', 'POST', 'RequestFilePartsResponse', 'RequestFilePartsRequest'],
@@ -94,8 +101,11 @@ final class ClientRequestOperations
     /** The operations that write a proposal: workspace managers only, behind the proposal write cutover as well. */
     public const array PROPOSAL_OPERATIONS = ['requests.proposal.draft'];
 
-    /** The operations only workspace managers are offered (the proposal writes, and the billing read that leads to one). */
-    public const array MANAGER_OPERATIONS = ['requests.proposal.draft', 'requests.work_destinations'];
+    /** The operations only workspace managers are offered (the proposal writes, the billing read that leads to one, and who else a request is open to). */
+    public const array MANAGER_OPERATIONS = ['requests.proposal.draft', 'requests.work_destinations', 'requests.participants.grant', 'requests.participants.revoke'];
+
+    /** The operations on the workspace side alone, which take no `side`. */
+    private const array WORKSPACE_ONLY = ['requests.options', 'requests.work_destinations', 'requests.participants.list', 'requests.participants.grant', 'requests.participants.revoke'];
 
     /** The file operations: request files must be on as well, and they read or write files. */
     public const array FILE_OPERATIONS = [
@@ -123,6 +133,9 @@ final class ClientRequestOperations
         'requests.transition' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::REQUESTS_READ],
         // It writes a proposal, so it needs the proposals grant as well.
         'requests.proposal.draft' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::REQUESTS_READ, AgentApiScopes::PROPOSALS_WRITE],
+        'requests.participants.list' => [AgentApiScopes::REQUESTS_READ],
+        'requests.participants.grant' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::REQUESTS_READ],
+        'requests.participants.revoke' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::REQUESTS_READ],
         'requests.files.download_urls' => [AgentApiScopes::REQUESTS_READ, AgentApiScopes::FILES_READ],
         'requests.files.upload.declare' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::FILES_WRITE],
         'requests.files.upload.sign_parts' => [AgentApiScopes::REQUESTS_WRITE, AgentApiScopes::FILES_WRITE],
@@ -137,7 +150,7 @@ final class ClientRequestOperations
     /** Whether the operation changes something (everything but the reads, the download URLs and an upload's status). */
     public static function writes(string $id): bool
     {
-        return ! in_array($id, ['requests.list', 'requests.get', 'requests.options', 'requests.work_destinations', 'requests.files.download_urls', 'requests.files.upload.status'], true);
+        return ! in_array($id, ['requests.list', 'requests.get', 'requests.options', 'requests.work_destinations', 'requests.participants.list', 'requests.files.download_urls', 'requests.files.upload.status'], true);
     }
 
     /** @return list<string> every component this family adds to the contract */
@@ -148,6 +161,7 @@ final class ClientRequestOperations
             'ClientRequestOptions', 'ClientRequestOptionsResponse', 'ClientRequestWorkDestinations', 'ClientRequestWorkDestinationsResponse', 'ClientRequestResponse', 'ClientRequestCommentResponse', 'ClientRequestListResponse',
             'ClientRequestCreateRequest', 'ClientRequestUpdateRequest', 'ClientRequestCommentRequest', 'ClientRequestTransitionRequest',
             'ClientRequestProposal', 'ClientRequestProposalDraftRequest',
+            'ClientRequestParticipantsResponse', 'ClientRequestParticipantGrantRequest', 'ClientRequestParticipantRevokeRequest',
             'RequestFileTransfer', 'RequestFile',
             'RequestFileDownloadUrlsRequest', 'RequestFileDownloadUrlsResponse',
             'RequestFileDeclarationRequest', 'RequestFileDeclarationResponse',
@@ -178,6 +192,9 @@ final class ClientRequestOperations
             'requests.options' => 'The workspace side only: the people this request may be assigned to (owners and admins, and members holding one of the client\'s projects) and the client\'s projects the caller reaches, by name, each with the id requests.update takes as assignee or project, and is_you marking the caller. Also the request\'s current assignee_id, project_id and version, and whether it is editable (open). These are the choices the request page\'s edit form offers, up to '.RequestPages::OPTION_LIMIT.' of each. A client contact is answered 404. '.$who.' '.$flag,
             'requests.work_destinations' => 'The workspace side only, and workspace managers only: where the request\'s work would go, as the web approve dialog shows it. For each of the client\'s projects the caller may put work on (up to '.RequestPages::OPTION_LIMIT.'), the agreement in force today that would bill work added to it, chosen by the rule that prices the project\'s time, and its terms in words (an hourly rate, the hours a retainer has left this month, or a fixed fee); covered says whether that agreement would pay for the work, and when it would not, not_covered says why (no agreement, a fixed fee, a retainer with no hours left) so a proposal is the way to agree it. Also whether the request may be approved now (approvable), the currency a proposal would be in, and whether one can be drafted (can_draft_proposal is false while the request\'s proposal is a draft or sent, and for a finished request, which must be reopened first). To approve onto a covered project, set it with requests.update, then approve with requests.transition on the version that update returned; otherwise draft a proposal with requests.proposal.draft. Read-only: nothing is billed or changed. A member who is not a manager is refused with 403 and a client contact answered 404. '.$who.' '.$flag,
             'requests.proposal.draft' => 'The workspace side only, and workspace managers only: start a draft proposal for the request\'s client, prefilled from the request (its title; a summary of its body, needed_by and budget_band), with the billing terms in items (each a description, quantity, unit_amount in minor units and cadence: one_time for a fixed fee, or monthly, quarterly, semi_annual or annual; one proposal may mix them), an optional currency (the client\'s, else the workspace\'s), hourly_rate_amount and valid_until. hourly_rate_amount is what an hour of time on this work costs; left out, it starts as the rate on the client\'s active retainer if there is one, so check proposal.hourly_rate_amount in the answer and send null for no rate. project, one of the client\'s projects the caller holds, proposes extra work on that project; left out, it is a new engagement. The request links the draft as its proposal, using its current version, and does not move yet: sending the proposal with proposals.send moves a request in triage to proposal_sent, and accepting it (proposals.accept, or the client signing it in the portal) approves the request, on the proposal\'s project when it names one. Accepting a new engagement creates a client project named after the proposal, visible to the client, and puts the new agreement and the request on it; a request that already has a project keeps it and no project is created. One proposal is out at a time: a request whose proposal is still a draft or sent is refused with 422, and one whose proposal was declined, was withdrawn (proposals.withdraw, which also discards a draft) or has expired takes a replacement. Answers with the request, whose proposal.totals_by_cadence is what the draft comes to for each cadence and proposal.web_url is the proposal\'s page. The proposal itself is read and sent with the proposal tools. '.$who.' '.$writeFlag.' Agent writes also need AGENT_API_PROPOSAL_WRITES_ENABLED.',
+            'requests.participants.list' => 'The workspace side only: the subcontractors the request is open to, by business and, when it was opened to one person there, their name, with the participant id requests.participants.revoke takes. Subcontractors are the businesses taking part in the request\'s project (shared_projects.*); a request on no project is open to none. For an owner or admin, can_manage is true and options lists the businesses the request can be opened to and the people there. A member who does not hold the request\'s project is answered 404. '.$who.' '.$flag,
+            'requests.participants.grant' => 'Only after the user explicitly confirms. The workspace side only, and workspace managers only: open the request to a subcontractor, a business taking part in the request\'s project: everyone in it (participant_workspace_id), or one person there (user_id too), both by the ids in options of requests.participants.list. They read the request, its conversation with the client and the files on it, and reply and send files into it; the client reads those with the subcontractor\'s name. They never see internal notes or files, the budget, the proposal or the client\'s name. It ends when it is revoked, when the business leaves the project, or when the request moves to another project. Refused with 422 when the request is on no project, the business does not take part in it, or they already have access. '.$who.' '.$writeFlag,
+            'requests.participants.revoke' => 'The workspace side only, and workspace managers only: close the request to one subcontractor, by the participant id from requests.participants.list. They stop reading it at once; what they wrote and sent stays on the request. One already closed is answered 404. '.$who.' '.$writeFlag,
             'requests.files.download_urls' => 'Signed GET URLs for up to 500 of a request\'s available files, named by id (from requests.get), each with its relative_path, bytes, sha256 when declared, media type and expires_at; ids the caller may not see, or not yet available, are listed in missing. Download each URL directly (curl -o "$relative_path" "$url") and recreate folders from relative_path. disposition inline asks for a browser view where the file type allows it; everything else is an attachment. '.$secrets.' '.$who.' '.$fileFlag,
             'requests.files.upload.declare' => 'Declare up to 1,000 files (a folder is files with relative paths; a larger one declares in pages) before sending any bytes: each relative_path (normalised; no .., no control characters; duplicates refused), its exact byte count and optional media type and sha256. comment attaches them to a comment the caller posted on this request (meta.comment.id of requests.comment). Checked against the size limit and the workspace\'s storage allowance. Each file answers with either upload, one signed PUT to send the whole file to (with exactly its headers), or multipart, its part size and count, whose part URLs requests.files.upload.sign_parts signs. Then finish the single-PUT files up to 100 at a time with requests.files.upload.complete_batch (complete_batch_url), and each multipart file with requests.files.upload.complete. Repeating the call with the same Idempotency-Key and body answers with the same files and fresh URLs for those still pending, which is how to refresh an expired PUT URL. '.$secrets.' '.$who.' '.$fileWriteFlag,
             'requests.files.upload.sign_parts' => 'Signed PUT URLs for up to 100 parts (numbered from 1) of a multipart upload the caller declared; ask for more as parts finish. Keep the ETag storage answers each PUT with, for completion. Only the uploader may sign. Safe to repeat. '.$secrets.' '.$who.' '.$fileWriteFlag,
@@ -221,6 +238,7 @@ final class ClientRequestOperations
             'ClientRequestResponse' => 'The request as the caller\'s side sees it',
             'ClientRequestOptionsResponse' => 'The assignees and projects the request may be given',
             'ClientRequestWorkDestinationsResponse' => 'Each project the work could go on, the agreement that would bill it and whether it would pay',
+            'ClientRequestParticipantsResponse' => 'Who the request is open to now',
             'RequestFileDownloadUrlsResponse' => 'Signed download URLs, and the ids that are missing',
             'RequestFileDeclarationResponse' => 'The declared files and how to send each',
             'RequestFilePartsResponse' => 'Signed part URLs',
@@ -243,7 +261,10 @@ final class ClientRequestOperations
             if (str_starts_with($id, 'requests.files.upload.') && ! in_array($id, ['requests.files.upload.declare', 'requests.files.upload.complete_batch', 'requests.files.upload.resume'], true)) {
                 $parameters[] = $filePath;
             }
-            if (! in_array($id, ['requests.options', 'requests.work_destinations'], true)) {
+            if ($id === 'requests.participants.revoke') {
+                $parameters[] = ['name' => 'participant', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'string', 'format' => 'uuid']];
+            }
+            if (! in_array($id, self::WORKSPACE_ONLY, true)) {
                 $parameters[] = $side;
             }
             if ($id === 'requests.list') {
@@ -362,6 +383,7 @@ final class ClientRequestOperations
             'ClientRequestSummary' => self::object($summary),
             'ClientRequestComment' => self::object([
                 'id' => $uuid, 'author_name' => $text, 'author_side' => $side, 'body' => $text,
+                'author_workspace_name' => [...$nullableText, 'description' => 'The subcontractor\'s business, for a comment one wrote; null for everyone else, and always on the client\'s side.'],
                 'internal' => ['type' => 'boolean'], 'created_at' => $instant,
             ]),
             'ClientRequestFiles' => self::object([
@@ -456,6 +478,21 @@ final class ClientRequestOperations
                 'data' => $ref('ClientRequest'),
                 'meta' => self::object(['comment' => self::object(['id' => $uuid])]),
             ]),
+            'ClientRequestParticipantsResponse' => self::object(['data' => self::object([
+                'can_manage' => ['type' => 'boolean'],
+                'participants' => ['type' => 'array', 'maxItems' => RequestParticipants::LISTED, 'items' => self::object([
+                    'id' => $uuid, 'workspace_name' => $text, 'person_name' => [...$nullableText, 'description' => 'Null when everyone in the business has access.'], 'granted_at' => $instant,
+                ])],
+                'options' => ['type' => 'array', 'items' => self::object([
+                    'participant_workspace_id' => $uuid, 'workspace_name' => $text,
+                    'people' => ['type' => 'array', 'items' => self::object(['user_id' => $uuid, 'name' => $text])],
+                ])],
+            ])]),
+            'ClientRequestParticipantGrantRequest' => self::request([
+                'participant_workspace_id' => $uuid,
+                'user_id' => ['type' => ['string', 'null'], 'format' => 'uuid', 'description' => 'One person there; left out or null, everyone in the business.'],
+            ], ['participant_workspace_id']),
+            'ClientRequestParticipantRevokeRequest' => ['type' => 'object', 'additionalProperties' => false, 'description' => 'No fields: revoking needs only the participant in the path.', 'properties' => new \stdClass],
             'ClientRequestListResponse' => self::object([
                 'data' => ['type' => 'array', 'maxItems' => ClientRequestApi::PAGE_SIZE, 'items' => $ref('ClientRequestSummary')],
                 'next_cursor' => ['type' => ['integer', 'null'], 'minimum' => 1],

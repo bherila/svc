@@ -153,6 +153,7 @@ function hostProps(
             link: null,
             host_project: '/workspaces/w/clients/c/projects/p',
         },
+        requests: null,
         local_project_options: [],
         ...overrides,
     };
@@ -186,6 +187,7 @@ function participantProps(): SharedProjectShowProps {
             link: '/workspaces/w/shared-projects/p/local-project',
             host_project: null,
         },
+        requests: null,
         local_project_options: [
             { id: 'local-1', name: 'Our own project' },
             { id: 'local-2', name: 'Another own project' },

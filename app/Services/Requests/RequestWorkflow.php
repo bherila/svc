@@ -49,6 +49,7 @@ final class RequestWorkflow
     public function __construct(
         private readonly WorkspaceClock $clock = new WorkspaceClock,
         private readonly ProposalExpiry $expiry = new ProposalExpiry,
+        private readonly RequestGrants $grants = new RequestGrants,
     ) {}
 
     /** A new request for the company, numbered in its workspace's sequence. */
@@ -97,6 +98,7 @@ final class RequestWorkflow
 
             $locked->fill($details->attributes());
             $changedDetails = $locked->isDirty();
+            $movedProject = $locked->isDirty('client_project_id');
 
             $assigneeChanged = $assignment->changes && $locked->assignee_user_id !== $assignment->assignee?->id;
             if ($assigneeChanged) {
@@ -109,6 +111,10 @@ final class RequestWorkflow
 
             $locked->save();
 
+            // A subcontractor was given it under the project it has now left.
+            if ($movedProject) {
+                $this->grants->endForRequest($locked, $actor->user);
+            }
             if ($changedDetails) {
                 $this->record($locked, $actor, RequestEventType::Updated, null, null);
             }
@@ -192,7 +198,7 @@ final class RequestWorkflow
         if ($body === '') {
             throw ValidationException::withMessages(['body' => 'Write a message first.']);
         }
-        if ($internal && $actor->side !== RequestSide::Workspace) {
+        if ($internal && ($actor->side !== RequestSide::Workspace || $actor->participant !== null)) {
             throw ValidationException::withMessages(['internal' => 'Only the team can write internal notes.']);
         }
 
@@ -201,6 +207,9 @@ final class RequestWorkflow
 
             if ($actor->side === RequestSide::Client && $locked->status->isFinished()) {
                 throw ValidationException::withMessages(['body' => 'This request is finished. Start a new request instead.']);
+            }
+            if ($actor->participant !== null && $locked->status->isFinished()) {
+                throw ValidationException::withMessages(['body' => 'This request is finished, so its conversation is closed.']);
             }
 
             $comment = $this->postComment($locked, $actor, $body, $internal);
@@ -317,8 +326,12 @@ final class RequestWorkflow
         } elseif ($proposal->client_project_id === null) {
             $locked->client_project_id ??= $workProjectId;
         }
+        $movedProject = $locked->isDirty('client_project_id');
         if ($locked->isDirty()) {
             $locked->save();
+        }
+        if ($movedProject) {
+            $this->grants->endForRequest($locked, $signer);
         }
 
         $this->recordAs($locked, $signer, $signerName, RequestSide::Client,
@@ -487,6 +500,7 @@ final class RequestWorkflow
             'author_user_id' => $actor->user->id,
             'author_name' => $actor->name(),
             'author_side' => $actor->side->value,
+            'author_workspace_id' => $actor->participant?->id,
             'is_internal' => $internal,
         ]);
     }

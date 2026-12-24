@@ -25,6 +25,7 @@ use App\Services\Mcp\AgentMcpReadTools;
 use App\Services\Mcp\AgentMcpRequestTools;
 use App\Services\Mcp\AgentMcpRevenueTools;
 use App\Services\Mcp\AgentMcpSharedProjectTools;
+use App\Services\Mcp\AgentMcpSharedRequestTools;
 use App\Services\Mcp\AgentMcpSquareCoveredPaymentTools;
 use App\Services\Mcp\AgentMcpSquareLinkTools;
 use App\Services\Mcp\AgentMcpSquareMirrorTools;
@@ -88,6 +89,7 @@ final class AgentOperationCatalog
         ...RevenueOperations::ROUTES,
         ...ServicePackageOperations::ROUTES,
         ...ClientRequestOperations::ROUTES,
+        ...SharedRequestOperations::ROUTES,
         'collaboration.topics.list' => ['collaboration.topics.index', '/workspaces/{workspace}/clients/{client}/collaboration/topics', [200]],
         'collaboration.topics.get' => ['collaboration.topics.show', '/workspaces/{workspace}/clients/{client}/collaboration/topics/{topic}', [200]],
         'collaboration.topics.create' => ['collaboration.topics.store', '/workspaces/{workspace}/clients/{client}/collaboration/topics', [201]],
@@ -319,7 +321,7 @@ final class AgentOperationCatalog
     private function build(bool $servicePackages): OperationRegistry
     {
         $registry = new OperationRegistry;
-        $registry->register(...$this->tools(), ...$this->taskOrganizationTools(), ...$this->taskPlanningTools(), ...$this->attachmentSharingTools(), ...$this->restOnly(), ...$this->resourcesAndPrompts(), ...$this->square(), ...$this->squareMirror(), ...$this->finance(), ...$this->revenueTools(), ...$this->sharedProjectTools(), ...$this->submissionTools(), ...$this->requestTools(), ...$this->toolsetTools());
+        $registry->register(...$this->tools(), ...$this->taskOrganizationTools(), ...$this->taskPlanningTools(), ...$this->attachmentSharingTools(), ...$this->restOnly(), ...$this->resourcesAndPrompts(), ...$this->square(), ...$this->squareMirror(), ...$this->finance(), ...$this->revenueTools(), ...$this->sharedProjectTools(), ...$this->submissionTools(), ...$this->requestTools(), ...$this->sharedRequestTools(), ...$this->toolsetTools());
         // Service packages exist only while their product switch is on (API-6, X-1):
         // switched off, no route, tool or document path of theirs is registered.
         if ($servicePackages) {
@@ -2120,6 +2122,30 @@ final class AgentOperationCatalog
         return $operations;
     }
 
+    /**
+     * A subcontractor's side of the requests opened to them, under the shared
+     * project (docs/client-requests.md, "Subcontractors"). The same switches
+     * and cutovers as the client request tools above.
+     *
+     * @return list<Operation>
+     */
+    private function sharedRequestTools(): array
+    {
+        $operations = [];
+        foreach (SharedRequestOperations::DEFINITIONS as $id => [$handler, $title, , $response, $request]) {
+            $write = SharedRequestOperations::writes($id);
+            $files = SharedRequestOperations::isFileOperation($id);
+            $operations[] = $this->tool($id, $title, self::documented($id), [AgentMcpSharedRequestTools::class, $handler],
+                $write ? Effect::LocalWrite : Effect::Read, true, $write ? 'mcp.write' : 'mcp.read',
+                cutovers: $write ? [AgentDeploymentFlags::REQUESTS, ...($files ? [AgentDeploymentFlags::FILES] : [])] : [],
+                input: $request !== null ? SchemaRef::openApi($request) : null,
+                output: SchemaRef::openApi($response),
+                availability: [AgentDeploymentFlags::CLIENT_REQUESTS, ...($files ? [AgentDeploymentFlags::REQUEST_FILES] : [])]);
+        }
+
+        return $operations;
+    }
+
     private static function documented(string $id): string
     {
         $description = AgentRestDocumentation::operations()[$id]['description'] ?? null;
@@ -2466,6 +2492,10 @@ final class AgentOperationCatalog
         }
         if (isset(ClientRequestOperations::ROUTES[$id])) {
             return ClientRequestOperations::requestSchema($id);
+        }
+        if (isset(SharedRequestOperations::ROUTES[$id])) {
+            // @infection-ignore-all The checked document, which the lookup below reads, is generated from this declaration, so the two differ only while a new operation is not in it yet.
+            return SharedRequestOperations::requestSchema($id);
         }
 
         return AgentApiResponseSchemaCatalog::requestForOperation($id);
