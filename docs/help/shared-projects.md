@@ -26,7 +26,7 @@ Everyone who can see a task can read its comments and add their own. A comment w
 
 ## Client requests
 
-The host can open one of the client's [requests](help:requests) on the project to a partner, or to one person there. You are emailed a link, and it appears under **Client requests** on the shared project's page. Open it to read what the client asked, the conversation and the files, to reply, and to add files of your own. The client and the host both read what you write there.
+The host can open one of the client's [requests](help:requests) on the project to a partner, or to one person there. The person, or your business's owners and admins, gets an email with a link, and it appears under **Client requests** on the shared project's page. Open it to read what the client asked, the conversation and the files, to reply, and to add files of your own. The client and the host both read what you write there.
 
 You do not see the client's budget, the host's internal notes or its proposal. The host can close the request to you again, and leaving the project closes it too.
 

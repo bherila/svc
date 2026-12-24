@@ -43,7 +43,7 @@ final class RequestNotifier
     {
         $this->afterCommit('submitted', $request, function () use ($request, $actor): void {
             $client = $request->clientCompany->name;
-            $this->send($this->recipients->team($request, $actor->user->id), new RequestNoticeMail(
+            $this->send($this->recipients->team($request, [$actor->user->id]), new RequestNoticeMail(
                 self::subject("New request from {$client}", $request),
                 Str::squish($request->title),
                 ($actor->side === RequestSide::Client ? "{$actor->name()} at {$client} sent this request" : "{$actor->name()} logged this request for {$client}")
@@ -63,18 +63,22 @@ final class RequestNotifier
 
         $this->afterCommit('commented', $request, function () use ($request, $actor, $comment, $asks): void {
             $quote = self::quote($comment->body);
+            $told = [$actor->user->id];
             if ($actor->side === RequestSide::Client || $actor->participant !== null) {
                 $from = $actor->participant === null ? $request->clientCompany->name : $actor->participant->name;
-                $this->send($this->recipients->team($request, $actor->user->id), new RequestNoticeMail(
+                $team = $this->recipients->team($request, $told);
+                $this->send($team, new RequestNoticeMail(
                     self::subject("New reply from {$from}", $request),
                     Str::squish($request->title),
                     "{$actor->name()} at {$from} wrote on {$request->reference()}:",
                     $quote,
                     self::teamUrl($request),
                 ));
+                // A subcontractor's reply goes to both sides; somebody on both gets the team's copy.
+                array_push($told, ...array_column($team, 'id'));
             }
             if ($actor->side === RequestSide::Workspace) {
-                $this->send($this->recipients->followers($request, $actor->user->id), new RequestNoticeMail(
+                $this->send($this->recipients->followers($request, $told), new RequestNoticeMail(
                     self::subject($asks ? "{$request->workspace->name} has a question" : 'New reply', $request),
                     Str::squish($request->title),
                     $asks
@@ -91,7 +95,7 @@ final class RequestNotifier
     public function proposalSent(ClientRequest $request, ClientProposal $proposal, ?User $sender): void
     {
         $this->afterCommit('proposal_sent', $request, function () use ($request, $proposal, $sender): void {
-            $this->send($this->recipients->proposalReaders($request, $proposal, $sender?->id), new RequestNoticeMail(
+            $this->send($this->recipients->proposalReaders($request, $proposal, $sender === null ? [] : [$sender->id]), new RequestNoticeMail(
                 self::subject("{$request->workspace->name} sent a proposal", $request),
                 Str::squish($request->title),
                 "{$request->workspace->name} sent a proposal for {$request->reference()}. Open the request to read it.",
@@ -107,7 +111,7 @@ final class RequestNotifier
         $this->afterCommit('granted', $request, function () use ($request, $grant, $actor): void {
             $participant = $grant->participation->participantWorkspace;
             $project = $grant->participation->project;
-            $this->send($this->recipients->granted($grant, $participant, $actor->id), new RequestNoticeMail(
+            $this->send($this->recipients->granted($request, $grant, $participant, [$actor->id]), new RequestNoticeMail(
                 self::subject("{$request->workspace->name} opened a request to you", $request),
                 Str::squish($request->title),
                 "{$request->workspace->name} opened {$request->reference()} on {$project->name} to "

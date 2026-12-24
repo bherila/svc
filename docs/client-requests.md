@@ -372,8 +372,12 @@ address, and never undoes the change.
 - **The client's followers** are the contact who submitted the request and every
   contact who has commented on it, while they are still a contact who may see
   it. A request the team logged has none until a contact writes in it.
-- Whoever did it is not emailed. Each person gets their own copy, at most
-  `RequestRecipients::MAX` of them.
+- Whoever did it is not emailed. Each person gets one copy of their own: on a
+  subcontractor's reply, somebody on both sides gets the team's. Each side is
+  at most `RequestRecipients::MAX` people, counted after those who may not be
+  told are left out.
+- A subcontractor is emailed only if the request is still open to them when the
+  email is prepared.
 - An internal note emails nobody, nor does a move with no message or a decline.
 - An email quotes up to 1,000 characters of what was written and links to the
   request in the reader's own part of SVC. It never carries the budget or a

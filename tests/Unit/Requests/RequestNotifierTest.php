@@ -10,6 +10,7 @@ use App\Models\ClientProposal;
 use App\Models\ClientRequest;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Models\WorkspaceMembership;
 use App\Services\Engagement\ProposalWorkflow;
 use App\Services\Requests\RequestActor;
 use App\Services\Requests\RequestNotifier;
@@ -380,6 +381,67 @@ final class RequestNotifierTest extends TestCase
             $request->comments()->create(['workspace_id' => $this->host->id, 'body' => 'Hi', 'author_user_id' => $this->requestContact($this->company, "c{$i}")->id, 'author_name' => 'C', 'author_side' => 'client', 'is_internal' => false]);
         }
         $this->assertCount(25, $this->mailedBy(fn () => $this->say($request, RequestActor::workspace($this->owner))));
+    }
+
+    public function test_somebody_on_both_sides_gets_one_copy_of_a_subcontractors_reply(): void
+    {
+        $request = $this->request();
+        $this->company->portalUsers()->attach($this->owner->id, ['role' => 'viewer', 'access_scope' => 'company']);
+        $this->say($request, RequestActor::client($this->owner), 'As a contact.');
+
+        $sent = $this->mailedBy(fn () => $this->say($request, RequestActor::subcontractor($this->world['aOwner'], $this->world['a']), 'I can do that.'));
+
+        // mailedBy refuses a second copy to one address. Theirs is the team's.
+        $this->assertSame([$this->owner->email, $this->admin->email, $this->contact->email], array_keys($sent));
+        $this->assertSame($this->teamUrl($request), $sent[$this->owner->email]->requestUrl);
+
+        // From either side, they are not told what they wrote themselves.
+        $this->assertSame([$this->contact->email], array_keys($this->mailedBy(fn () => $this->say($request, RequestActor::workspace($this->owner)))));
+        $this->assertSame([$this->admin->email], array_keys($this->mailedBy(fn () => $this->say($request, RequestActor::client($this->owner), 'Again.'))));
+    }
+
+    public function test_a_grant_that_ended_before_its_email_is_prepared_tells_nobody(): void
+    {
+        $request = $this->request();
+        $grants = app(RequestParticipants::class);
+        ['a' => $a, 'aOwner' => $alma, 'b' => $b, 'bOwner' => $boris] = $this->world;
+
+        // Taken back before the commit the email waits for.
+        $this->assertSame([], $this->mailedBy(fn () => DB::transaction(function () use ($grants, $request, $a): void {
+            $grant = $grants->grant($this->owner, $this->host, $request, $a->public_id, null);
+            $grants->revoke($this->owner, $this->host, $request, $grant->public_id);
+        })));
+
+        // Or the person it names has left the business by then.
+        $this->assertSame([], $this->mailedBy(fn () => DB::transaction(function () use ($grants, $request, $b, $boris): void {
+            $grants->grant($this->owner, $this->host, $request, $b->public_id, $boris->public_id);
+            WorkspaceMembership::query()->where('workspace_id', $b->id)->where('user_id', $boris->id)->delete();
+        })));
+
+        // Another grant that still opens it to them is enough, and to them only.
+        $grants->grant($this->owner, $this->host, $request, $a->public_id, $alma->public_id);
+        $sent = $this->mailedBy(fn () => DB::transaction(function () use ($grants, $request, $a): void {
+            $whole = $grants->grant($this->owner, $this->host, $request, $a->public_id, null);
+            $grants->revoke($this->owner, $this->host, $request, $whole->public_id);
+        }));
+        $this->assertSame([$alma->email], array_keys($sent));
+
+        // Whoever opens it to a business they also run is not told so.
+        WorkspaceMembership::query()->create(['workspace_id' => $b->id, 'user_id' => $this->owner->id, 'role' => 'admin']);
+        $this->assertSame([], $this->mailedBy(fn () => $grants->grant($this->owner, $this->host, $request, $b->public_id, $this->owner->public_id)));
+    }
+
+    public function test_nobody_who_may_not_be_told_takes_a_place(): void
+    {
+        $request = $this->request();
+        $elsewhere = ClientProject::query()->create(['workspace_id' => $this->host->id, 'client_company_id' => $this->company->id, 'name' => 'Elsewhere', 'is_visible_to_client' => true]);
+        foreach (range(0, RequestRecipients::MAX) as $i) {
+            // Everyone but the last follows a request they can no longer see.
+            $last = $this->requestContact($this->company, "f{$i}", $i === RequestRecipients::MAX ? null : $elsewhere);
+            $request->comments()->create(['workspace_id' => $this->host->id, 'body' => 'Hi', 'author_user_id' => $last->id, 'author_name' => 'C', 'author_side' => 'client', 'is_internal' => false]);
+        }
+
+        $this->assertSame([$this->contact->email, $last->email], array_keys($this->mailedBy(fn () => $this->say($request, RequestActor::workspace($this->owner)))));
     }
 
     public function test_the_email_quotes_what_was_written_as_text_and_links_to_the_request(): void
