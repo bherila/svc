@@ -1,17 +1,8 @@
-import { appendFileSync } from 'node:fs'
-import process from 'node:process'
-import { pathToFileURL } from 'node:url'
+// Shared CI check for manually dispatched operator workflows: a commit counts as verified only when
+// its newest push run on main has a successful aggregate job for that exact commit.
 
 const shaPattern = /^[a-f0-9]{40}$/
 const repositoryPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
-
-export function validateRequest(env) {
-  if (env.GITHUB_EVENT_NAME !== 'workflow_dispatch' || env.GITHUB_REF !== 'refs/heads/main'
-    || env.PILOT_DEPLOY !== 'true' || !shaPattern.test(env.PILOT_OPERATOR_SHA ?? '')
-    || env.PILOT_OPERATOR_SHA !== env.GITHUB_SHA || !repositoryPattern.test(env.GITHUB_REPOSITORY ?? '')) {
-    throw new Error('Pilot deployment requires an explicit dispatch of the exact reviewed main SHA.')
-  }
-}
 
 function completePage(value, key, maximum) {
   if (!Number.isSafeInteger(value?.total_count) || value.total_count < 0 || value.total_count > maximum
@@ -83,19 +74,6 @@ throw new Error('CI job pagination is incomplete.')
   return sha
 }
 
-export async function verifyOperator(env, get) {
-  validateRequest(env)
-
-  return verifySource({ repository: env.GITHUB_REPOSITORY, sha: env.PILOT_OPERATOR_SHA,
-    gateName: env.PILOT_CI_GATE ?? 'Run Tests', workflow: env.PILOT_CI_WORKFLOW ?? 'ci.yml', currentMain: true }, get)
-}
-
-export async function verifyIdentity(env, get) {
-  validateRequest(env)
-
-  return verifySource({ repository: env.PILOT_IDENTITY_REPOSITORY, sha: env.PILOT_APPLICATION_SHA, gateName: 'ci', currentMain: false }, get)
-}
-
 export function apiClient(token) {
   if (!token) {
 throw new Error('A read-only GitHub API token is required.')
@@ -112,21 +90,5 @@ throw new Error(`GitHub CI verification failed with HTTP ${response.status}.`)
 }
 
     return response.json()
-  }
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try {
-    const verify = process.argv[2] === 'identity' ? verifyIdentity : verifyOperator
-    const sha = await verify(process.env, apiClient(process.env.GH_TOKEN))
-
-    if (process.env.GITHUB_OUTPUT) {
-appendFileSync(process.env.GITHUB_OUTPUT, `sha=${sha}\n`)
-}
-
-    console.log('Pinned main-source CI gate verified.')
-  } catch (error) {
-    console.error(`::error::${error.message}`)
-    process.exitCode = 1
   }
 }

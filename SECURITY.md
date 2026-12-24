@@ -70,8 +70,8 @@ grants only to verified addresses.
 
 ## Security assumption: only `main` deploys, because the repository settings say so
 
-`tests.yml` (production, Environment `web1`), `deployment-diagnostic.yml` (`web1`),
-`pilot-deploy.yml` (`pilot`) and `staging-deploy.yml` (`staging`) each run their credentialed
+`tests.yml` (production, Environment `web1`), `deployment-diagnostic.yml` (`web1`)
+and `staging-deploy.yml` (`staging`) each run their credentialed
 job only for `refs/heads/main`, and `WorkflowCredentialCensusTest` keeps every credentialed job
 that way. But workflow files belong to the branch: anyone who can push a branch can edit that
 branch's copy, and no test can see it. The control is a repository setting: each of those

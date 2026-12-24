@@ -1,12 +1,12 @@
 // Staging gate: only main deploys to staging. The run must be a manual dispatch from main, and the
 // commit it deploys (the dispatched main head, or an explicit full SHA) must be on main - equal to
 // or an ancestor of the current main head - with a successful `ci` aggregate job in a main push run
-// of tests.yml. Pull request heads, branches and fork runs are refused. The CI check is the pilot's.
+// of tests.yml. Pull request heads, branches and fork runs are refused. The CI check is ../ci-gate.mjs.
 import { appendFileSync } from 'node:fs'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 
-import { apiClient, verifySource } from '../pilot/gate.mjs'
+import { apiClient, verifySource } from '../ci-gate.mjs'
 
 const shaPattern = /^[a-f0-9]{40}$/
 const repositoryPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/

@@ -11,7 +11,7 @@
 # the preflight step and prints exactly what is missing.
 #
 # ISOLATION. This workflow reads only vars.STAGING_* and secrets.STAGING_* of the "staging"
-# environment. It never references a production or pilot secret or variable, uses its own
+# environment. It never references a production secret or variable, uses its own
 # deploy directory, env file, database, APP_KEY, Stripe TEST keys and OAuth client, and it runs no
 # production data command. Limit the environment's deployment branches to main, and add required
 # reviewers, in GitHub settings to control who can start it.

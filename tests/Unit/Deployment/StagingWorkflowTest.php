@@ -21,7 +21,7 @@ final class StagingWorkflowTest extends TestCase
         $this->assertNotEmpty($secrets[1]);
         $this->assertNotEmpty($vars[1]);
         foreach ([...$secrets[1], ...$vars[1]] as $name) {
-            $this->assertStringStartsWith('STAGING_', $name, 'Staging must never read a production, pilot or shared setting.');
+            $this->assertStringStartsWith('STAGING_', $name, 'Staging must never read a production or shared setting.');
         }
         foreach (['SSH_HOST', 'ATOMIC_DEPLOY', 'PILOT_', 'svc.bherila.net', 'svc-laravel', 'secrets.GITHUB_TOKEN', 'web1'] as $production) {
             $this->assertStringNotContainsString($production, str_replace('STAGING_SSH_HOST', '', $text), $production);
