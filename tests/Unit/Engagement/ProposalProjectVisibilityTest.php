@@ -158,6 +158,10 @@ final class ProposalProjectVisibilityTest extends TestCase
 
         foreach ([[$this->owner, $quoted], [$this->member($this->held), []]] as [$reader, $expected]) {
             $timeline = $this->actingAs($reader, 'web')->get(route('requests.show', [$this->workspace, $this->company, $request]))->assertOk()->viewData('page')['props']['timeline'];
+            $this->assertSame(
+                ClientRequestEvent::query()->where('client_request_id', $request->id)->orderBy('id')->pluck('public_id')->all(),
+                array_column($timeline, 'id'),
+            );
             $history = implode("\n", array_column($timeline, 'summary'));
 
             foreach ($quoted as $detail) {

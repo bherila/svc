@@ -124,6 +124,7 @@ final class DisputeIssueRaceTest extends TestCase
             @unlink($paused);
             @unlink($release);
             @unlink($session);
+            @unlink($session.'.tmp');
             DB::setDefaultConnection($original);
             Schema::clearResolvedInstance('db.schema');
         }
