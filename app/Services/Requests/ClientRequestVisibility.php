@@ -133,9 +133,10 @@ final class ClientRequestVisibility
 
     /**
      * Whether the request is open to this person through any workspace they
-     * belong to that takes part in its project today.
+     * belong to that takes part in its project today, or through the one
+     * participation given.
      */
-    public function contributes(User $user, ClientRequest $request): bool
+    public function contributes(User $user, ClientRequest $request, ?int $participationId = null): bool
     {
         return $request->client_project_id !== null && $this->grantsHeldBy($user)
             ->where('client_request_participants.workspace_id', $request->workspace_id)
@@ -144,6 +145,7 @@ final class ClientRequestVisibility
                 ->where('host_workspace_id', $request->workspace_id)
                 ->where('client_project_id', $request->client_project_id)
                 ->whereNotNull('active_marker')
+                ->when($participationId !== null, fn (Builder $one) => $one->whereKey($participationId))
                 ->whereIn('participant_workspace_id', WorkspaceMembership::query()
                     ->where('user_id', $user->id)->whereIn('role', StaffRole::cases())->select('workspace_id'))
                 ->select('id'))

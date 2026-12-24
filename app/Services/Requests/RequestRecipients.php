@@ -84,8 +84,8 @@ final class RequestRecipients
     /**
      * Who a grant opened the request to: the person it names, or the owners
      * and admins of the business when it names none. Only while the request is
-     * open to them: the grant, or their place in the business, may have ended
-     * since it was given.
+     * open to them through that business, whose page the email links to: the
+     * grant, or their place there, may have ended since it was given.
      *
      * @param  list<int>  $except
      * @return list<User>
@@ -93,7 +93,7 @@ final class RequestRecipients
     public function granted(ClientRequest $request, ClientRequestParticipant $grant, Workspace $participant, array $except): array
     {
         return $this->first($grant->user_id === null ? $this->managers($participant) : User::query()->whereKey($grant->user_id), $except,
-            fn (User $person): bool => $this->visibility->contributes($person, $request));
+            fn (User $person): bool => $this->visibility->contributes($person, $request, $grant->participation_id));
     }
 
     /**

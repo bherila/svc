@@ -8,6 +8,7 @@ use App\Models\ClientCompanyMembership;
 use App\Models\ClientProject;
 use App\Models\ClientProposal;
 use App\Models\ClientRequest;
+use App\Models\ClientRequestParticipant;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceMembership;
@@ -418,7 +419,19 @@ final class RequestNotifierTest extends TestCase
             WorkspaceMembership::query()->where('workspace_id', $b->id)->where('user_id', $boris->id)->delete();
         })));
 
-        // Another grant that still opens it to them is enough, and to them only.
+        // Even if another business still opens it to them: the email links to this one's page.
+        $other = $grants->grant($this->owner, $this->host, $request, $a->public_id, null);
+        WorkspaceMembership::query()->create(['workspace_id' => $a->id, 'user_id' => $boris->id, 'role' => 'admin']);
+        WorkspaceMembership::query()->create(['workspace_id' => $b->id, 'user_id' => $boris->id, 'role' => 'admin']);
+        $this->assertSame([], $this->mailedBy(fn () => DB::transaction(function () use ($grants, $request, $b, $boris): void {
+            $active = ClientRequestParticipant::query()->where('client_request_id', $request->id)->whereNotNull('active_marker')->where('user_id', $boris->id)->firstOrFail();
+            $grants->revoke($this->owner, $this->host, $request, $active->public_id);
+            $grants->grant($this->owner, $this->host, $request, $b->public_id, $boris->public_id);
+            WorkspaceMembership::query()->where('workspace_id', $b->id)->where('user_id', $boris->id)->delete();
+        })));
+        $grants->revoke($this->owner, $this->host, $request, $other->public_id);
+
+        // Another grant to the same business that still opens it to them is enough, and to them only.
         $grants->grant($this->owner, $this->host, $request, $a->public_id, $alma->public_id);
         $sent = $this->mailedBy(fn () => DB::transaction(function () use ($grants, $request, $a): void {
             $whole = $grants->grant($this->owner, $this->host, $request, $a->public_id, null);

@@ -376,8 +376,8 @@ address, and never undoes the change.
   subcontractor's reply, somebody on both sides gets the team's. Each side is
   at most `RequestRecipients::MAX` people, counted after those who may not be
   told are left out.
-- A subcontractor is emailed only if the request is still open to them when the
-  email is prepared.
+- A subcontractor is emailed only if the request is still open to them, through
+  the business it was opened to, when the email is prepared.
 - An internal note emails nobody, nor does a move with no message or a decline.
 - An email quotes up to 1,000 characters of what was written and links to the
   request in the reader's own part of SVC. It never carries the budget or a
