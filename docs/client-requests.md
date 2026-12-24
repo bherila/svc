@@ -275,6 +275,7 @@ granted/revoked by and at. See *Subcontractors*.
 (encrypted), `media_type`, `bytes`, `object_key`, `etag`, `sha256?`,
 `state` (`pending|uploading|available|failed|deleted`),
 `multipart_upload_id?` (encrypted), `part_size?`, `uploaded_by_user_id`,
+`uploader_workspace_id?` (the subcontractor's workspace it was uploaded from),
 `completed_at?`, `lock_version`.
 
 **`client_request_upload_batches`** — `root_name` (the folder the client
@@ -343,7 +344,11 @@ write.
 **Files** use the one upload and download protocol below. `RequestFileEndpoints`
 serves all three audiences, and `RequestFileRoutes` writes every URL in an
 answer for the door it came through, so a subcontractor's upload never points at
-the host's addresses.
+the host's addresses. An upload records the business it was started from
+(`client_request_files.uploader_workspace_id`), and only from there can its
+uploader sign, resume, complete, check or abort it, so somebody who works for two
+businesses on the project keeps each one's uploads apart. In the same way, files
+can be attached to a comment only from the business it was written from.
 
 **Isolation tests** (`SubcontractorRequestsTest`) call every address with no
 grant, a colleague's grant, another business's grant, a revoked one and an ended

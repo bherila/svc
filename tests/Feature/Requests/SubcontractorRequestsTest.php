@@ -13,10 +13,12 @@ use App\Models\ClientRequestFile;
 use App\Models\ClientRequestParticipant;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Models\WorkspaceMembership;
 use App\Services\Mcp\AgentMcpRequestTools;
 use App\Services\Mcp\AgentMcpSharedRequestTools;
 use App\Services\Requests\Files\RequestFileEndpoints;
 use App\Services\Requests\RequestActor;
+use App\Services\Requests\RequestParticipants;
 use App\Services\Requests\RequestWorkflow;
 use App\Services\Requests\SharedRequests;
 use App\Services\SharedProjects\SharedProjectParticipations;
@@ -302,6 +304,34 @@ final class SubcontractorRequestsTest extends TestCase
         $this->requestApi($this->alma, 'POST', $this->sharedUrl('/uploads/complete'), ['files' => [$dropped['id']]])->assertOk()->assertJsonPath('data.missing', [$dropped['id']]);
         // A colleague holding the same request cannot finish somebody else's upload.
         $this->requestApi($this->world['aAdmin'], 'POST', $small['complete_url'])->assertNotFound();
+    }
+
+    public function test_somebody_in_two_businesses_finishes_an_upload_only_where_they_started_it(): void
+    {
+        $b = $this->world['b'];
+        WorkspaceMembership::query()->create(['workspace_id' => $b->id, 'user_id' => $this->alma->id, 'role' => 'admin']);
+        app(RequestParticipants::class)->grant($this->hostOwner, $this->host, $this->request, $this->a->public_id, null);
+        app(RequestParticipants::class)->grant($this->hostOwner, $this->host, $this->request, $b->public_id, null);
+        $comment = $this->requestApi($this->alma, 'POST', $this->sharedUrl('/comments'), ['body' => 'From A'])->assertCreated()->json('meta.comment.id');
+        $files = ['files' => [['relative_path' => 'large.bin', 'bytes' => 20], ['relative_path' => 'small.txt', 'bytes' => 5]]];
+        [$large, $small] = $this->requestApi($this->alma, 'POST', $this->sharedUrl('/uploads'), $files)->assertCreated()->json('data.files');
+
+        $throughB = fn (string $method, string $path, array $body = []): TestResponse => $this->requestApi($this->alma, $method, $this->sharedUrl($path, $b), $body);
+        $throughB('GET', '')->assertOk();
+        $throughB('POST', '/uploads', ['comment' => $comment] + $files)->assertUnprocessable()->assertJsonValidationErrors('comment');
+        $throughB('POST', "/uploads/{$large['id']}/parts", ['parts' => [1]])->assertNotFound();
+        foreach ([$large['id'], $small['id']] as $id) {
+            $throughB('GET', "/uploads/{$id}")->assertNotFound();
+            $throughB('POST', "/uploads/{$id}/complete")->assertNotFound();
+            $throughB('POST', "/uploads/{$id}/abort")->assertNotFound();
+            $throughB('POST', '/uploads/complete', ['files' => [$id]])->assertOk()->assertJsonPath('data.files', [])->assertJsonPath('data.missing', [$id]);
+            $throughB('POST', '/uploads/resume', ['files' => [$id]])->assertOk()->assertJsonPath('data.files', [])->assertJsonPath('data.missing', [$id]);
+        }
+        $interrupted = fn (Workspace $workspace): array => array_column($this->actingAs($this->alma)
+            ->get("/workspaces/{$workspace->public_id}/shared-projects/{$this->world['project']->public_id}/requests/{$this->request->public_id}")->assertOk()->inertiaProps('interrupted_uploads.uploads'), 'id');
+        $this->assertSame([], $interrupted($b));
+        $this->assertSame([$large['id'], $small['id']], $interrupted($this->a));
+        $this->requestApi($this->alma, 'POST', $small['abort_url'])->assertOk()->assertJsonPath('data.state', 'deleted');
     }
 
     public function test_the_same_work_over_mcp(): void

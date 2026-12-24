@@ -375,8 +375,9 @@ row, so they are single-column keys to `workspaces`:
 `client_comments.author_workspace_id` and `client_task_assignments.assignee_workspace_id`
 name the participant workspace that wrote or was assigned, and
 `client_projects.shared_participation_id` points at the participation a
-participant's own project works against. Client requests opened to a subcontractor add two of
-the same kind: `client_request_comments.author_workspace_id`, and
+participant's own project works against. Client requests opened to a subcontractor add three of
+the same kind: `client_request_comments.author_workspace_id`,
+`client_request_files.uploader_workspace_id`, and
 `client_request_participants.participation_id`, a single-column key to the
 participation the grant was given under (its request is an ordinary composite
 key, `creqp_ws_request_fk`). None of them can grant access: every read

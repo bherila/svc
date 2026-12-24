@@ -70,12 +70,12 @@ final class RequestFileEndpoints
         $ids = $this->mutations->run($mutation->user, $workspace, $mutation->oauthClientId, $operation, $mutation->idempotencyKey,
             [...$named, ...$input],
             function () use ($mutation, $door, $input): array {
-                $recorded = $this->uploads->record($mutation->user, $door->request, $door->audience, DeclaredBatch::fromInput($input));
+                $recorded = $this->uploads->record($mutation->user, $door->request, $door->audience, DeclaredBatch::fromInput($input), $door->share);
 
                 return [$recorded['batch']->public_id, ...array_map(static fn (ClientRequestFile $file): string => $file->public_id, $recorded['files'])];
             });
         $batch = array_shift($ids);
-        $uploads = $this->uploads->open($this->uploads->declared($mutation->user, $door->request, $door->audience, $ids));
+        $uploads = $this->uploads->open($this->uploads->declared($mutation->user, $door->request, $door->audience, $ids, $door->share));
 
         return response()->json(['data' => [
             'batch' => ['id' => $batch],
@@ -93,7 +93,7 @@ final class RequestFileEndpoints
         $parts = array_values(array_map('intval', $input['parts']));
 
         return response()->json(['data' => [
-            'parts' => array_map(self::transfer(...), $this->uploads->signParts($mutation->user, $door->request, $door->audience, $file, $parts)),
+            'parts' => array_map(self::transfer(...), $this->uploads->signParts($mutation->user, $door->request, $door->audience, $file, $parts, $door->share)),
         ]], 200, ['Cache-Control' => self::NO_STORE]);
     }
 
@@ -108,7 +108,7 @@ final class RequestFileEndpoints
         $parts = array_values(array_map(static fn (array $part): array => ['part' => (int) $part['part'], 'etag' => (string) $part['etag']], $input['parts'] ?? []));
 
         return response()->json(['data' => self::presentFile(
-            $this->uploads->complete($mutation->user, $door->request, $door->audience, $file, $parts),
+            $this->uploads->complete($mutation->user, $door->request, $door->audience, $file, $parts, $door->share),
         )]);
     }
 
@@ -120,7 +120,7 @@ final class RequestFileEndpoints
         ]);
         /** @var list<string> $ids */
         $ids = array_values($input['files']);
-        $settled = $this->uploads->completeMany($mutation->user, $door->request, $door->audience, $ids);
+        $settled = $this->uploads->completeMany($mutation->user, $door->request, $door->audience, $ids, $door->share);
 
         return response()->json(['data' => [
             'files' => array_map(static fn (array $entry): array => [...self::presentFile($entry['file']), 'error' => $entry['error']], $settled['files']),
@@ -136,7 +136,7 @@ final class RequestFileEndpoints
         ]);
         /** @var list<string> $ids */
         $ids = array_values($input['files']);
-        $resumed = $this->uploads->resume($mutation->user, $door->request, $door->audience, $ids);
+        $resumed = $this->uploads->resume($mutation->user, $door->request, $door->audience, $ids, $door->share);
 
         return response()->json(['data' => [
             'complete_batch_url' => RequestFileRoutes::completeBatch($door->request, $door->audience, $door->share),
@@ -147,7 +147,7 @@ final class RequestFileEndpoints
 
     public function status(User $user, RequestFileDoor $door, string $file): JsonResponse
     {
-        $status = $this->uploads->status($user, $door->request, $door->audience, $file);
+        $status = $this->uploads->status($user, $door->request, $door->audience, $file, $door->share);
         $upload = $status['file'];
 
         return response()->json(['data' => [
@@ -164,7 +164,7 @@ final class RequestFileEndpoints
     public function abort(AgentMutationContext $mutation, RequestFileDoor $door, string $file): JsonResponse
     {
         return response()->json(['data' => self::presentFile(
-            $this->uploads->abort($mutation->user, $door->request, $door->audience, $file),
+            $this->uploads->abort($mutation->user, $door->request, $door->audience, $file, $door->share),
         )]);
     }
 
