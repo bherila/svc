@@ -8,12 +8,15 @@ use App\Models\ClientProject;
 use App\Models\ClientProjectMembership;
 use App\Models\ClientProposal;
 use App\Models\ClientRequest;
+use App\Models\ClientRequestEvent;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Queries\ClientHome\OperatorClientHomeQuery;
 use App\Services\Engagement\ProposalWorkflow;
+use App\Services\Requests\RequestPresenter;
 use App\Services\Requests\RequestProposals;
 use App\Services\Search\PaletteRecordSearch;
+use App\Support\Requests\RequestEventType;
 use App\Support\Requests\RequestSide;
 use App\Support\Requests\RequestTransition;
 use Carbon\CarbonImmutable;
@@ -32,6 +35,8 @@ use Tests\TestCase;
 #[CoversClass(OperatorClientHomeQuery::class)]
 #[CoversClass(PaletteRecordSearch::class)]
 #[CoversClass(RequestProposals::class)]
+#[CoversClass(RequestPresenter::class)]
+#[CoversClass(RequestEventType::class)]
 final class ProposalProjectVisibilityTest extends TestCase
 {
     use BuildsClientRequests;
@@ -136,6 +141,31 @@ final class ProposalProjectVisibilityTest extends TestCase
                     $this->assertSame($request->proposal?->public_id, $api['id']);
                     $this->assertSame(route('clients.proposal', [$this->workspace, $this->company, $request->proposal]), $api['web_url']);
                 }
+            }
+        }
+    }
+
+    public function test_a_requests_history_quotes_a_proposal_only_to_those_who_hold_every_project(): void
+    {
+        $request = $this->answered($this->other);
+        foreach (RequestEventType::cases() as $type) {
+            ClientRequestEvent::query()->create([
+                'workspace_id' => $this->workspace->id, 'client_request_id' => $request->id, 'type' => $type->value, 'actor_name' => 'Synthetic actor',
+                'actor_side' => 'workspace', 'detail' => 'Quoted '.$type->value, 'is_internal' => $type->isInternal(),
+            ]);
+        }
+        $quoted = array_map(static fn (string $type): string => 'Quoted '.$type, ['proposal_drafted', 'proposal_sent', 'proposal_declined', 'proposal_withdrawn', 'proposal_discarded', 'proposal_expired']);
+
+        foreach ([[$this->owner, $quoted], [$this->member($this->held), []]] as [$reader, $expected]) {
+            $timeline = $this->actingAs($reader, 'web')->get(route('requests.show', [$this->workspace, $this->company, $request]))->assertOk()->viewData('page')['props']['timeline'];
+            $history = implode("\n", array_column($timeline, 'summary'));
+
+            foreach ($quoted as $detail) {
+                $this->assertSame(in_array($detail, $expected, true), str_contains($history, $detail), $detail);
+            }
+            // What happened is told to both, and what is not a proposal's is quoted to both.
+            foreach (['sent a proposal', 'declined the proposal', 'The proposal expired', 'assigned this to Quoted assigned'] as $told) {
+                $this->assertStringContainsString($told, $history);
             }
         }
     }

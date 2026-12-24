@@ -121,8 +121,10 @@ So triage asks one question, *Where does this work go?*, with two answers:
   token lacks `billing:read`: then the draft states none. A teammate who does
   not hold the proposal's project is not shown the proposal at all, on the
   card, in the API, in the Agreements tab or on the client's page; one that
-  names no project is shown to everyone who reaches the client. The request is
-  locked, then the proposal
+  names no project is shown to everyone who reaches the client. A teammate held
+  to some projects reads the request's history without proposal titles or
+  decline reasons, since an event does not say which project its proposal was
+  for. The request is locked, then the proposal
   written and linked, and an internal `proposal_drafted` event recorded; the
   status does not move. One proposal is out at a time: a draft or sent one
   refuses another (422 on `proposal`).
