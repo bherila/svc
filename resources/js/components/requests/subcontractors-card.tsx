@@ -16,13 +16,16 @@ import {
 import { OptionSelect } from '@/components/ui/option-select';
 import { apiRequest, newIdempotencyKey } from '@/lib/api';
 import { formatTimestampDate } from '@/lib/datetime';
-import { refreshPageProps } from '@/lib/refresh-page-props';
+import { reloadPageProps } from '@/lib/refresh-page-props';
 import type { RequestSubcontractors } from '@/types/requests';
 
 type Participant = RequestSubcontractors['participants'][number];
 
 /** Everyone in the business, in the person field. */
 const EVERYONE = '';
+
+/** The change is saved by now. A page that cannot refresh shows the old list, and must not hold the form or call it a failure. */
+const showSaved = () => reloadPageProps().catch(() => undefined);
 
 function ParticipantRow({ participant }: { participant: Participant }) {
     const [confirming, setConfirming] = useState(false);
@@ -57,7 +60,7 @@ function ParticipantRow({ participant }: { participant: Participant }) {
                         open={confirming}
                         onOpenChange={setConfirming}
                         title={`Remove ${who} from this request?`}
-                        description="They stop seeing it at once. What they wrote and sent stays on the request."
+                        description="This access ends at once. Someone who also has it another way, by name or through their business, keeps that one until you remove it too. What they wrote and sent stays on the request."
                         confirmLabel="Remove"
                         run={async () => {
                             const result = await apiRequest(
@@ -71,7 +74,7 @@ function ParticipantRow({ participant }: { participant: Participant }) {
                                 return result.message;
                             }
 
-                            await refreshPageProps();
+                            await showSaved();
 
                             return null;
                         }}
@@ -132,7 +135,7 @@ function GrantForm({
             return;
         }
 
-        await refreshPageProps();
+        await showSaved();
         onDone();
     };
 

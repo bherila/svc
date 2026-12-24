@@ -49,7 +49,7 @@ When a request is on a [shared project](help:shared-projects), its **Subcontract
 
 They see what was asked, the conversation and the files, and can reply and add files while the request is open. The client reads their replies with their name, as part of your team. They never see internal notes, internal files, the budget or a proposal.
 
-**Remove…** ends their access at once. It also ends when the partner leaves the shared project, or when the request moves to another project, and you would have to give it again. What they wrote stays on the request.
+**Remove…** ends that access at once. If you gave it both to a business and to someone there by name, remove both. It also ends when the partner leaves the shared project, or when the request moves to another project, and you would have to give it again. What they wrote stays on the request.
 
 ## Open in an agent
 

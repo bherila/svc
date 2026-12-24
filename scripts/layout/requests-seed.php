@@ -155,6 +155,7 @@ file_put_contents($runtime.'/fixture.json', json_encode([
     'partner_user_id' => $partner->id,
     'partner_root' => '/workspaces/'.$partnerWorkspace->public_id.'/',
     'shared_project' => route('shared-projects.show', [$partnerWorkspace, $project->public_id], absolute: false),
+    'shared_project_older' => route('shared-projects.show', [$partnerWorkspace, $project->public_id, 'requests_before' => 99999999], absolute: false),
     'shared_request' => route('shared-projects.requests.show', [$partnerWorkspace, $project->public_id, $main->public_id], absolute: false),
     'workspace_index' => route('requests.workspace.index', [$workspace], absolute: false),
     'workspace_filtered' => route('requests.workspace.index', [$workspace, 'client' => $company->public_id, 'priority' => 'normal', 'assignee' => 'unassigned'], absolute: false),

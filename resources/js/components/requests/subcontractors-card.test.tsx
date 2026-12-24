@@ -164,6 +164,38 @@ describe('subcontractors on a request', () => {
         });
     });
 
+    it('finishes a saved change when the page cannot refresh', async () => {
+        const user = userEvent.setup();
+        inertia.refusesReloads = true;
+        open();
+
+        await user.click(screen.getByRole('button', { name: 'Give access' }));
+        await user.click(
+            within(await screen.findByRole('dialog')).getByRole('button', {
+                name: 'Give access',
+            }),
+        );
+        await waitFor(() =>
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+        );
+
+        await user.click(
+            screen.getByRole('button', { name: 'Remove Boris Example' }),
+        );
+        expect(
+            screen.getByText(/by name or through their business, keeps that/),
+        ).toBeInTheDocument();
+        await user.click(await screen.findByRole('button', { name: 'Remove' }));
+        await waitFor(() =>
+            expect(
+                screen.queryByRole('button', { name: 'Remove' }),
+            ).not.toBeInTheDocument(),
+        );
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(inertia.visits).toHaveLength(2);
+        expect(inertia.reloads).toBe(2);
+    });
+
     it('offers nothing to change to a member who may only read it', () => {
         open({
             grant_url: null,

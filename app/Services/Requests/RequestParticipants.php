@@ -32,7 +32,7 @@ use Illuminate\Validation\ValidationException;
  */
 final class RequestParticipants
 {
-    /** The most grants one request lists. */
+    /** The most grants one request holds at a time, so every one is listed and can be ended. */
     public const int LISTED = 100;
 
     public function __construct(
@@ -64,14 +64,19 @@ final class RequestParticipants
             ->with(['participation.participantWorkspace', 'user'])
             ->orderBy('id')->limit(self::LISTED)->get();
 
-        return [
-            'can_manage' => $manages,
-            'participants' => array_values($grants->map(static fn (ClientRequestParticipant $grant): array => [
+        $participants = [];
+        foreach ($grants as $grant) {
+            $participants[] = [
                 'id' => $grant->public_id,
-                'workspace_name' => (string) $grant->participation?->participantWorkspace?->name,
+                'workspace_name' => $grant->participation->participantWorkspace->name,
                 'person_name' => $grant->user?->name,
                 'granted_at' => $grant->granted_at->toIso8601ZuluString(),
-            ])->all()),
+            ];
+        }
+
+        return [
+            'can_manage' => $manages,
+            'participants' => $participants,
             'options' => $manages ? $this->options($context) : [],
         ];
     }
@@ -101,15 +106,18 @@ final class RequestParticipants
             $person = $userPublicId === null ? null : $this->person($context, $participant, strtolower($userPublicId));
             $key = $person === null ? ClientRequestParticipant::WHOLE_WORKSPACE : $person->id;
 
-            // Everyone there already reads it, or this person does.
-            $held = ClientRequestParticipant::query()
+            $active = ClientRequestParticipant::query()
                 ->where('workspace_id', $host->id)->where('client_request_id', $current->id)
-                ->where('participation_id', $participation->id)
-                ->whereIn('grantee_key', array_unique([ClientRequestParticipant::WHOLE_WORKSPACE, $key]))
                 ->whereNotNull('active_marker')
-                ->tap(Locks::forUpdate())->first();
-            if ($held !== null) {
+                ->tap(Locks::forUpdate())->get();
+            // Everyone there already reads it, or this person does.
+            $held = $active->contains(static fn (ClientRequestParticipant $grant): bool => $grant->participation_id === $participation->id
+                && in_array($grant->grantee_key, [ClientRequestParticipant::WHOLE_WORKSPACE, $key], true));
+            if ($held) {
                 throw ValidationException::withMessages(['participant_workspace_id' => 'They can already open this request.']);
+            }
+            if ($active->count() >= self::LISTED) {
+                throw ValidationException::withMessages(['participant_workspace_id' => 'This request is open to '.self::LISTED.' people and businesses, the most it can be. Remove one first.']);
             }
 
             $grant = new ClientRequestParticipant;

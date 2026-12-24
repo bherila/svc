@@ -61,6 +61,9 @@ final class RequestFileUploads
     public function record(User $actor, ClientRequest $request, RequestFileAudience $audience, DeclaredBatch $batch): array
     {
         $this->access->assertCanUpload($actor, $request, $audience);
+        if (! $this->access->acceptsFiles($request, $audience)) {
+            throw ValidationException::withMessages(['files' => 'This request is finished, so files can no longer be added to it.']);
+        }
         $limits = $this->limits();
 
         try {

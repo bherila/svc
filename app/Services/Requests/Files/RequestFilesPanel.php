@@ -47,7 +47,7 @@ final class RequestFilesPanel
             ...$manifest,
             'download_urls_url' => RequestFileRoutes::downloadUrls($request, $audience, $share),
             'url_minutes' => RequestFileLimits::fromConfig()->urlMinutes,
-            'upload' => $this->access->canUpload($viewer, $request, $audience) ? [
+            'upload' => $this->access->canUpload($viewer, $request, $audience) && $this->access->acceptsFiles($request, $audience) ? [
                 'declare_url' => RequestFileRoutes::declareUploads($request, $audience, $share),
                 'complete_batch_url' => RequestFileRoutes::completeBatch($request, $audience, $share),
                 'resume_url' => RequestFileRoutes::resumeUploads($request, $audience, $share),

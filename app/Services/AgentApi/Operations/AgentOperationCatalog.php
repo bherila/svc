@@ -2494,6 +2494,7 @@ final class AgentOperationCatalog
             return ClientRequestOperations::requestSchema($id);
         }
         if (isset(SharedRequestOperations::ROUTES[$id])) {
+            // @infection-ignore-all The checked document, which the lookup below reads, is generated from this declaration, so the two differ only while a new operation is not in it yet.
             return SharedRequestOperations::requestSchema($id);
         }
 

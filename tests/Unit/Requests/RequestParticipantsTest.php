@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Requests;
 
+use App\Exceptions\WorkspaceOwnershipImmutable;
 use App\Models\ClientProject;
 use App\Models\ClientProjectParticipation;
 use App\Models\ClientRequest;
@@ -177,8 +178,7 @@ final class RequestParticipantsTest extends TestCase
         $this->assertSame(1, $this->open());
         $admin = $this->person($this->host, 'admin', 'Ada Hostadmin');
         $this->grants()->revoke($admin, $this->host, $this->request, strtoupper($grant->public_id));
-        $this->grant(actor: $admin);
-        $this->assertSame(1, $this->open());
+        $this->assertSame($admin->id, $this->grant(actor: $admin)->granted_by_user_id);
     }
 
     public function test_a_grant_needs_a_business_on_the_requests_own_project(): void
@@ -371,7 +371,7 @@ final class RequestParticipantsTest extends TestCase
     public function test_what_a_grant_opens_cannot_be_rewritten(): void
     {
         $grant = $this->grant();
-        foreach (['client_request_id' => 999, 'participation_id' => 999, 'user_id' => $this->world['aOwner']->id, 'grantee_key' => 5, 'granted_by_user_id' => 5, 'granted_at' => now()->addDay()] as $column => $value) {
+        foreach (['public_id' => '11111111-2222-4333-8444-555555555555', 'client_request_id' => 999, 'participation_id' => 999, 'user_id' => $this->world['aOwner']->id, 'grantee_key' => 5, 'granted_by_user_id' => 5, 'granted_at' => now()->addDay()] as $column => $value) {
             try {
                 $grant->fresh()?->forceFill([$column => $value])->save();
                 $this->fail($column);
@@ -380,5 +380,69 @@ final class RequestParticipantsTest extends TestCase
             }
         }
         $this->assertSame(['public_id', 'granted_at', 'revoked_at', 'created_at', 'updated_at'], array_keys($grant->refresh()->toArray()));
+    }
+
+    public function test_the_host_cannot_hand_a_grant_to_another_workspace(): void
+    {
+        $grant = $this->grant();
+        $this->expectException(WorkspaceOwnershipImmutable::class);
+        ClientRequestParticipant::withoutEvents(fn () => $grant->forceFill(['workspace_id' => $this->world['b']->id])->save());
+    }
+
+    public function test_someone_whose_business_already_reads_it_needs_no_grant_of_their_own(): void
+    {
+        ['b' => $b, 'aOwner' => $alma, 'bOwner' => $boris] = $this->world;
+        $this->grant();
+        $this->invalid('participant_workspace_id', 'They can already open this request.', fn () => $this->grant(person: $alma));
+        // Another business reading it says nothing about this one.
+        $this->assertSame($boris->id, $this->grant($b, $boris)->user_id);
+    }
+
+    public function test_a_request_holds_no_more_grants_than_are_listed(): void
+    {
+        ['b' => $b, 'aOwner' => $alma] = $this->world;
+        $row = $this->grant(person: $alma)->getAttributes();
+        unset($row['id']);
+        $rows = [];
+        for ($n = 3; $n <= RequestParticipants::LISTED; $n++) {
+            $rows[] = ['public_id' => sprintf('00000000-0000-4000-8000-%012d', $n), 'grantee_key' => 1_000_000 + $n] + $row;
+        }
+        DB::table('client_request_participants')->insert($rows);
+        $last = $this->grant($b);
+        $this->assertSame(RequestParticipants::LISTED, $this->open());
+
+        $anya = $this->world['aOnLocal'];
+        $this->invalid('participant_workspace_id', 'This request is open to 100 people and businesses, the most it can be. Remove one first.', fn () => $this->grant(person: $anya));
+        $shown = $this->grants()->present($this->hostOwner, $this->host, $this->request);
+        $this->assertContains($last->public_id, array_column($shown['participants'] ?? [], 'id'));
+        $this->grants()->revoke($this->hostOwner, $this->host, $this->request, $last->public_id);
+        $this->assertSame($anya->id, $this->grant(person: $anya)->user_id);
+    }
+
+    public function test_grants_can_end_with_nobody_named_as_ending_them(): void
+    {
+        $grant = $this->grant();
+        $this->assertSame(1, (new RequestGrants)->endForRequest($this->request, null));
+        $this->assertNull($grant->refresh()->active_marker);
+        $this->assertNull($grant->revoked_by_user_id);
+        $this->assertNotNull($grant->revoked_at);
+    }
+
+    public function test_the_list_reads_the_businesses_and_people_once_however_many(): void
+    {
+        ['b' => $b, 'aOwner' => $alma, 'aOnLocal' => $anya] = $this->world;
+        $reads = function (): int {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $this->grants()->present($this->world['hostViewer'], $this->host, $this->request);
+            DB::disableQueryLog();
+
+            return count(DB::getQueryLog());
+        };
+        $this->grant(person: $alma);
+        $one = $reads();
+        $this->grant(person: $anya);
+        $this->grant($b, $this->world['bOwner']);
+        $this->assertSame($one, $reads());
     }
 }

@@ -137,11 +137,7 @@ final class ClientRequestVisibility
      */
     public function contributes(User $user, ClientRequest $request): bool
     {
-        if ($request->client_project_id === null) {
-            return false;
-        }
-
-        return $this->grantsHeldBy($user)
+        return $request->client_project_id !== null && $this->grantsHeldBy($user)
             ->where('client_request_participants.workspace_id', $request->workspace_id)
             ->where('client_request_participants.client_request_id', $request->id)
             ->whereIn('client_request_participants.participation_id', ClientProjectParticipation::query()
@@ -149,7 +145,7 @@ final class ClientRequestVisibility
                 ->where('client_project_id', $request->client_project_id)
                 ->whereNotNull('active_marker')
                 ->whereIn('participant_workspace_id', WorkspaceMembership::query()
-                    ->where('user_id', $user->id)->whereIn('role', array_column(StaffRole::cases(), 'value'))->select('workspace_id'))
+                    ->where('user_id', $user->id)->whereIn('role', StaffRole::cases())->select('workspace_id'))
                 ->select('id'))
             ->exists();
     }

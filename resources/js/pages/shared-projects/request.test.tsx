@@ -190,7 +190,8 @@ describe('the requests of a shared project', () => {
                         comment_count: 0,
                     }),
                 ]}
-                hasMore={false}
+                olderUrl={null}
+                newestUrl={null}
             />,
         );
         const [first, second, third] = screen.getAllByRole('listitem');
@@ -202,13 +203,34 @@ describe('the requests of a shared project', () => {
         expect(second).toHaveTextContent(/2 comments$/);
         expect(second).not.toHaveTextContent('needed by');
         expect(third).not.toHaveTextContent('comment');
-        expect(screen.queryByText(/Only the newest/)).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('navigation', { name: 'Client request pages' }),
+        ).not.toBeInTheDocument();
     });
 
-    it('says when it is not the whole list', () => {
-        render(<SharedRequestList requests={[summary()]} hasMore />);
+    it('leads to the older ones and back to the newest', () => {
+        const { rerender } = render(
+            <SharedRequestList
+                requests={[summary()]}
+                olderUrl="/p?requests_before=2"
+                newestUrl={null}
+            />,
+        );
         expect(
-            screen.getByText('Only the newest 1 are listed here.'),
-        ).toBeInTheDocument();
+            screen.getByRole('link', { name: 'Older requests' }),
+        ).toHaveAttribute('href', '/p?requests_before=2');
+        expect(
+            screen.queryByRole('link', { name: 'Newest requests' }),
+        ).not.toBeInTheDocument();
+
+        rerender(
+            <SharedRequestList requests={[]} olderUrl={null} newestUrl="/p" />,
+        );
+        expect(
+            screen.getByRole('link', { name: 'Newest requests' }),
+        ).toHaveAttribute('href', '/p');
+        expect(
+            screen.queryByRole('link', { name: 'Older requests' }),
+        ).not.toBeInTheDocument();
     });
 });

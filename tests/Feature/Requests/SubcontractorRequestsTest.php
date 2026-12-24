@@ -4,6 +4,7 @@ namespace Tests\Feature\Requests;
 
 use App\Http\Controllers\Api\V1\AgentClientRequestController;
 use App\Http\Controllers\Api\V1\AgentSharedRequestController;
+use App\Http\Controllers\SharedProjects\SharedProjectController;
 use App\Http\Controllers\SharedProjects\SharedRequestController;
 use App\Models\ClientProjectParticipation;
 use App\Models\ClientRequest;
@@ -17,10 +18,13 @@ use App\Services\Mcp\AgentMcpSharedRequestTools;
 use App\Services\Requests\Files\RequestFileEndpoints;
 use App\Services\Requests\RequestActor;
 use App\Services\Requests\RequestWorkflow;
+use App\Services\Requests\SharedRequests;
 use App\Services\SharedProjects\SharedProjectParticipations;
 use App\Support\AgentApi\AgentApiScopes;
+use App\Support\Requests\RequestTransition;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -40,6 +44,7 @@ use Tests\TestCase;
  */
 #[CoversClass(AgentClientRequestController::class)]
 #[CoversClass(AgentSharedRequestController::class)]
+#[CoversClass(SharedProjectController::class)]
 #[CoversClass(SharedRequestController::class)]
 #[CoversClass(RequestFileEndpoints::class)]
 #[CoversClass(AgentMcpSharedRequestTools::class)]
@@ -356,5 +361,44 @@ final class SubcontractorRequestsTest extends TestCase
         $this->actingAsMcp($this->alma, array_keys(AgentApiScopes::descriptions()));
         $refused = $this->callTool($this->initialize(), 'shared_projects.requests.get', $where)['result'];
         $this->assertTrue($refused['isError']);
+    }
+
+    public function test_the_project_page_pages_through_the_requests_open_to_them(): void
+    {
+        $this->grant()->assertCreated();
+        $row = (array) DB::table('client_requests')->find($this->request->id);
+        $grant = (array) DB::table('client_request_participants')->first();
+        unset($row['id'], $grant['id']);
+        for ($n = 2; $n <= SharedRequests::PAGE_SIZE + 1; $n++) {
+            $id = DB::table('client_requests')->insertGetId(['public_id' => sprintf('00000000-0000-4000-8000-%012d', $n), 'number' => $n] + $row);
+            DB::table('client_request_participants')->insert(['public_id' => sprintf('00000000-0000-4000-9000-%012d', $n), 'client_request_id' => $id] + $grant);
+        }
+        $page = '/workspaces/'.$this->a->public_id.'/shared-projects/'.$this->world['project']->public_id;
+
+        $first = $this->actingAs($this->alma)->get($page)->assertOk()->inertiaProps('requests');
+        $this->assertCount(SharedRequests::PAGE_SIZE, $first['data']);
+        $this->assertSame([$page.'?requests_before=2', null], [$first['older_url'], $first['newest_url']]);
+        $rest = $this->get($first['older_url'])->assertOk()->inertiaProps('requests');
+        $this->assertSame([$this->request->public_id], array_column($rest['data'], 'id'));
+        $this->assertSame([null, $page], [$rest['older_url'], $rest['newest_url']]);
+
+        foreach (['0', '100000000', 'x'] as $bad) {
+            $this->get($page.'?requests_before='.$bad)->assertSessionHasErrors('requests_before');
+        }
+        // Somebody else's page stays closed, whatever it is asked for.
+        $this->actingAs($this->world['strangerOwner'])->get($page.'?requests_before=x')->assertNotFound();
+    }
+
+    public function test_a_finished_request_takes_no_more_files_from_the_subcontractor(): void
+    {
+        $this->grant()->assertCreated();
+        $body = ['files' => [['relative_path' => 'x.txt', 'bytes' => 5]]];
+        $started = $this->requestApi($this->alma, 'POST', $this->sharedUrl('/uploads'), $body)->assertCreated()->json('data.files.0');
+        $this->moveRequest($this->request, $this->contact, RequestTransition::Withdraw);
+        $this->requestApi($this->alma, 'POST', $this->sharedUrl('/uploads'), $body)->assertUnprocessable();
+        $this->actingAs($this->alma)->get($this->pageUrl())->assertOk()->assertInertia(fn (Assert $page) => $page->where('files.upload', null));
+        // One already declared still finishes.
+        $this->call('PUT', $started['upload']['url'], [], [], [], ['CONTENT_TYPE' => $started['upload']['headers']['Content-Type']], 'hello')->assertOk();
+        $this->requestApi($this->alma, 'POST', $started['complete_url'])->assertOk()->assertJsonPath('data.state', 'available');
     }
 }

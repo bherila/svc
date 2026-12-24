@@ -23,14 +23,14 @@ final class RequestCommentAuthors
         $workspaces = [];
         foreach ($comments as $comment) {
             if ($comment->author_workspace_id !== null) {
-                $workspaces[$comment->public_id] = (int) $comment->author_workspace_id;
+                $workspaces[$comment->public_id] = $comment->author_workspace_id;
             }
         }
         if ($workspaces === []) {
             return [];
         }
-        $names = Workspace::query()->whereIn('id', array_values(array_unique($workspaces)))->pluck('name', 'id')->all();
+        $names = Workspace::query()->whereIn('id', $workspaces)->get(['id', 'name'])->keyBy('id');
 
-        return array_map(static fn (int $id): string => (string) ($names[$id] ?? ''), $workspaces);
+        return array_map(static fn (int $id): string => $names[$id]->name, $workspaces);
     }
 }

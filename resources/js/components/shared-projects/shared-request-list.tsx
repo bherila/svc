@@ -7,10 +7,12 @@ import type { SharedRequestSummary } from '@/types/shared-projects';
 /** The client requests the host opened to this workspace, newest first. */
 export function SharedRequestList({
     requests,
-    hasMore,
+    olderUrl,
+    newestUrl,
 }: {
     requests: SharedRequestSummary[];
-    hasMore: boolean;
+    olderUrl: string | null;
+    newestUrl: string | null;
 }) {
     return (
         <Card data-test="shared-requests">
@@ -46,10 +48,30 @@ export function SharedRequestList({
                         </li>
                     ))}
                 </ul>
-                {hasMore && (
-                    <p className="text-xs text-muted-foreground">
-                        Only the newest {requests.length} are listed here.
-                    </p>
+                {(olderUrl !== null || newestUrl !== null) && (
+                    <nav
+                        aria-label="Client request pages"
+                        className="flex flex-wrap justify-between gap-3"
+                    >
+                        {newestUrl !== null && (
+                            <Link
+                                href={newestUrl}
+                                preserveScroll
+                                className="inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+                            >
+                                Newest requests
+                            </Link>
+                        )}
+                        {olderUrl !== null && (
+                            <Link
+                                href={olderUrl}
+                                preserveScroll
+                                className="inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+                            >
+                                Older requests
+                            </Link>
+                        )}
+                    </nav>
                 )}
             </CardContent>
         </Card>

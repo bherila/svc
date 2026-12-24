@@ -66,12 +66,15 @@ export default function SharedProjectShow({
 
                     <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
                         <div className="grid min-w-0 grid-cols-1 content-start gap-6">
-                            {requests !== null && requests.data.length > 0 && (
-                                <SharedRequestList
-                                    requests={requests.data}
-                                    hasMore={requests.next_cursor !== null}
-                                />
-                            )}
+                            {requests !== null &&
+                                (requests.data.length > 0 ||
+                                    requests.newest_url !== null) && (
+                                    <SharedRequestList
+                                        requests={requests.data}
+                                        olderUrl={requests.older_url}
+                                        newestUrl={requests.newest_url}
+                                    />
+                                )}
                             <SharedTaskList
                                 tasks={tasks}
                                 options={project.assignee_options ?? []}

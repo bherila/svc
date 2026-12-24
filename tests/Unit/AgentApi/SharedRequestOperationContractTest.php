@@ -90,8 +90,12 @@ final class SharedRequestOperationContractTest extends TestCase
         $this->assertSame([], SharedRequestOperations::bodyFields('shared_projects.requests.files.upload.abort'));
         $this->assertSame(SharedRequestOperations::schema('SharedRequestCommentRequest'), SharedRequestOperations::requestSchema('shared_projects.requests.comment'));
         $this->assertSame(ClientRequestOperations::schema('RequestFileDeclarationRequest'), SharedRequestOperations::requestSchema('shared_projects.requests.files.upload.declare'));
-        $this->expectExceptionObject(new LogicException('Operation [shared_projects.requests.get] takes no body.'));
-        SharedRequestOperations::requestSchema('shared_projects.requests.get');
+        try {
+            SharedRequestOperations::requestSchema('shared_projects.requests.get');
+            $this->fail('A read takes no body.');
+        } catch (LogicException $refused) {
+            $this->assertSame([LogicException::class, 'Operation [shared_projects.requests.get] takes no body.'], [$refused::class, $refused->getMessage()]);
+        }
     }
 
     public function test_the_documentation_is_what_the_checked_document_publishes(): void
@@ -127,6 +131,7 @@ final class SharedRequestOperationContractTest extends TestCase
                 $this->assertNotNull($operation, $id);
                 $this->assertSame($write ? Effect::LocalWrite : Effect::Read, $operation->effect, $id);
                 $this->assertFalse($catalog->isManagerOnly($id), $id);
+                $this->assertTrue($operation->idempotent, $id);
                 $this->assertSame($scopes, $operation->requirement->scopes, $id);
                 $flags = $operation->requirement->flags;
                 $this->assertContains(AgentDeploymentFlags::CLIENT_REQUESTS, $flags, $id);

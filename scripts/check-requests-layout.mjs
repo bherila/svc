@@ -211,6 +211,7 @@ const SCREENS = [
     { key: 'portal_declined_page', portal: true },
     // The same request from the workspace of a subcontractor it was opened to.
     { key: 'shared_project', portal: false },
+    { key: 'shared_project_older', portal: false },
     { key: 'shared_request', portal: false },
 ];
 

@@ -108,7 +108,10 @@ export type SharedProjectShowProps = {
     /** The client requests opened to this participant; null for the host and while requests are off. */
     requests: {
         data: SharedRequestSummary[];
-        next_cursor: number | null;
+        /** The page of older ones; null when these are the last. */
+        older_url: string | null;
+        /** Back to the first page; null on it. */
+        newest_url: string | null;
     } | null;
 };
 

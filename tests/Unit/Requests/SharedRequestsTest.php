@@ -2,14 +2,21 @@
 
 namespace Tests\Unit\Requests;
 
+use App\Models\ClientProposal;
 use App\Models\ClientRequest;
 use App\Models\ClientRequestComment;
+use App\Models\ClientRequestFile;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Requests\ClientRequestApi;
+use App\Services\Requests\Files\DeclaredBatch;
+use App\Services\Requests\Files\DeclaredFile;
+use App\Services\Requests\Files\RequestFileAccess;
 use App\Services\Requests\Files\RequestFileAudience;
 use App\Services\Requests\Files\RequestFileDoor;
 use App\Services\Requests\Files\RequestFileRoutes;
+use App\Services\Requests\Files\RequestFilesPanel;
+use App\Services\Requests\Files\RequestFileUploads;
 use App\Services\Requests\RequestActor;
 use App\Services\Requests\RequestCommentAuthors;
 use App\Services\Requests\RequestFormLimits;
@@ -19,12 +26,14 @@ use App\Services\Requests\RequestPresenter;
 use App\Services\Requests\RequestViewer;
 use App\Services\Requests\RequestWorkflow;
 use App\Services\Requests\SharedRequests;
+use App\Services\SharedProjects\SharedProjectAccess;
 use App\Support\Requests\RequestSide;
 use App\Support\Requests\RequestTransition;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -41,6 +50,10 @@ use Tests\TestCase;
 #[CoversClass(RequestCommentAuthors::class)]
 #[CoversClass(RequestFileRoutes::class)]
 #[CoversClass(RequestFileAudience::class)]
+#[CoversClass(RequestFileAccess::class)]
+#[CoversClass(RequestFilesPanel::class)]
+#[CoversClass(RequestFileUploads::class)]
+#[CoversClass(RequestPresenter::class)]
 final class SharedRequestsTest extends TestCase
 {
     use BuildsClientRequests, BuildsSharedProjects, RefreshDatabase;
@@ -129,6 +142,27 @@ final class SharedRequestsTest extends TestCase
         $this->refused(404, fn () => $this->requests()->find($this->alma, $share, $closed->public_id));
         $this->refused(404, fn () => $this->requests()->find($this->alma, $share, $closed->reference()));
         $this->refused(404, fn () => $this->requests()->find($this->alma, $share, 'xREQ-0001'));
+        $this->refused(404, fn () => $this->requests()->find($this->alma, $share, 'REQ-0001x'));
+    }
+
+    public function test_a_door_standing_on_the_hosts_side_opens_nothing_here(): void
+    {
+        $theirs = app(SharedProjectAccess::class)->resolve($this->hostOwner, $this->host, $this->world['project']->public_id);
+        $this->assertNotNull($theirs);
+        $this->assertNull($theirs->participation);
+        $door = new RequestFileDoor($this->request, RequestFileAudience::Subcontractor, $theirs);
+        $this->refused(404, fn () => $this->requests()->present($this->hostOwner, $door, false));
+        $this->refused(404, fn () => $this->requests()->comment($this->hostOwner, $door, 'Hello'));
+        $this->assertSame(0, ClientRequestComment::query()->count());
+    }
+
+    public function test_an_offer_that_lapsed_reads_as_returned_in_the_list_and_on_the_request(): void
+    {
+        $proposal = ClientProposal::query()->create(['workspace_id' => $this->host->id, 'client_company_id' => $this->world['company']->id, 'title' => 'Offer', 'status' => 'sent', 'currency' => 'USD', 'valid_until' => '2026-12-01']);
+        DB::table('client_requests')->where('id', $this->request->id)->update(['status' => 'proposal_sent', 'client_proposal_id' => $proposal->id]);
+        $share = $this->requests()->share($this->alma, $this->a, $this->world['project']->public_id);
+        $this->assertSame('reviewing', $this->requests()->list($this->alma, $share)['data'][0]['status']);
+        $this->assertSame('reviewing', $this->requests()->present($this->alma, $this->door(), false)['status']);
     }
 
     public function test_the_list_pages_newest_first_through_the_open_requests_only(): void
@@ -162,6 +196,8 @@ final class SharedRequestsTest extends TestCase
         $this->say(RequestActor::workspace($this->hostOwner), 'SECRET-INTERNAL-NOTE', true);
         $own = $this->requests()->comment($this->alma, $this->door(), 'VISIBLE-SUB-COMMENT');
 
+        DB::table('client_requests')->where('id', $this->request->id)->update(['updated_at' => '2026-12-24 10:07:00']);
+
         $shown = $this->requests()->present($this->alma, $this->door(), true);
         $project = $this->world['project'];
         $this->assertSame([
@@ -172,7 +208,7 @@ final class SharedRequestsTest extends TestCase
             'project' => ['id' => $project->public_id, 'name' => $project->name],
             'host_workspace_name' => $this->host->name, 'requested_by_name' => $this->contact->name,
             'comment_count' => 2, 'needed_by' => '2027-02-01',
-            'submitted_at' => '2026-12-24T10:00:00Z', 'updated_at' => $this->request->refresh()->updated_at?->toIso8601ZuluString(),
+            'submitted_at' => '2026-12-24T10:00:00Z', 'updated_at' => '2026-12-24T10:07:00Z',
             'web_url' => url('/')."/workspaces/{$this->a->public_id}/shared-projects/{$project->public_id}/requests/{$this->request->public_id}",
             'body' => $this->request->body, 'can_comment' => true,
             'comments' => [
@@ -182,6 +218,8 @@ final class SharedRequestsTest extends TestCase
             'comments_truncated' => false,
             'files' => null, // request files are off here
         ], $shown);
+        DB::table('client_requests')->where('id', $this->request->id)->update(['needed_by' => null]);
+        $this->assertNull($this->requests()->present($this->alma, $this->door(), false)['needed_by']);
         $json = (string) json_encode([$shown, $this->requests()->page($this->alma, $this->door())]);
         foreach ([...$this->hostSecrets(), 'SECRET-INTERNAL-NOTE', '1k_5k', 'budget', 'decline', 'assignee', 'proposal"'] as $secret) {
             $this->assertStringNotContainsString($secret, $json);
@@ -313,10 +351,82 @@ final class SharedRequestsTest extends TestCase
             $this->assertSame($base.'/uploads/resume'.$query, RequestFileRoutes::resumeUploads($this->request, $audience, $share));
             $this->assertSame($base.'/uploads/'.$file.'/parts'.$query, RequestFileRoutes::upload($this->request, $audience, 'parts', $file, $share));
         }
-        $this->assertSame('contribute', RequestFileAudience::Subcontractor->ability());
-        $this->assertSame(RequestSide::Workspace, RequestFileAudience::Subcontractor->side());
-        $this->assertFalse(RequestFileAudience::Subcontractor->seesInternal());
+        foreach ([[RequestFileAudience::Operator, 'operate', RequestSide::Workspace, true], [RequestFileAudience::Portal, 'participate', RequestSide::Client, false], [RequestFileAudience::Subcontractor, 'contribute', RequestSide::Workspace, false]] as [$audience, $ability, $side, $internal]) {
+            $this->assertSame([$ability, $side, $internal], [$audience->ability(), $audience->side(), $audience->seesInternal()]);
+        }
         $this->expectException(LogicException::class);
         RequestFileRoutes::declareUploads($this->request, RequestFileAudience::Subcontractor);
+    }
+
+    public function test_a_conversation_with_no_subcontractor_in_it_asks_for_no_names(): void
+    {
+        $ours = $this->say(RequestActor::workspace($this->hostOwner), 'Hello');
+        DB::enableQueryLog();
+        $this->assertSame([], app(RequestCommentAuthors::class)->workspaceNames([$ours]));
+        $this->assertSame([], DB::getQueryLog());
+    }
+
+    public function test_files_are_added_while_the_request_is_open_and_read_after(): void
+    {
+        config(['svc.request_files.enabled' => true, 'svc.request_files.store' => 'local', 'svc.request_files.disk' => 'svc_request_files']);
+        Storage::fake('svc_request_files');
+        $comment = $this->requests()->comment($this->alma, $this->door(), 'Drawings');
+        $uploads = app(RequestFileUploads::class);
+        $batch = static fn (string $path, ?string $on = null): DeclaredBatch => new DeclaredBatch(null, [new DeclaredFile($path, 5, 'text/plain')], $on);
+        $plan = $uploads->record($this->alma, $this->request, RequestFileAudience::Subcontractor, $batch('plan.txt', $comment->public_id))['files'][0];
+        DB::table('client_request_files')->where('id', $plan->id)->update(['state' => ClientRequestFile::STATE_AVAILABLE]);
+        $started = $uploads->record($this->alma, $this->request, RequestFileAudience::Subcontractor, $batch('started.txt'))['files'][0];
+
+        $page = $this->requests()->page($this->alma, $this->door());
+        $this->assertSame([$plan->public_id], array_column($page['timeline'][0]['attachments'], 'id'));
+        $this->assertSame([$plan->public_id], array_column($page['files']['files'], 'id'));
+        $this->assertSame([RequestFileRoutes::declareUploads($this->request, RequestFileAudience::Subcontractor, $this->door()->share), RequestFileRoutes::completeBatch($this->request, RequestFileAudience::Subcontractor, $this->door()->share)],
+            [$page['files']['upload']['declare_url'], $page['files']['upload']['complete_batch_url']]);
+        $this->assertSame([$plan->public_id], array_column($this->requests()->present($this->alma, $this->door(), true)['files']['files'], 'id'));
+        $this->assertNull($this->requests()->present($this->alma, $this->door(), false)['files']);
+
+        // Attaching to an internal note is the team's alone, even to one a subcontractor is recorded as writing.
+        $note = $this->say(RequestActor::workspace($this->hostOwner), 'Note', true);
+        $uploads->record($this->hostOwner, $this->request, RequestFileAudience::Operator, $batch('internal.txt', $note->public_id));
+        DB::table('client_request_comments')->where('id', $comment->id)->update(['is_internal' => true]);
+        try {
+            $uploads->record($this->alma, $this->request, RequestFileAudience::Subcontractor, $batch('hidden.txt', $comment->public_id));
+            $this->fail('An internal note takes nothing from a subcontractor.');
+        } catch (ValidationException $refused) {
+            $this->assertSame(['comment'], array_keys($refused->errors()));
+        }
+        DB::table('client_request_comments')->where('id', $comment->id)->update(['is_internal' => false]);
+
+        $this->moveRequest($this->request, $this->contact, RequestTransition::Withdraw);
+        $this->request->refresh();
+        $after = $this->requests()->page($this->alma, $this->door())['files'];
+        $this->assertNull($after['upload']);
+        $this->assertSame([$plan->public_id], array_column($after['files'], 'id'));
+        try {
+            $uploads->record($this->alma, $this->request, RequestFileAudience::Subcontractor, $batch('late.txt'));
+            $this->fail('A finished request takes no new file from a subcontractor.');
+        } catch (ValidationException $refused) {
+            $this->assertSame(['files' => ['This request is finished, so files can no longer be added to it.']], $refused->errors());
+        }
+        // What they had started may still finish, or be dropped.
+        $this->assertSame(ClientRequestFile::STATE_DELETED, $uploads->abort($this->alma, $this->request, RequestFileAudience::Subcontractor, $started->public_id)->state);
+        // The team may still file what belongs with it.
+        $uploads->record($this->hostOwner, $this->request, RequestFileAudience::Operator, $batch('handover.txt'));
+        $this->assertNotNull(app(RequestFilesPanel::class)->present($this->hostOwner, $this->request, RequestFileAudience::Operator)['upload'] ?? null);
+    }
+
+    public function test_a_reply_locks_as_every_other_comment_does_and_checks_its_grant_last(): void
+    {
+        $door = $this->door();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->requests()->comment($this->alma, $door, 'On it');
+        $queries = array_column(DB::getQueryLog(), 'query');
+        DB::disableQueryLog();
+        $written = array_find_key($queries, static fn (string $query): bool => str_starts_with($query, 'insert into "client_request_comments"') || str_starts_with($query, 'insert into `client_request_comments`'));
+        $grants = array_keys(array_filter($queries, static fn (string $query): bool => str_contains($query, 'client_request_participants')));
+        $this->assertNotNull($written);
+        $this->assertNotSame([], $grants);
+        $this->assertSame([], array_filter($grants, static fn (int $at): bool => $at < $written));
     }
 }

@@ -33,6 +33,7 @@ use LogicException;
  * @property int|null $revoked_by_user_id
  * @property CarbonImmutable|null $revoked_at
  * @property int|null $active_marker
+ * @property-read ClientProjectParticipation $participation
  */
 #[Hidden(['id', 'workspace_id', 'client_request_id', 'participation_id', 'user_id', 'grantee_key', 'granted_by_user_id', 'revoked_by_user_id', 'active_marker'])]
 class ClientRequestParticipant extends Model implements WorkspaceOwned

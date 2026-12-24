@@ -59,7 +59,7 @@ final class SharedRequests
     {
         $scope = $this->scope($user, $share);
         $request = preg_match('/^REQ-([0-9]{1,8})$/i', $reference, $match) === 1
-            ? $scope->where('client_requests.number', (int) $match[1])->first()
+            ? $scope->where('client_requests.number', $match[1])->first()
             : $scope->where('client_requests.public_id', strtolower($reference))->first();
         abort_if($request === null, 404);
 
@@ -77,19 +77,18 @@ final class SharedRequests
             ->when($cursor !== null, fn (Builder $query) => $query->where('client_requests.number', '<', $cursor))
             ->withCount(['comments as comment_count' => fn (Builder $comments) => $this->conversation($comments, $share)])
             ->orderByDesc('client_requests.number')
-            ->limit($limit + 1)
+            ->limit(/** @infection-ignore-all Equivalent: any row past the page says there is another, and only the page is kept. */ $limit + 1)
             ->get();
-        $next = null;
-        if ($rows->count() > $limit) {
-            $rows = $rows->take($limit)->values();
-            $next = $rows->last()?->number;
+        $page = $rows->take($limit);
+        $this->standing->apply($page, $share->host);
+        $data = [];
+        $last = null;
+        foreach ($page as $request) {
+            $data[] = $this->summary($request, $share);
+            $last = $request->number;
         }
-        $this->standing->apply($rows, $share->host);
 
-        return [
-            'data' => array_values($rows->map(fn (ClientRequest $request): array => $this->summary($request, $share))->all()),
-            'next_cursor' => $next,
-        ];
+        return ['data' => $data, 'next_cursor' => $rows->count() > $limit ? $last : null];
     }
 
     /**
@@ -110,23 +109,27 @@ final class SharedRequests
         $comments = $this->conversation(ClientRequestComment::query(), $share)
             ->where('client_request_id', $request->id)
             ->orderByDesc('id')
-            ->limit(self::COMMENT_LIMIT + 1)
+            ->limit(/** @infection-ignore-all Equivalent: any comment past the limit says it was cut, and only the limit is kept. */ self::COMMENT_LIMIT + 1)
             ->get();
-        $listed = $comments->take(self::COMMENT_LIMIT)->reverse()->values();
+        $listed = $comments->take(self::COMMENT_LIMIT)->reverse();
         $workspaces = $this->authors->workspaceNames($listed);
-
-        return [
-            ...$this->summary($request, $share),
-            'body' => $request->body,
-            'can_comment' => ! $request->status->isFinished(),
-            'comments' => array_values($listed->map(static fn (ClientRequestComment $comment): array => [
+        $conversation = [];
+        foreach ($listed as $comment) {
+            $conversation[] = [
                 'id' => $comment->public_id,
                 'author_name' => $comment->author_name,
                 'author_side' => $comment->author_side->value,
                 'author_workspace_name' => $workspaces[$comment->public_id] ?? null,
                 'body' => $comment->body,
                 'created_at' => ($comment->created_at ?? $request->submitted_at)->toIso8601ZuluString(),
-            ])->all()),
+            ];
+        }
+
+        return [
+            ...$this->summary($request, $share),
+            'body' => $request->body,
+            'can_comment' => ! $request->status->isFinished(),
+            'comments' => $conversation,
             'comments_truncated' => $comments->count() > self::COMMENT_LIMIT,
             'files' => $withFiles ? $this->files->manifest($user, $request, RequestFileAudience::Subcontractor) : null,
         ];
@@ -140,6 +143,7 @@ final class SharedRequests
     public function page(User $user, RequestFileDoor $door): array
     {
         $share = $this->shareOf($door);
+        // @infection-ignore-all Equivalent but for the reads it saves: the files go out in their own prop below, not in this one.
         $request = $this->present($user, $door, false);
         /** @var list<array{id: string, author_name: string, author_side: string, author_workspace_name: string|null, body: string, created_at: string}> $comments */
         $comments = $request['comments'];
@@ -161,37 +165,51 @@ final class SharedRequests
     }
 
     /**
-     * Reply in the conversation, which the client reads. The request and the
-     * grant are locked and read again first, so a reply cannot land after the
-     * request was closed to its author.
+     * Reply in the conversation, which the client reads.
+     *
+     * The grant is locked and checked after the reply is written, and a reply
+     * without one is rolled back, so none lands once the request was closed to
+     * its author. Checking first would hold the grant while the workflow waits
+     * for the request's proposal, which everyone else locks before the request,
+     * and while the insert's foreign key waits for the host workspace, which
+     * ending a participation holds as it reaches for the grant.
      */
     public function comment(User $user, RequestFileDoor $door, string $body): ClientRequestComment
     {
         $share = $this->shareOf($door);
+        $participation = $this->participationOf($share);
 
-        return DB::transaction(function () use ($user, $door, $share, $body): ClientRequestComment {
-            $locked = ClientRequest::query()->where('workspace_id', $share->host->id)
+        return DB::transaction(function () use ($user, $door, $share, $participation, $body): ClientRequestComment {
+            $comment = $this->workflow->comment($door->request, RequestActor::subcontractor($user, $share->viewerWorkspace), $body, false);
+
+            $onProject = ClientRequest::query()->where('workspace_id', $share->host->id)
                 ->where('client_project_id', $share->project->id)->whereKey($door->request->id)
                 ->tap(Locks::forUpdate())->first();
-            abort_if($locked === null, 404);
+            abort_if($onProject === null, 404);
             $held = ClientRequestParticipant::query()
-                ->where('workspace_id', $share->host->id)->where('client_request_id', $locked->id)
-                ->where('participation_id', $share->participation?->id)
+                ->where('workspace_id', $share->host->id)->where('client_request_id', $onProject->id)
+                ->where('participation_id', $participation->id)
                 ->whereIn('grantee_key', [ClientRequestParticipant::WHOLE_WORKSPACE, $user->id])
                 ->whereNotNull('active_marker')
                 ->tap(Locks::forUpdate())->first();
             abort_if($held === null, 404);
 
-            return $this->workflow->comment($locked, RequestActor::subcontractor($user, $share->viewerWorkspace), $body, false);
+            return $comment;
         });
     }
 
     /** @return Builder<ClientRequest> */
     private function scope(User $user, SharedProjectContext $share): Builder
     {
-        abort_unless($share->participation instanceof ClientProjectParticipation, 404);
+        return $this->visibility->forSubcontractor($user, $this->participationOf($share));
+    }
 
-        return $this->visibility->forSubcontractor($user, $share->participation);
+    /** The host has none, so a door it was handed opens nothing here. */
+    private function participationOf(SharedProjectContext $share): ClientProjectParticipation
+    {
+        abort_if($share->participation === null, 404);
+
+        return $share->participation;
     }
 
     private function shareOf(RequestFileDoor $door): SharedProjectContext
@@ -223,14 +241,15 @@ final class SharedRequests
             'status_label' => $request->status->label(),
             'priority' => $request->priority->value,
             'priority_label' => $request->priority->label(),
-            'project' => ['id' => $share->project->public_id, 'name' => (string) $share->project->name],
-            'host_workspace_name' => (string) $share->host->name,
+            'project' => ['id' => $share->project->public_id, 'name' => $share->project->name],
+            'host_workspace_name' => $share->host->name,
             'requested_by_name' => $request->requested_by_name,
+            // @infection-ignore-all Equivalent: both reads above count the conversation, and a count is an int; the default is for the type.
             'comment_count' => (int) ($request->comment_count ?? 0),
             'needed_by' => $request->needed_by?->toDateString(),
             'submitted_at' => $request->submitted_at->toIso8601ZuluString(),
             'updated_at' => ($request->updated_at ?? $request->submitted_at)->toIso8601ZuluString(),
-            'web_url' => url(route('shared-projects.requests.show', [$share->viewerWorkspace, $share->project->public_id, $request->public_id], absolute: false)),
+            'web_url' => route('shared-projects.requests.show', [$share->viewerWorkspace, $share->project->public_id, $request->public_id]),
         ];
     }
 }

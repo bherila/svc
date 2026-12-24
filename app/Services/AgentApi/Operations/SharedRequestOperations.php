@@ -165,7 +165,10 @@ final class SharedRequestOperations
     /** @return list<string> the fields a write's body may carry */
     public static function bodyFields(string $id): array
     {
-        return self::isFileOperation($id) ? ClientRequestOperations::bodyFields(self::counterpart($id)) : array_keys((array) self::requestSchema($id)['properties']);
+        // An empty map is an object (`{}`) in the schema, so it publishes as one.
+        $properties = self::requestSchema($id)['properties'] ?? [];
+
+        return is_array($properties) ? array_keys($properties) : [];
     }
 
     /** @return array<string, mixed> the JSON schema of a component this family adds */

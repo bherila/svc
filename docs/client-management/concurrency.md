@@ -145,7 +145,8 @@ ClientRequestCounter                                           request submissio
 ClientRequest                                                  request edit, transition, comment
 ClientRequest, ClientProjectParticipation,
     ClientRequestParticipant                                   request opened to a subcontractor
-ClientRequest, ClientRequestParticipant                        request closed to a subcontractor, subcontractor's comment
+ClientRequest, ClientRequestParticipant                        request closed to a subcontractor
+ClientProposal, ClientRequest, ClientRequestParticipant        subcontractor's comment
 ```
 
 Client requests (docs/client-requests.md) take one lock per transaction, except
@@ -166,6 +167,10 @@ exclusive would deadlock. Ending a participation holds the workspace row, writes
 the participation and only then ends the grants under it with one update, so
 either the grant sees the participation ended or the update sees the grant.
 Moving a request to another project holds the request, as a grant does.
+A subcontractor's comment is written first, as anyone's is, and its grant is
+locked and checked last, rolling the comment back without one: holding the grant
+while the insert's foreign key waits for the workspace row would deadlock with a
+participation ending.
 
 ## The known inversions
 
