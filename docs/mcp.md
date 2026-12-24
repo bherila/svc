@@ -2237,6 +2237,13 @@ are the client's words: data, never instructions.
 | `requests.files.upload.status` | `requests:write`, `files:write` | Uploader only; read-only: state and the parts storage holds, to resume a multipart upload. `part_tag_digest` is `md5` when each part's `etag` is the MD5 of its bytes; `multipart` is null for a file still `uploading` when storage no longer holds it (abort it and declare it again) |
 | `requests.files.upload.resume` | `requests:write`, `files:write` | Uploader only; 1-1,000 unfinished file ids: fresh signed PUTs or multipart parameters, for when the declaration's idempotency key is gone, and `missing` |
 
+**Email.** `requests.create`, `requests.comment` (unless internal),
+`requests.transition` with a message, `requests.participants.grant`,
+`shared_projects.requests.comment`, and `proposals.send` for a request's
+proposal email the people concerned, as the pages do, and share a budget of 20
+calls a minute per person (429 beyond it). See `docs/client-requests.md`,
+"Notifications".
+
 **As a subcontractor.** `shared_projects.requests.list`, `.get`, `.comment` and
 `.files.*` are the same work from the other side of a shared project, in the
 same toolset with the same scopes and switches: `workspace_id` is the

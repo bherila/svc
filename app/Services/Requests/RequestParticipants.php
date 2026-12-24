@@ -39,6 +39,7 @@ final class RequestParticipants
         private readonly SharedProjectAccess $shares,
         private readonly SharedProjectReadService $sharedReads,
         private readonly AccessAuditLog $audit,
+        private readonly RequestNotifier $notifier,
         private readonly WorkspaceClock $clock = new WorkspaceClock,
     ) {}
 
@@ -132,6 +133,7 @@ final class RequestParticipants
                 'active_marker' => 1,
             ])->save();
             $this->record($actor, $host, $participant, AccessAuditAction::RequestAccessGranted, $person, null, $this->state($grant, $current, $participation));
+            $this->notifier->granted($current, $grant, $actor);
 
             return $grant;
         });

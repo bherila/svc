@@ -816,7 +816,7 @@ final class AgentOperationCatalog
             $this->tool(
                 'proposals.send',
                 'Send proposal',
-                'Only after explicit user confirmation, mark a draft proposal sent and make it available in the client portal. Does not email a recipient. Workspace managers only; current proposal version required.',
+                'Only after explicit user confirmation, mark a draft proposal sent and make it available in the client portal. Emails nobody, unless it answers a client request: then the contacts following that request who may read it. Workspace managers only; current proposal version required.',
                 [AgentMcpWriteTools::class, 'proposalsSend'],
                 Effect::LocalWrite,
                 true,

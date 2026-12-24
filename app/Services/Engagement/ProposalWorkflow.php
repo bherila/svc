@@ -29,8 +29,8 @@ class ProposalWorkflow
         private readonly ProposalAcceptanceAgreementQuery $acceptanceAgreements,
         private readonly AcceptedWorkProjects $workProjects,
         private readonly ActiveAgreementsQuery $activeAgreements,
+        private readonly RequestWorkflow $requests,
         private readonly WorkspaceClock $clock = new WorkspaceClock,
-        private readonly RequestWorkflow $requests = new RequestWorkflow,
         private readonly ProposalExpiry $expiry = new ProposalExpiry,
     ) {}
 

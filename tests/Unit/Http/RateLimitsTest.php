@@ -86,7 +86,7 @@ final class RateLimitsTest extends TestCase
 
     public function test_costly_limiters_are_lower_and_keyed_per_person(): void
     {
-        $this->assertSame(['payment-keys' => 5, 'documents' => 10, 'revenue' => 60], RateLimits::COSTLY);
+        $this->assertSame(['payment-keys' => 5, 'documents' => 10, 'revenue' => 60, 'request-mail' => 20], RateLimits::COSTLY);
         $this->assertSame([], array_intersect_key(RateLimits::COSTLY, RateLimits::DEFAULTS));
 
         $request = $this->request('198.51.100.7');
