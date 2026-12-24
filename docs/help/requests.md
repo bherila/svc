@@ -35,6 +35,10 @@ If the client declines the proposal, its valid-until date passes, or you **Withd
 
 Replies are shown to the client, and you can attach files to a reply. Turn on **Internal note** to write something only your team sees. **Edit details** changes the title, description, priority, deadline, budget, project or assignee while the request is open.
 
+## Who is emailed
+
+A new request, and a client's reply, is emailed to the person it is assigned to, or to your owners and admins while it is assigned to nobody. Your replies, your questions and the request's proposal are emailed to the contact who sent the request and to any other contact who has written in it. If your team logged the request, no contact is emailed until one of them replies. You are not emailed about what you do yourself, and internal notes are never emailed.
+
 ## Files
 
 The **Files** card lists what has been attached to the request, with folders kept as they were uploaded. Images, PDFs, video, audio and plain text open in a viewer; anything else downloads.
@@ -47,7 +51,7 @@ If the page is reloaded or closed before a file has finished, the upload stops. 
 
 When a request is on a [shared project](help:shared-projects), its **Subcontractors** card shows which partners can open it. Taking part in the project does not open its requests: an owner or admin chooses **Give access**, then the business, and either everyone there or one person.
 
-They see what was asked, the conversation and the files, and can reply and add files while the request is open. The client reads their replies with their name, as part of your team. They never see internal notes, internal files, the budget or a proposal.
+The person, or the business's owners and admins, gets an email with a link. They see what was asked, the conversation and the files, and can reply and add files while the request is open. The client reads their replies with their name, as part of your team. They never see internal notes, internal files, the budget or a proposal.
 
 **Remove…** ends that access at once. If you gave it both to a business and to someone there by name, remove both. It also ends when the partner leaves the shared project, or when the request moves to another project, and you would have to give it again. What they wrote stays on the request.
 

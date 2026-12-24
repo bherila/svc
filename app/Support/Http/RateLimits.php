@@ -70,6 +70,10 @@ final class RateLimits
         // The Dashboard and client roster, which project every agreement's revenue on each load
         // (twice, with a deferred prop). Per person; a moderate ceiling, not a cache.
         'revenue' => 60,
+        // Writes on a client request that email people, one send each in the request: submitting,
+        // commenting, moving it, sending its proposal and opening it to a subcontractor. Per
+        // person; the agent API's own throttle still applies outside this one.
+        'request-mail' => 20,
     ];
 
     /** The {@see COSTLY} limiters that also carry a bucket for the route's workspace, drawn on by its managers. */

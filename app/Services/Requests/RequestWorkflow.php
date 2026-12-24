@@ -39,14 +39,15 @@ use Illuminate\Validation\ValidationException;
  * because that is a property of the request's lifecycle rather than of who the
  * person is.
  *
- * Nothing here is deferred or queued: there is no notification in this slice,
- * and every write happens in the request.
+ * Every write happens in the request, and nothing is queued. The one thing
+ * deferred is email: {@see RequestNotifier} sends it once the change commits.
  */
 final class RequestWorkflow
 {
     private const string COUNTERS = 'client_request_counters';
 
     public function __construct(
+        private readonly RequestNotifier $notifier,
         private readonly WorkspaceClock $clock = new WorkspaceClock,
         private readonly ProposalExpiry $expiry = new ProposalExpiry,
         private readonly RequestGrants $grants = new RequestGrants,
@@ -73,6 +74,7 @@ final class RequestWorkflow
             ]);
 
             $this->record($request, $actor, RequestEventType::Submitted, null, RequestStatus::Submitted);
+            $this->notifier->submitted($request, $actor);
 
             return $request;
         });
@@ -180,7 +182,8 @@ final class RequestWorkflow
             $this->record($locked, $actor, RequestEventType::Transitioned, $from, $target, $transition->value);
 
             if ($message !== null && $transition !== RequestTransition::Decline) {
-                $this->postComment($locked, $actor, $message, false);
+                $comment = $this->postComment($locked, $actor, $message, false);
+                $this->notifier->commented($locked, $actor, $comment, $transition === RequestTransition::Ask);
             }
 
             return $locked;
@@ -219,6 +222,7 @@ final class RequestWorkflow
                 $locked->save();
                 $this->record($locked, $actor, RequestEventType::Returned, RequestStatus::NeedsInfo, RequestStatus::Reviewing);
             }
+            $this->notifier->commented($locked, $actor, $comment, false);
 
             return $comment;
         });
@@ -301,6 +305,7 @@ final class RequestWorkflow
 
         $this->recordAs($locked, $sender, $sender->name ?? $locked->workspace->name, RequestSide::Workspace,
             RequestEventType::ProposalSent, $to === $from ? null : $from, $to === $from ? null : $to, $proposal->title);
+        $this->notifier->proposalSent($locked, $proposal, $sender);
     }
 
     /**

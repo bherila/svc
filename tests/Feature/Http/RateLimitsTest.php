@@ -157,6 +157,12 @@ final class RateLimitsTest extends TestCase
             'workspaces.timesheet.export' => 'throttle:documents',
             'workspaces.dashboard' => 'throttle:revenue',
             'clients.index' => 'throttle:revenue',
+            'agent-api.v1.requests.store' => 'throttle:request-mail',
+            'agent-api.v1.requests.comments.store' => 'throttle:request-mail',
+            'agent-api.v1.requests.transition' => 'throttle:request-mail',
+            'agent-api.v1.requests.participants.store' => 'throttle:request-mail',
+            'agent-api.v1.shared-projects.requests.comments.store' => 'throttle:request-mail',
+            'agent-api.v1.proposals.send' => 'throttle:request-mail',
         ];
         foreach ($expected as $name => $middleware) {
             $route = Route::getRoutes()->getByName($name);

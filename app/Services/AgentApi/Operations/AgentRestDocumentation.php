@@ -1547,7 +1547,7 @@ final class AgentRestDocumentation
             'proposals.send' => [
                 'method' => 'POST',
                 'scopes' => ['proposals:write', 'proposals:read'],
-                'description' => 'Explicit confirmation and current proposal version required. Manager only; marks sent and publishes to client portal, without email. Both workflow and proposal write cutovers required.',
+                'description' => 'Explicit confirmation and current proposal version required. Manager only; marks sent and publishes to client portal. Emails nobody, unless it answers a client request and client requests are switched on: then the contacts following that request who may read it. Both workflow and proposal write cutovers required.',
                 'parameters' => ['WorkspaceId', self::uuidPath('proposal'), 'IdempotencyKey'],
                 'request' => 'ProposalSendRequest',
                 'response' => 'ProposalResponse',

@@ -105,7 +105,9 @@ export function RequestComposer({
                 const uncertain =
                     result.status === 0 ||
                     result.status === 408 ||
-                    result.status >= 500;
+                    result.status >= 500 ||
+                    // Too many calls says nothing about an earlier send whose answer was lost.
+                    (replyUncertain && result.status === 429);
                 setReplyFailure(result.message);
                 setReplyErrors(
                     Object.fromEntries(

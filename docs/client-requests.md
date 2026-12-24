@@ -349,6 +349,41 @@ the host's addresses.
 grant, a colleague's grant, another business's grant, a revoked one and an ended
 participation, and expect 404 from each.
 
+## Notifications
+
+`RequestNotifier` words each email and `RequestRecipients` decides who gets it.
+`RequestWorkflow` and `RequestParticipants` call it inside the transaction that
+makes the change; it sends through `DB::afterCommit`, in the request, because
+nothing in production reads a queue. A refused or rolled back write and a
+replayed idempotency key send nothing. A failure to send is logged, without the
+address, and never undoes the change.
+
+| What happened | Who is emailed |
+| --- | --- |
+| A request is submitted, by a contact or logged by the team | The team |
+| A client contact comments | The team |
+| The team comments, asks a question, or adds a message to a move | The client's followers |
+| A subcontractor comments | The client's followers and the team |
+| The request's proposal is sent | The client's followers who may read that proposal |
+| The request is opened to a subcontractor | The person, or the business's owners and admins |
+
+- **The team** is the request's assignee, or the workspace's owners and admins
+  while it has none, or has one who no longer reaches the client.
+- **The client's followers** are the contact who submitted the request and every
+  contact who has commented on it, while they are still a contact who may see
+  it. A request the team logged has none until a contact writes in it.
+- Whoever did it is not emailed. Each person gets one copy of their own: on a
+  subcontractor's reply, somebody on both sides gets the team's. Each side is
+  at most `RequestRecipients::MAX` people, counted after those who may not be
+  told are left out.
+- A subcontractor is emailed only if the request is still open to them, through
+  the business it was opened to, when the email is prepared.
+- An internal note emails nobody, nor does a move with no message or a decline.
+- An email quotes up to 1,000 characters of what was written and links to the
+  request in the reader's own part of SVC. It never carries the budget or a
+  proposal's price. A subcontractor's does not name the client, and a client's
+  does not name the subcontractor's business.
+
 ## Files: direct-to-storage uploads and downloads
 
 ### Why the change from `file-storage-plan.md`
@@ -809,8 +844,9 @@ and fetching it lists the `requests` toolset (docs/mcp.md, "Client requests").
 - **Throttles** (`RouteThrottleCensusTest`): every request and request-file
   operation, browser or agent, is on the agent API and takes
   `RateLimits::AGENT_API_THROTTLE`; the local adapter's byte transfers keep
-  `RateLimits::REQUEST_TRANSFERS`. Mail on submit, comment and transition
-  is a later slice and brings its own `RateLimits::COSTLY` bucket.
+  `request-transfers`. The writes that email people take `request-mail`
+  (`RateLimits::COSTLY`, 20/min per person) as well; an MCP tool runs the same
+  route, so it draws on the same bucket.
 - **Bounds** (`ValidationBoundsCensusTest`): every array has `max:`;
   `needed_by` has `after`/`before`; byte counts have `max`; part numbers
   `between:1,10000`; list windows capped in code.
@@ -818,9 +854,8 @@ and fetching it lists the `requests` toolset (docs/mcp.md, "Client requests").
   If markdown is supported, it goes through a sanitizer, never raw HTML.
 - **No ids for the browser to assemble**: every action and module arrives as a
   finished URL or `null`.
-- **Notifications** happen in the request (no queue): submit emails the
-  workspace's request contacts; ask/proposal/comment emails the client's
-  followers; deferred to commit where inside a transaction.
+- **Notifications** happen in the request (no queue), after commit, to people
+  who may open the request at that moment. See *Notifications*.
 - **Quota**: per-workspace stored-bytes limit checked at declare time against
   declared plus stored bytes.
 - **Erasure**: deleting a request soft-deletes it and its files; the repair

@@ -436,6 +436,11 @@ describe('composer attachments', () => {
             .fn()
             .mockRejectedValueOnce(new TypeError('offline'))
             .mockResolvedValueOnce(
+                new Response(JSON.stringify({ message: 'Slow down.' }), {
+                    status: 429,
+                }),
+            )
+            .mockResolvedValueOnce(
                 new Response(
                     JSON.stringify({
                         data: { id: 'r' },
@@ -463,14 +468,19 @@ describe('composer attachments', () => {
         expect(screen.getByText(/could not be reached/)).toBeVisible();
         expect(screen.getByRole('textbox')).toBeDisabled();
 
+        // Too many calls says nothing about whether the first one was saved.
         await user.click(screen.getByRole('button', { name: 'Send' }));
         expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(screen.getByRole('textbox')).toBeDisabled();
+
+        await user.click(screen.getByRole('button', { name: 'Send' }));
+        expect(fetchMock).toHaveBeenCalledTimes(3);
         const keys = fetchMock.mock.calls.map(
             ([, init]) =>
                 (init as RequestInit & { headers: Record<string, string> })
                     .headers['Idempotency-Key'],
         );
-        expect(keys[0]).toBe(keys[1]);
+        expect(new Set(keys).size).toBe(1);
         expect(
             requestUploads()
                 .getSnapshot()

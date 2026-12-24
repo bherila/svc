@@ -117,18 +117,19 @@ Route::prefix('v1')
         $workspaceOperation('timesheets.approved', [AgentSubmissionController::class, 'approved']);
         // Client requests (docs/client-requests.md): one family for both sides, the side decided per call
         // on the caller's relationship. {request} is a request's id or its reference (REQ-0147).
+        // The writes that email people take `request-mail` as well as the group's throttle, over MCP too: its tools run these routes.
         $requestRef = ClientRequestOperations::REQUEST_PATTERN;
         $workspaceOperation('requests.list', [AgentClientRequestController::class, 'index']);
         $workspaceOperation('requests.get', [AgentClientRequestController::class, 'show'])->where('request', $requestRef);
         $workspaceOperation('requests.options', [AgentClientRequestController::class, 'options'])->where('request', $requestRef);
         $workspaceOperation('requests.work_destinations', [AgentClientRequestController::class, 'workDestinations'])->where('request', $requestRef);
-        $workspaceOperation('requests.create', [AgentClientRequestController::class, 'store'])->whereUuid('client');
+        $workspaceOperation('requests.create', [AgentClientRequestController::class, 'store'])->whereUuid('client')->middleware('throttle:request-mail');
         $workspaceOperation('requests.update', [AgentClientRequestController::class, 'update'])->where('request', $requestRef);
-        $workspaceOperation('requests.comment', [AgentClientRequestController::class, 'comment'])->where('request', $requestRef);
-        $workspaceOperation('requests.transition', [AgentClientRequestController::class, 'transition'])->where('request', $requestRef);
+        $workspaceOperation('requests.comment', [AgentClientRequestController::class, 'comment'])->where('request', $requestRef)->middleware('throttle:request-mail');
+        $workspaceOperation('requests.transition', [AgentClientRequestController::class, 'transition'])->where('request', $requestRef)->middleware('throttle:request-mail');
         $workspaceOperation('requests.proposal.draft', [AgentClientRequestController::class, 'draftProposal'])->where('request', $requestRef);
         $workspaceOperation('requests.participants.list', [AgentClientRequestController::class, 'participants'])->where('request', $requestRef);
-        $workspaceOperation('requests.participants.grant', [AgentClientRequestController::class, 'grantParticipant'])->where('request', $requestRef);
+        $workspaceOperation('requests.participants.grant', [AgentClientRequestController::class, 'grantParticipant'])->where('request', $requestRef)->middleware('throttle:request-mail');
         $workspaceOperation('requests.participants.revoke', [AgentClientRequestController::class, 'revokeParticipant'])->where('request', $requestRef)->whereUuid('participant');
         $workspaceOperation('requests.files.download_urls', [AgentClientRequestController::class, 'downloadUrls'])->where('request', $requestRef);
         $workspaceOperation('requests.files.upload.declare', [AgentClientRequestController::class, 'declareUpload'])->where('request', $requestRef);
@@ -141,7 +142,7 @@ Route::prefix('v1')
         // The requests a host opened to a subcontractor, from the subcontractor's own workspace, under the shared project.
         $workspaceOperation('shared_projects.requests.list', [AgentSharedRequestController::class, 'index'])->whereUuid('project');
         $workspaceOperation('shared_projects.requests.get', [AgentSharedRequestController::class, 'show'])->whereUuid('project')->where('request', $requestRef);
-        $workspaceOperation('shared_projects.requests.comment', [AgentSharedRequestController::class, 'comment'])->whereUuid('project')->where('request', $requestRef);
+        $workspaceOperation('shared_projects.requests.comment', [AgentSharedRequestController::class, 'comment'])->whereUuid('project')->where('request', $requestRef)->middleware('throttle:request-mail');
         $workspaceOperation('shared_projects.requests.files.download_urls', [AgentSharedRequestController::class, 'downloadUrls'])->whereUuid('project')->where('request', $requestRef);
         $workspaceOperation('shared_projects.requests.files.upload.declare', [AgentSharedRequestController::class, 'declareUpload'])->whereUuid('project')->where('request', $requestRef);
         $workspaceOperation('shared_projects.requests.files.upload.sign_parts', [AgentSharedRequestController::class, 'signParts'])->whereUuid('project')->where('request', $requestRef)->whereUuid('file');
@@ -260,7 +261,7 @@ Route::prefix('v1')
         $workspaceOperation('proposals.list', [AgentProposalController::class, 'index']);
         $workspaceOperation('proposals.get', [AgentProposalController::class, 'show'])->whereUuid('proposal');
         $workspaceOperation('proposals.create', [AgentProposalController::class, 'store']);
-        $workspaceOperation('proposals.send', [AgentProposalController::class, 'send'])->whereUuid('proposal');
+        $workspaceOperation('proposals.send', [AgentProposalController::class, 'send'])->whereUuid('proposal')->middleware('throttle:request-mail');
         $workspaceOperation('proposals.accept', [AgentProposalController::class, 'accept'])->whereUuid('proposal');
         $workspaceOperation('proposals.decline', [AgentProposalController::class, 'decline'])->whereUuid('proposal');
         $workspaceOperation('proposals.withdraw', [AgentProposalController::class, 'withdraw'])->whereUuid('proposal');

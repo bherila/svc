@@ -135,5 +135,6 @@ return [
         'payment-keys' => env('SVC_RATE_LIMIT_PAYMENT_KEYS'),
         'documents' => env('SVC_RATE_LIMIT_DOCUMENTS'),
         'revenue' => env('SVC_RATE_LIMIT_REVENUE'),
+        'request-mail' => env('SVC_RATE_LIMIT_REQUEST_MAIL'),
     ],
 ];
