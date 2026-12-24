@@ -362,19 +362,19 @@ final class RequestProposalTest extends TestCase
         $this->assertSame('The hourly rate field must be at least 0.', $refused->json('errors.hourly_rate_amount.0'));
     }
 
-    /** A project's rates are for those who hold it, on the page and over the API alike. */
-    public function test_a_teammate_without_the_proposals_project_is_not_shown_its_rate(): void
+    /** A project's proposal is for those who hold the project, on the page and over the API alike. */
+    public function test_a_teammate_without_the_proposals_project_is_not_shown_it(): void
     {
         [$workspace, $owner, $company, $project] = $this->requestWorld('prop-rate-reach');
         $other = ClientProject::query()->create(['workspace_id' => $workspace->id, 'client_company_id' => $company->id, 'name' => 'Synthetic other project']);
         $request = $this->reviewing($company, $owner);
         $this->requestApi($owner, 'POST', $this->draftUrl($workspace, $request), $this->draftBody($request, ['project' => $other->public_id, 'hourly_rate_amount' => 20000]))->assertCreated();
 
-        foreach ([[$owner, 20000], [$this->requestMember($workspace, $other, suffix: 'holds'), 20000], [$this->requestMember($workspace, $project, suffix: 'does-not'), null]] as [$reader, $expected]) {
+        foreach ([[$owner, true], [$this->requestMember($workspace, $other, suffix: 'holds'), true], [$this->requestMember($workspace, $project, suffix: 'does-not'), false]] as [$reader, $shown]) {
             $this->actingAs($reader)->get($this->operatorPage($workspace, $company, $request))->assertOk()
-                ->assertInertia(fn (Assert $page) => $page->where('proposal.status', 'draft')->where('proposal.hourly_rate_amount', $expected));
+                ->assertInertia(fn (Assert $page) => $shown ? $page->where('proposal.status', 'draft')->where('proposal.hourly_rate_amount', 20000) : $page->where('proposal', null));
             $this->requestApi($reader, 'GET', $this->requestApiUrl($workspace, $request))->assertOk()
-                ->assertJsonPath('data.proposal.status', 'draft')->assertJsonPath('data.proposal.hourly_rate_amount', $expected);
+                ->assertJsonPath('data.proposal.status', $shown ? 'draft' : null)->assertJsonPath('data.proposal.hourly_rate_amount', $shown ? 20000 : null);
         }
     }
 

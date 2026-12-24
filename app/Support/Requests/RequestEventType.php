@@ -43,6 +43,16 @@ enum RequestEventType: string
         };
     }
 
+    /** Whether `detail` quotes a proposal: its title, or the client's reason for declining it. */
+    public function quotesProposal(): bool
+    {
+        return match ($this) {
+            self::ProposalDrafted, self::ProposalSent, self::ProposalAccepted, self::ProposalDeclined,
+            self::ProposalWithdrawn, self::ProposalDiscarded, self::ProposalExpired => true,
+            self::Submitted, self::Transitioned, self::Returned, self::Assigned, self::Unassigned, self::Updated => false,
+        };
+    }
+
     /**
      * The timeline sentence. Database-free: everything it needs was stored on
      * the event when it happened.

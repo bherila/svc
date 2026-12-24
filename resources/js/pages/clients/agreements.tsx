@@ -136,7 +136,11 @@ export default function ClientAgreements({
                     <Card>
                         <CardContent>
                             {proposals.length === 0 ? (
-                                <Empty>No proposals yet.</Empty>
+                                <Empty>
+                                    {createProposalHref !== null
+                                        ? 'No proposals yet.'
+                                        : 'No proposals to show.'}
+                                </Empty>
                             ) : (
                                 <ul className="grid grid-cols-1 divide-y divide-border">
                                     {proposals.map((proposal) => (

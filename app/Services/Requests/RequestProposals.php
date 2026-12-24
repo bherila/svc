@@ -34,7 +34,8 @@ use Illuminate\Validation\ValidationException;
  *
  * A client contact sees the request's proposal only once it would see it
  * anywhere else - sent, visible to the client, and within the projects the
- * contact reaches - so a draft never reaches the portal or a client token.
+ * contact reaches - so a draft never reaches the portal or a client token. A
+ * teammate sees it only when they hold its project, or it names none.
  */
 final class RequestProposals
 {
@@ -152,7 +153,7 @@ final class RequestProposals
         }
 
         $url = $this->url($proposal, $company, $viewer->user, $viewer->workspace, $viewer->side);
-        if ($viewer->isClient() && $url === null) {
+        if ($url === null) {
             return null;
         }
 
@@ -160,7 +161,7 @@ final class RequestProposals
         $standing = $this->expiry->standing($proposal);
 
         return [
-            ...$this->facts($proposal, $url !== null),
+            ...$this->facts($proposal),
             'url' => $url,
             'send' => $manager && $standing === ProposalStatus::Draft ? [
                 'url' => route('agent-api.v1.proposals.send', [$viewer->workspace, $proposal->public_id], absolute: false),
@@ -182,11 +183,11 @@ final class RequestProposals
             return null;
         }
         $url = $this->url($proposal, $company, $user, $workspace, $side);
-        if ($side === RequestSide::Client && $url === null) {
+        if ($url === null) {
             return null;
         }
 
-        return [...$this->facts($proposal, $url !== null), 'total_amount' => $proposal->totals()->combined(), 'web_url' => $url === null ? null : url($url)];
+        return [...$this->facts($proposal), 'total_amount' => $proposal->totals()->combined(), 'web_url' => url($url)];
     }
 
     /** Whether the request already has a proposal out: a draft, or one the client may still answer. */
@@ -217,12 +218,9 @@ final class RequestProposals
     }
 
     /**
-     * A project's rates are read by those who hold it, so a teammate who
-     * cannot open the proposal is not shown its rate here either.
-     *
      * @return array{id: string, title: string, status: string, totals_by_cadence: list<array{cadence: string, label: string, amount: int}>, currency: string, hourly_rate_amount: int|null, valid_until: string|null, sent_at: string|null, accepted_at: string|null, declined_at: string|null, decline_reason: string|null}
      */
-    private function facts(ClientProposal $proposal, bool $opens): array
+    private function facts(ClientProposal $proposal): array
     {
         return [
             'id' => $proposal->public_id,
@@ -230,7 +228,7 @@ final class RequestProposals
             'status' => $this->expiry->standing($proposal)->value,
             'totals_by_cadence' => $proposal->totals()->toArray(),
             'currency' => $proposal->currency,
-            'hourly_rate_amount' => $opens ? $proposal->hourly_rate_amount : null,
+            'hourly_rate_amount' => $proposal->hourly_rate_amount,
             'valid_until' => $proposal->valid_until?->toDateString(),
             'sent_at' => $proposal->sent_at?->toIso8601ZuluString(),
             'accepted_at' => $proposal->accepted_at?->toIso8601ZuluString(),

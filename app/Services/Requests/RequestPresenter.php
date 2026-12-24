@@ -111,6 +111,11 @@ final class RequestPresenter
      * and an event share a moment, the event comes first: an `ask` reads as
      * "asked for more information", then the question.
      *
+     * An event does not record which project its proposal was for, and one
+     * request may have had several, so a teammate held to some projects reads
+     * that a proposal was sent or declined without its title or the reason.
+     * The proposal card carries both for those who hold its project.
+     *
      * @param  iterable<ClientRequestComment>  $comments
      * @param  iterable<ClientRequestEvent>  $events
      * @return list<array{id: string, type: 'comment'|'event', author_name: string, author_side: string, body: string|null, summary: string|null, internal: bool, created_at: string}>
@@ -130,7 +135,11 @@ final class RequestPresenter
                 'author_name' => $event->actor_name,
                 'author_side' => $event->actor_side->value,
                 'body' => null,
-                'summary' => $event->type->summary($event->actor_name, $event->detail, $event->to_status),
+                'summary' => $event->type->summary(
+                    $event->actor_name,
+                    $viewer->viewableProjectIds !== null && $event->type->quotesProposal() ? null : $event->detail,
+                    $event->to_status,
+                ),
                 'internal' => ! $viewer->isClient() && $event->is_internal,
                 'created_at' => $at->toISOString(),
             ]];

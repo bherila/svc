@@ -214,8 +214,7 @@ final class PaletteRecordSearch
         } else {
             $this->withinCompanyProjects($query, $workspace, 'client_proposals');
             // A project proposal needs the project; one for the whole client needs only the client.
-            $query->when($viewable !== null, fn (Builder $q) => $q->where(fn (Builder $scope) => $scope
-                ->whereNull('client_project_id')->orWhereIn('client_project_id', $viewable ?? [])));
+            $query->withinProjects($viewable);
         }
 
         return $query->tap(fn (Builder $q) => $lookup->constrain($q, SearchColumn::Title, SearchResultKind::Proposal))

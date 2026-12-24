@@ -77,7 +77,7 @@ final class OperatorClientHomeQuery
             latestInvoice: $this->latestInvoice($workspace, $company, $user),
             recentTime: $this->recentTime($workspace, $company, $projectIds, $projectNames),
             openTasks: $this->openTasks($workspace, $projectIds, $projectNames),
-            engagement: $this->engagement($workspace, $company, $user),
+            engagement: $this->engagement($workspace, $company, $user, $viewableProjectIds),
             links: [
                 'invoices' => route('clients.invoices', [$workspace, $company], absolute: false),
                 'time' => route('clients.time', [$workspace, $company], absolute: false),
@@ -165,7 +165,8 @@ final class OperatorClientHomeQuery
             ->all());
     }
 
-    private function engagement(Workspace $workspace, ClientCompany $company, User $user): EngagementSummary
+    /** @param  list<int>|null  $viewableProjectIds */
+    private function engagement(Workspace $workspace, ClientCompany $company, User $user, ?array $viewableProjectIds): EngagementSummary
     {
         $agreement = $this->billing->constrainAgreements(
             ClientAgreement::query()
@@ -184,6 +185,7 @@ final class OperatorClientHomeQuery
         $proposal = ClientProposal::query()
             ->where('workspace_id', $workspace->id)
             ->where('client_company_id', $company->id)
+            ->withinProjects($viewableProjectIds)
             ->whereStanding(ProposalStatus::Sent, $today)
             ->orderByDesc('sent_at')
             ->orderByDesc('id')

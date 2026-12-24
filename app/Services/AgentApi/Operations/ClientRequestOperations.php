@@ -385,7 +385,8 @@ final class ClientRequestOperations
                 'comments' => ['type' => 'array', 'maxItems' => ClientRequestApi::COMMENT_LIMIT, 'items' => $ref('ClientRequestComment')],
                 'comments_truncated' => ['type' => 'boolean'],
                 'files' => ['oneOf' => [$ref('ClientRequestFiles'), ['type' => 'null']]],
-                'proposal' => ['oneOf' => [$ref('ClientRequestProposal'), ['type' => 'null']]],
+                'proposal' => ['oneOf' => [$ref('ClientRequestProposal'), ['type' => 'null']],
+                    'description' => 'Null while the request has none, to a team member who does not hold the proposal\'s project, and to a client contact until it is sent and visible to them.'],
             ]),
             'ClientRequestProposal' => self::object([
                 'id' => $uuid,
@@ -394,7 +395,7 @@ final class ClientRequestOperations
                 'totals_by_cadence' => ['type' => 'array', 'maxItems' => count(ChargeCadence::cases()), 'description' => ProposalTotals::DESCRIPTION, 'items' => $ref('ProposalCadenceTotal')],
                 'total_amount' => [...$int, 'description' => ProposalTotals::COMBINED_DESCRIPTION],
                 'currency' => ['type' => 'string', 'pattern' => '^[A-Z]{3}$'],
-                'hourly_rate_amount' => ['type' => ['integer', 'null'], 'minimum' => 0, 'description' => RetainerRate::DESCRIPTION.' Also null to a team member who does not hold the proposal\'s project.'],
+                'hourly_rate_amount' => ['type' => ['integer', 'null'], 'minimum' => 0, 'description' => RetainerRate::DESCRIPTION],
                 'valid_until' => $nullableDate,
                 'sent_at' => $nullableInstant,
                 'accepted_at' => $nullableInstant,
