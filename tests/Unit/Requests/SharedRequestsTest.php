@@ -8,6 +8,7 @@ use App\Models\ClientRequestComment;
 use App\Models\ClientRequestFile;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Models\WorkspaceMembership;
 use App\Services\Requests\ClientRequestApi;
 use App\Services\Requests\Files\DeclaredBatch;
 use App\Services\Requests\Files\DeclaredFile;
@@ -372,10 +373,11 @@ final class SharedRequestsTest extends TestCase
         Storage::fake('svc_request_files');
         $comment = $this->requests()->comment($this->alma, $this->door(), 'Drawings');
         $uploads = app(RequestFileUploads::class);
+        $share = $this->door()->share;
         $batch = static fn (string $path, ?string $on = null): DeclaredBatch => new DeclaredBatch(null, [new DeclaredFile($path, 5, 'text/plain')], $on);
-        $plan = $uploads->record($this->alma, $this->request, RequestFileAudience::Subcontractor, $batch('plan.txt', $comment->public_id))['files'][0];
+        $plan = $uploads->record($this->alma, $this->request, RequestFileAudience::Subcontractor, $batch('plan.txt', $comment->public_id), $share)['files'][0];
         DB::table('client_request_files')->where('id', $plan->id)->update(['state' => ClientRequestFile::STATE_AVAILABLE]);
-        $started = $uploads->record($this->alma, $this->request, RequestFileAudience::Subcontractor, $batch('started.txt'))['files'][0];
+        $started = $uploads->record($this->alma, $this->request, RequestFileAudience::Subcontractor, $batch('started.txt'), $share)['files'][0];
 
         $page = $this->requests()->page($this->alma, $this->door());
         $this->assertSame([$plan->public_id], array_column($page['timeline'][0]['attachments'], 'id'));
@@ -390,7 +392,7 @@ final class SharedRequestsTest extends TestCase
         $uploads->record($this->hostOwner, $this->request, RequestFileAudience::Operator, $batch('internal.txt', $note->public_id));
         DB::table('client_request_comments')->where('id', $comment->id)->update(['is_internal' => true]);
         try {
-            $uploads->record($this->alma, $this->request, RequestFileAudience::Subcontractor, $batch('hidden.txt', $comment->public_id));
+            $uploads->record($this->alma, $this->request, RequestFileAudience::Subcontractor, $batch('hidden.txt', $comment->public_id), $share);
             $this->fail('An internal note takes nothing from a subcontractor.');
         } catch (ValidationException $refused) {
             $this->assertSame(['comment'], array_keys($refused->errors()));
@@ -407,16 +409,116 @@ final class SharedRequestsTest extends TestCase
         try {
             // Read while it was open, as a declaration that waited for the lock was.
             $this->assertFalse($stale->status->isFinished());
-            $uploads->record($this->alma, $stale, RequestFileAudience::Subcontractor, $batch('late.txt'));
+            $uploads->record($this->alma, $stale, RequestFileAudience::Subcontractor, $batch('late.txt'), $share);
             $this->fail('A finished request takes no new file from a subcontractor.');
         } catch (ValidationException $refused) {
             $this->assertSame(['files' => ['This request is finished, so files can no longer be added to it.']], $refused->errors());
         }
         // What they had started may still finish, or be dropped.
-        $this->assertSame(ClientRequestFile::STATE_DELETED, $uploads->abort($this->alma, $this->request, RequestFileAudience::Subcontractor, $started->public_id)->state);
+        $this->assertSame(ClientRequestFile::STATE_DELETED, $uploads->abort($this->alma, $this->request, RequestFileAudience::Subcontractor, $started->public_id, $share)->state);
         // The team may still file what belongs with it.
         $uploads->record($this->hostOwner, $this->request, RequestFileAudience::Operator, $batch('handover.txt'));
         $this->assertNotNull(app(RequestFilesPanel::class)->present($this->hostOwner, $this->request, RequestFileAudience::Operator)['upload'] ?? null);
+    }
+
+    public function test_an_upload_belongs_to_the_business_it_was_started_from(): void
+    {
+        config(['svc.request_files.enabled' => true, 'svc.request_files.store' => 'local', 'svc.request_files.disk' => 'svc_request_files']);
+        Storage::fake('svc_request_files');
+        // Alma works for both businesses on the project, and for the host.
+        $b = $this->world['b'];
+        foreach ([$b, $this->host] as $workspace) {
+            WorkspaceMembership::query()->create(['workspace_id' => $workspace->id, 'user_id' => $this->alma->id, 'role' => 'admin']);
+        }
+        app(RequestParticipants::class)->grant($this->hostOwner, $this->host, $this->request, $b->public_id, null);
+        $project = $this->world['project']->public_id;
+        $throughA = [RequestFileAudience::Subcontractor, $this->requests()->share($this->alma, $this->a, $project)];
+        $throughB = [RequestFileAudience::Subcontractor, $this->requests()->share($this->alma, $b, $project)];
+        $asHost = [RequestFileAudience::Operator, null];
+        $uploads = app(RequestFileUploads::class);
+        $panel = app(RequestFilesPanel::class);
+        $batch = static fn (string $path, ?string $on = null): DeclaredBatch => new DeclaredBatch(null, [new DeclaredFile($path, 5, 'text/plain')], $on);
+        $record = fn (array $door, DeclaredBatch $files): ClientRequestFile => $uploads->record($this->alma, $this->request, $door[0], $files, $door[1])['files'][0];
+
+        $theirs = $record($throughA, $batch('plan.txt'));
+        $this->assertSame($this->a->id, $theirs->refresh()->uploader_workspace_id);
+        $this->assertSame($b->id, $record($throughB, $batch('b.txt'))->refresh()->uploader_workspace_id);
+        $this->assertNull($record($asHost, $batch('host.txt'))->refresh()->uploader_workspace_id);
+        $this->assertArrayNotHasKey('uploader_workspace_id', $theirs->toArray());
+
+        $id = $theirs->public_id;
+        $steps = [
+            fn (array $door) => $uploads->signParts($this->alma, $this->request, $door[0], $id, [1], $door[1]),
+            fn (array $door) => $uploads->complete($this->alma, $this->request, $door[0], $id, [], $door[1]),
+            fn (array $door) => $uploads->status($this->alma, $this->request, $door[0], $id, $door[1]),
+            fn (array $door) => $uploads->abort($this->alma, $this->request, $door[0], $id, $door[1]),
+        ];
+        $lists = [
+            fn (array $door): array => $uploads->declared($this->alma, $this->request, $door[0], [$id], $door[1]),
+            fn (array $door): array => $uploads->resume($this->alma, $this->request, $door[0], [$id], $door[1])['uploads'],
+            fn (array $door): array => $uploads->completeMany($this->alma, $this->request, $door[0], [$id], $door[1])['files'],
+        ];
+        foreach ([$throughB, $asHost] as $elsewhere) {
+            foreach ($steps as $step) {
+                $this->refused(404, fn () => $step($elsewhere));
+            }
+            foreach ($lists as $list) {
+                $this->assertSame([], $list($elsewhere));
+            }
+            $this->assertNotContains($id, array_column($panel->interruptedUploads($this->alma, $this->request, ...$elsewhere)['uploads'] ?? [], 'id'));
+        }
+        // A subcontractor who does not say which business is refused, never read as the host.
+        $unsaid = [RequestFileAudience::Subcontractor, null];
+        foreach ([...$steps, ...$lists, fn (array $door) => $record($door, $batch('unsaid.txt')), fn (array $door) => $panel->interruptedUploads($this->alma, $this->request, ...$door)] as $call) {
+            $this->refused(404, fn () => $call($unsaid));
+        }
+        $this->assertSame(ClientRequestFile::STATE_PENDING, $theirs->refresh()->state);
+
+        // Where it was started, it is theirs to take up, finish and drop.
+        $this->assertSame([$id], array_column($panel->interruptedUploads($this->alma, $this->request, ...$throughA)['uploads'] ?? [], 'id'));
+        $this->assertCount(1, $lists[0]($throughA));
+        $this->assertCount(1, $lists[1]($throughA));
+        $this->assertTrue($steps[2]($throughA)['file']->is($theirs));
+        $this->assertTrue($uploads->status($this->alma, $this->request, $throughA[0], strtoupper($id), $throughA[1])['file']->is($theirs));
+        DB::table('client_request_files')->where('id', $theirs->id)->update(['state' => ClientRequestFile::STATE_AVAILABLE]);
+        $this->assertTrue($steps[1]($throughA)->is($theirs));
+        $this->assertCount(1, $lists[2]($throughA));
+        $this->refused(404, fn () => $steps[1]($throughB));
+        // Once it has arrived there is nothing left to drop.
+        $this->refused(404, fn () => $steps[3]($throughA));
+        DB::table('client_request_files')->where('id', $theirs->id)->update(['state' => ClientRequestFile::STATE_DELETED]);
+        $this->assertTrue($steps[3]($throughA)->is($theirs));
+        $this->refused(404, fn () => $steps[3]($throughB));
+    }
+
+    public function test_files_go_on_a_reply_only_from_the_business_that_wrote_it(): void
+    {
+        config(['svc.request_files.enabled' => true, 'svc.request_files.store' => 'local', 'svc.request_files.disk' => 'svc_request_files']);
+        Storage::fake('svc_request_files');
+        $b = $this->world['b'];
+        foreach ([$b, $this->host] as $workspace) {
+            WorkspaceMembership::query()->create(['workspace_id' => $workspace->id, 'user_id' => $this->alma->id, 'role' => 'admin']);
+        }
+        app(RequestParticipants::class)->grant($this->hostOwner, $this->host, $this->request, $b->public_id, null);
+        $throughA = $this->door();
+        $throughB = $this->requests()->find($this->alma, $this->requests()->share($this->alma, $b, $this->world['project']->public_id), $this->request->public_id);
+        $asHost = new RequestFileDoor($this->request, RequestFileAudience::Operator);
+        $fromA = $this->requests()->comment($this->alma, $throughA, 'From A');
+        $fromHost = $this->say(RequestActor::workspace($this->alma), 'From the host');
+        $attach = fn (RequestFileDoor $door, ClientRequestComment $comment): ClientRequestFile => app(RequestFileUploads::class)->record(
+            $this->alma, $door->request, $door->audience, new DeclaredBatch(null, [new DeclaredFile('plan.txt', 5, 'text/plain')], $comment->public_id), $door->share,
+        )['files'][0];
+
+        foreach ([[$throughB, $fromA], [$asHost, $fromA], [$throughA, $fromHost], [$throughB, $fromHost]] as [$door, $comment]) {
+            try {
+                $attach($door, $comment);
+                $this->fail('Those words were written for somebody else.');
+            } catch (ValidationException $refused) {
+                $this->assertSame(['comment' => ['Attach files to a comment you posted on this request.']], $refused->errors());
+            }
+        }
+        $this->assertSame($fromA->id, $attach($throughA, $fromA)->client_request_comment_id);
+        $this->assertSame($fromHost->id, $attach($asHost, $fromHost)->client_request_comment_id);
     }
 
     public function test_a_reply_locks_as_every_other_comment_does_and_checks_its_grant_last(): void

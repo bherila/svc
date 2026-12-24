@@ -75,7 +75,7 @@ final class RequestFilesPanel
             return null;
         }
 
-        $open = $this->access->ownUploads($viewer, $request, $audience)
+        $open = $this->access->ownUploads($viewer, $request, $audience, $share)
             ->whereIn('client_request_files.state', ClientRequestFile::OPEN_STATES)
             ->where('client_request_files.created_at', '>=', ResumableUpload::offeredSince($this->clock->instant()));
         $files = (clone $open)->with('batch')->orderBy('client_request_files.id')->limit(self::MAX_INTERRUPTED_LISTED)->get();

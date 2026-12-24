@@ -8,6 +8,7 @@ use App\Models\ClientRequestFile;
 use App\Models\ClientRequestUploadBatch;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\SharedProjects\SharedProjectContext;
 use App\Support\Concurrency\Locks;
 use App\Support\WorkspaceClock;
 use Carbon\CarbonImmutable;
@@ -20,6 +21,10 @@ use Throwable;
  * The upload protocol (docs/client-requests.md, "Upload protocol"): declare,
  * sign parts, complete, abort. SVC signs and records; bytes go straight from
  * the uploader to storage.
+ *
+ * Every call takes the shared project a subcontractor came through, and is
+ * refused without it: what they upload belongs to the business they work for
+ * there, and only from there is it taken up again.
  *
  * Network calls to storage are never made while a row lock is held: a
  * completion talks to storage first and then records the outcome with one
@@ -42,9 +47,9 @@ final class RequestFileUploads
      *
      * @return array{batch: ClientRequestUploadBatch, uploads: list<DeclaredUpload>}
      */
-    public function declare(User $actor, ClientRequest $request, RequestFileAudience $audience, DeclaredBatch $batch): array
+    public function declare(User $actor, ClientRequest $request, RequestFileAudience $audience, DeclaredBatch $batch, ?SharedProjectContext $share = null): array
     {
-        $recorded = $this->record($actor, $request, $audience, $batch);
+        $recorded = $this->record($actor, $request, $audience, $batch, $share);
 
         return ['batch' => $recorded['batch'], 'uploads' => $this->open($recorded['files'])];
     }
@@ -58,9 +63,10 @@ final class RequestFileUploads
      *
      * @return array{batch: ClientRequestUploadBatch, files: list<ClientRequestFile>}
      */
-    public function record(User $actor, ClientRequest $request, RequestFileAudience $audience, DeclaredBatch $batch): array
+    public function record(User $actor, ClientRequest $request, RequestFileAudience $audience, DeclaredBatch $batch, ?SharedProjectContext $share = null): array
     {
         $this->access->assertCanUpload($actor, $request, $audience);
+        $from = $this->access->participantWorkspaceId($audience, $share);
         $limits = $this->limits();
 
         try {
@@ -76,9 +82,9 @@ final class RequestFileUploads
 
         $workspace = Workspace::query()->whereKey($request->workspace_id)->firstOrFail();
         $declaredBytes = $batch->totalBytes();
-        $commentId = $batch->commentId === null ? null : $this->ownComment($actor, $request, $audience, $batch->commentId);
+        $commentId = $batch->commentId === null ? null : $this->ownComment($actor, $request, $audience, $from, $batch->commentId);
 
-        [$record, $files] = DB::transaction(function () use ($actor, $request, $batch, $paths, $declaredBytes, $limits, $workspace, $commentId, $audience): array {
+        [$record, $files] = DB::transaction(function () use ($actor, $request, $batch, $paths, $declaredBytes, $limits, $workspace, $commentId, $audience, $from): array {
             // Serialises declarations on one request, so its quota check and rows are one decision.
             $locked = ClientRequest::query()->where('workspace_id', $request->workspace_id)->whereKey($request->id)
                 ->tap(Locks::forUpdate())->firstOrFail();
@@ -115,6 +121,7 @@ final class RequestFileUploads
                     'sha256' => $declared->sha256,
                     'state' => ClientRequestFile::STATE_PENDING,
                     'uploaded_by_user_id' => $actor->id,
+                    'uploader_workspace_id' => $from,
                 ]);
             }
 
@@ -126,10 +133,11 @@ final class RequestFileUploads
 
     /**
      * The comment a declaration attaches its files to: one the uploader posted
-     * on this request, from the side they upload on. So a contact can never
-     * attach to an internal note, and nobody to another person's words.
+     * on this request, from the side and the business they upload from. So a
+     * contact can never attach to an internal note, and nobody to another
+     * person's words or to their own for somebody else.
      */
-    private function ownComment(User $actor, ClientRequest $request, RequestFileAudience $audience, string $commentPublicId): int
+    private function ownComment(User $actor, ClientRequest $request, RequestFileAudience $audience, ?int $from, string $commentPublicId): int
     {
         $id = ClientRequestComment::query()
             ->where('workspace_id', $request->workspace_id)
@@ -137,6 +145,7 @@ final class RequestFileUploads
             ->where('public_id', $commentPublicId)
             ->where('author_user_id', $actor->id)
             ->where('author_side', $audience->side()->value)
+            ->where('author_workspace_id', $from)
             ->when(! $audience->seesInternal(), fn (Builder $query) => $query->where('is_internal', false))
             ->value('id');
         if ($id === null) {
@@ -154,10 +163,10 @@ final class RequestFileUploads
      * @param  list<string>  $filePublicIds
      * @return list<ClientRequestFile>
      */
-    public function declared(User $actor, ClientRequest $request, RequestFileAudience $audience, array $filePublicIds): array
+    public function declared(User $actor, ClientRequest $request, RequestFileAudience $audience, array $filePublicIds, ?SharedProjectContext $share = null): array
     {
         $this->access->assertCanUpload($actor, $request, $audience);
-        $files = $this->access->filesOf($request)->whereIn('public_id', $filePublicIds)
+        $files = $this->access->uploadsFrom($request, $audience, $share)->whereIn('public_id', $filePublicIds)
             ->where('uploaded_by_user_id', $actor->id)->get()->keyBy('public_id');
 
         return array_values(array_filter(array_map(static fn (string $id): ?ClientRequestFile => $files->get($id), $filePublicIds)));
@@ -173,14 +182,14 @@ final class RequestFileUploads
      * @param  list<string>  $filePublicIds
      * @return array{uploads: list<DeclaredUpload>, missing: list<string>}
      */
-    public function resume(User $actor, ClientRequest $request, RequestFileAudience $audience, array $filePublicIds): array
+    public function resume(User $actor, ClientRequest $request, RequestFileAudience $audience, array $filePublicIds, ?SharedProjectContext $share = null): array
     {
         $this->access->assertCanUpload($actor, $request, $audience);
         $ids = array_values(array_unique(array_map('strtolower', $filePublicIds)));
         if ($ids === [] || count($ids) > RequestFileLimits::MAX_FILES_PER_DECLARATION) {
             throw ValidationException::withMessages(['files' => ['Resume between 1 and 1,000 files at a time.']]);
         }
-        $found = $this->access->ownUploads($actor, $request, $audience)->whereIn('client_request_files.public_id', $ids)
+        $found = $this->access->ownUploads($actor, $request, $audience, $share)->whereIn('client_request_files.public_id', $ids)
             ->get()->keyBy('public_id');
         $now = $this->clock->instant();
 
@@ -255,9 +264,9 @@ final class RequestFileUploads
      * @param  list<int>  $partNumbers
      * @return list<SignedTransfer>
      */
-    public function signParts(User $actor, ClientRequest $request, RequestFileAudience $audience, string $filePublicId, array $partNumbers): array
+    public function signParts(User $actor, ClientRequest $request, RequestFileAudience $audience, string $filePublicId, array $partNumbers, ?SharedProjectContext $share = null): array
     {
-        $file = $this->openUpload($actor, $request, $audience, $filePublicId);
+        $file = $this->openUpload($actor, $request, $audience, $filePublicId, $share);
         if (! $file->isMultipart() || $file->state !== ClientRequestFile::STATE_UPLOADING) {
             throw ValidationException::withMessages(['parts' => ['This file is uploaded in one request, not in parts.']]);
         }
@@ -282,9 +291,9 @@ final class RequestFileUploads
      *
      * @param  list<array{part: int, etag: string}>  $parts  the parts, for a multipart upload; empty for a single PUT
      */
-    public function complete(User $actor, ClientRequest $request, RequestFileAudience $audience, string $filePublicId, array $parts): ClientRequestFile
+    public function complete(User $actor, ClientRequest $request, RequestFileAudience $audience, string $filePublicId, array $parts, ?SharedProjectContext $share = null): ClientRequestFile
     {
-        return $this->finish($this->openUpload($actor, $request, $audience, $filePublicId, allowAvailable: true), $parts);
+        return $this->finish($this->openUpload($actor, $request, $audience, $filePublicId, $share, allowAvailable: true), $parts);
     }
 
     /**
@@ -300,14 +309,14 @@ final class RequestFileUploads
      * @param  list<string>  $filePublicIds
      * @return array{files: list<array{file: ClientRequestFile, error: string|null}>, missing: list<string>}
      */
-    public function completeMany(User $actor, ClientRequest $request, RequestFileAudience $audience, array $filePublicIds): array
+    public function completeMany(User $actor, ClientRequest $request, RequestFileAudience $audience, array $filePublicIds, ?SharedProjectContext $share = null): array
     {
         $this->access->assertCanUpload($actor, $request, $audience);
         $ids = array_values(array_unique(array_map('strtolower', $filePublicIds)));
         if ($ids === [] || count($ids) > RequestFileLimits::MAX_FILES_PER_COMPLETION) {
             throw ValidationException::withMessages(['files' => ['Complete between 1 and 100 files at a time.']]);
         }
-        $files = $this->access->filesOf($request)->whereIn('public_id', $ids)
+        $files = $this->access->uploadsFrom($request, $audience, $share)->whereIn('public_id', $ids)
             ->where('uploaded_by_user_id', $actor->id)
             ->whereIn('state', [...ClientRequestFile::OPEN_STATES, ClientRequestFile::STATE_AVAILABLE])
             ->get()->keyBy('public_id');
@@ -347,10 +356,10 @@ final class RequestFileUploads
      *
      * @return array{file: ClientRequestFile, parts: list<UploadedPart>|null, tagDigest: string|null}
      */
-    public function status(User $actor, ClientRequest $request, RequestFileAudience $audience, string $filePublicId): array
+    public function status(User $actor, ClientRequest $request, RequestFileAudience $audience, string $filePublicId, ?SharedProjectContext $share = null): array
     {
         $this->access->assertCanUpload($actor, $request, $audience);
-        $file = $this->access->filesOf($request)->where('public_id', strtolower($filePublicId))->first();
+        $file = $this->access->uploadsFrom($request, $audience, $share)->where('public_id', strtolower($filePublicId))->first();
         abort_if($file === null, 404);
         $this->access->assertUploader($actor, $file);
         if (! $file->isMultipart() || $file->state !== ClientRequestFile::STATE_UPLOADING) {
@@ -423,16 +432,16 @@ final class RequestFileUploads
      * storage. Repeating it is harmless: an upload the uploader already
      * aborted answers as it stands.
      */
-    public function abort(User $actor, ClientRequest $request, RequestFileAudience $audience, string $filePublicId): ClientRequestFile
+    public function abort(User $actor, ClientRequest $request, RequestFileAudience $audience, string $filePublicId, ?SharedProjectContext $share = null): ClientRequestFile
     {
         $this->access->assertCanUpload($actor, $request, $audience);
-        $aborted = $this->access->filesOf($request)->where('public_id', $filePublicId)->where('state', ClientRequestFile::STATE_DELETED)->first();
+        $aborted = $this->access->uploadsFrom($request, $audience, $share)->where('public_id', $filePublicId)->where('state', ClientRequestFile::STATE_DELETED)->first();
         if ($aborted !== null) {
             $this->access->assertUploader($actor, $aborted);
 
             return $aborted;
         }
-        $file = $this->openUpload($actor, $request, $audience, $filePublicId);
+        $file = $this->openUpload($actor, $request, $audience, $filePublicId, $share);
         if ($file->isMultipart()) {
             $this->store->abortMultipart($file->object_key, (string) $file->multipart_upload_id);
         }
@@ -441,11 +450,11 @@ final class RequestFileUploads
         return $this->settle($file, ClientRequestFile::STATE_DELETED, null);
     }
 
-    private function openUpload(User $actor, ClientRequest $request, RequestFileAudience $audience, string $filePublicId, bool $allowAvailable = false): ClientRequestFile
+    private function openUpload(User $actor, ClientRequest $request, RequestFileAudience $audience, string $filePublicId, ?SharedProjectContext $share, bool $allowAvailable = false): ClientRequestFile
     {
         $this->access->assertCanUpload($actor, $request, $audience);
         $states = $allowAvailable ? [...ClientRequestFile::OPEN_STATES, ClientRequestFile::STATE_AVAILABLE] : ClientRequestFile::OPEN_STATES;
-        $file = $this->access->filesOf($request)->where('public_id', $filePublicId)->whereIn('state', $states)->first();
+        $file = $this->access->uploadsFrom($request, $audience, $share)->where('public_id', $filePublicId)->whereIn('state', $states)->first();
         abort_if($file === null, 404);
         $this->access->assertUploader($actor, $file);
 

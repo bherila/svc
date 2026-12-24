@@ -40,6 +40,7 @@ use LogicException;
  * @property string|null $multipart_upload_id
  * @property int|null $part_size
  * @property int|null $uploaded_by_user_id
+ * @property int|null $uploader_workspace_id the subcontractor's workspace it was uploaded from; null for the host's team and the client
  * @property CarbonImmutable|null $completed_at
  * @property int $lock_version
  * @property CarbonImmutable|null $created_at
@@ -60,11 +61,12 @@ use LogicException;
     'multipart_upload_id',
     'part_size',
     'uploaded_by_user_id',
+    'uploader_workspace_id',
     'completed_at',
 ])]
 #[Hidden([
     'id', 'workspace_id', 'client_request_id', 'client_request_comment_id', 'upload_batch_id',
-    'object_key', 'multipart_upload_id', 'uploaded_by_user_id',
+    'object_key', 'multipart_upload_id', 'uploaded_by_user_id', 'uploader_workspace_id',
 ])]
 class ClientRequestFile extends Model implements WorkspaceOwned
 {
@@ -93,6 +95,7 @@ class ClientRequestFile extends Model implements WorkspaceOwned
     private const array IMMUTABLE = [
         'public_id', 'workspace_id', 'client_request_id', 'client_request_comment_id', 'upload_batch_id',
         'relative_path', 'display_name', 'media_type', 'bytes', 'object_key', 'sha256', 'uploaded_by_user_id',
+        'uploader_workspace_id',
     ];
 
     protected static function booted(): void
