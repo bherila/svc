@@ -61,9 +61,6 @@ final class RequestFileUploads
     public function record(User $actor, ClientRequest $request, RequestFileAudience $audience, DeclaredBatch $batch): array
     {
         $this->access->assertCanUpload($actor, $request, $audience);
-        if (! $this->access->acceptsFiles($request, $audience)) {
-            throw ValidationException::withMessages(['files' => 'This request is finished, so files can no longer be added to it.']);
-        }
         $limits = $this->limits();
 
         try {
@@ -81,10 +78,14 @@ final class RequestFileUploads
         $declaredBytes = $batch->totalBytes();
         $commentId = $batch->commentId === null ? null : $this->ownComment($actor, $request, $audience, $batch->commentId);
 
-        [$record, $files] = DB::transaction(function () use ($actor, $request, $batch, $paths, $declaredBytes, $limits, $workspace, $commentId): array {
+        [$record, $files] = DB::transaction(function () use ($actor, $request, $batch, $paths, $declaredBytes, $limits, $workspace, $commentId, $audience): array {
             // Serialises declarations on one request, so its quota check and rows are one decision.
             $locked = ClientRequest::query()->where('workspace_id', $request->workspace_id)->whereKey($request->id)
                 ->tap(Locks::forUpdate())->firstOrFail();
+            // On the locked row: the request may have finished since it was read.
+            if (! $this->access->acceptsFiles($locked, $audience)) {
+                throw ValidationException::withMessages(['files' => 'This request is finished, so files can no longer be added to it.']);
+            }
             $stored = (int) ClientRequestFile::query()->where('workspace_id', $locked->workspace_id)
                 ->whereIn('state', ClientRequestFile::QUOTA_STATES)->sum('bytes');
             if (! $limits->withinQuota($stored, $declaredBytes)) {

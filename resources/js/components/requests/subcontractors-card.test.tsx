@@ -147,6 +147,33 @@ describe('subcontractors on a request', () => {
         expect(inertia.reloads).toBe(1);
     });
 
+    it('drops a refusal once another business or person is chosen', async () => {
+        const user = userEvent.setup();
+        inertia.respond(422, {
+            message: 'Refused',
+            errors: { participant_workspace_id: ['Refused business.'] },
+        });
+        inertia.respond(500, { message: 'Server error' });
+        open();
+
+        await user.click(screen.getByRole('button', { name: 'Give access' }));
+        const dialog = await screen.findByRole('dialog');
+        const submit = within(dialog).getByRole('button', {
+            name: 'Give access',
+        });
+        await user.click(submit);
+        await within(dialog).findByText('Refused business.');
+        await chooseOption(user, 'Business', 'Partner Beta');
+        expect(
+            within(dialog).queryByText('Refused business.'),
+        ).not.toBeInTheDocument();
+
+        await user.click(submit);
+        await within(dialog).findByRole('alert');
+        await chooseOption(user, 'Who there', 'Boris Example');
+        expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    });
+
     it('removes access only after confirming', async () => {
         const user = userEvent.setup();
         open();

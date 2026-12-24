@@ -107,6 +107,14 @@ function GrantForm({
         options.find((option) => option.participant_workspace_id === business)
             ?.people ?? [];
 
+    // A refusal is about the choice it answered, so another choice drops it.
+    const choose = (nextBusiness: string, nextPerson: string) => {
+        setBusiness(nextBusiness);
+        setPerson(nextPerson);
+        setErrors({});
+        setFailure(null);
+    };
+
     const submit = async () => {
         const body = {
             participant_workspace_id: business,
@@ -161,10 +169,7 @@ function GrantForm({
                             value: option.participant_workspace_id,
                             label: option.workspace_name,
                         }))}
-                        onValueChange={(value) => {
-                            setBusiness(value);
-                            setPerson(EVERYONE);
-                        }}
+                        onValueChange={(value) => choose(value, EVERYONE)}
                     />
                 )}
             </FormField>
@@ -185,7 +190,7 @@ function GrantForm({
                                 label: option.name,
                             })),
                         ]}
-                        onValueChange={setPerson}
+                        onValueChange={(value) => choose(business, value)}
                     />
                 )}
             </FormField>
