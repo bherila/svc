@@ -190,6 +190,7 @@ final class TenantReferenceInventory
             TenantReference::enforcedBy('client_request_files', 'client_request_id', 'client_requests', 'crf_ws_request_fk'),
             TenantReference::enforcedBy('client_request_files', 'client_request_comment_id', 'client_request_comments', 'crf_ws_comment_fk'),
             TenantReference::enforcedBy('client_request_files', 'upload_batch_id', 'client_request_upload_batches', 'crf_ws_batch_fk'),
+            TenantReference::enforcedBy('client_request_participants', 'client_request_id', 'client_requests', 'creqp_ws_request_fk'),
             TenantReference::enforcedBy('client_project_memberships', 'client_project_id', 'client_projects', 'cpm_ws_project_fk'),
             TenantReference::enforcedBy('client_portal_project_access', 'client_project_id', 'client_projects', 'cppa_ws_project_fk'),
 
