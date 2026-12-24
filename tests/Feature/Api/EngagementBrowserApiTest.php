@@ -45,9 +45,13 @@ final class EngagementBrowserApiTest extends TestCase
         $workspace->memberships()->create(['user_id' => $viewer->id, 'role' => 'viewer']);
         $project = ClientProject::query()->create(['workspace_id' => $workspace->id, 'client_company_id' => $company->id, 'name' => 'Synthetic reachable project', 'slug' => 'synthetic-reachable-project']);
         ClientProjectMembership::query()->create(['workspace_id' => $workspace->id, 'client_project_id' => $project->id, 'user_id' => $viewer->id, 'role' => 'contributor']);
+        // The viewer lists the agreements of a project they hold, never the whole client's.
+        $draft->forceFill(['client_project_id' => $project->id])->save();
+        $active->forceFill(['client_project_id' => $project->id])->save();
         $this->actingAs($viewer)->get(route('clients.agreements', [$workspace, $company]))->assertOk()->assertInertia(fn (Assert $page): Assert => $page
             ->where('create_proposal_href', null)
             ->where('proposals.0.send_href', null)
+            ->has('agreements', 2)
             ->where('agreements', fn ($agreements): bool => collect($agreements)->every(fn (array $agreement): bool => $agreement['activate_href'] === null && $agreement['create_schedule_href'] === null))
             ->where('billing_schedules.0.generate_href', null));
     }

@@ -11,7 +11,6 @@ use App\Models\ClientProjectMembership;
 use App\Models\ClientProposal;
 use App\Models\ClientRequest;
 use App\Models\ClientRequestEvent;
-use App\Models\Concerns\BelongsToProjectOrClient;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Queries\ClientHome\OperatorClientHomeQuery;
@@ -26,18 +25,15 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\CoversTrait;
 use Tests\Concerns\BuildsClientRequests;
 use Tests\TestCase;
 
 /**
  * A proposal for a project is read by those who hold the project, wherever it
- * is listed; one for the whole client by everyone who reaches the client. The
- * Agreements tab lists agreements, and their billing schedules, the same way.
+ * is listed; one for the whole client by everyone who reaches the client. An
+ * agreement for the whole client is for the workspace's owners and admins.
  */
-#[CoversTrait(BelongsToProjectOrClient::class)]
 #[CoversClass(ClientProposal::class)]
-#[CoversClass(ClientAgreement::class)]
 #[CoversClass(ClientAgreementsController::class)]
 #[CoversClass(OperatorClientHomeQuery::class)]
 #[CoversClass(PaletteRecordSearch::class)]
@@ -100,7 +96,7 @@ final class ProposalProjectVisibilityTest extends TestCase
         $this->assertSame(['Unheld', 'Whole client'], $this->tab($this->member($this->other)));
     }
 
-    public function test_the_agreements_tab_leaves_out_the_agreements_and_schedules_of_a_project_the_reader_does_not_hold(): void
+    public function test_the_agreements_tab_lists_only_the_agreements_whose_page_opens_with_their_schedules(): void
     {
         foreach ([['Whole client', null], ['Held', $this->held], ['Unheld', $this->other]] as [$title, $project]) {
             $this->agree($title, $project);
@@ -110,14 +106,18 @@ final class ProposalProjectVisibilityTest extends TestCase
 
         foreach ([
             [$this->owner, ['Unheld', 'Held', 'Whole client']],
-            [$this->member($this->held), ['Held', 'Whole client']],
-            [$this->member($this->other), ['Unheld', 'Whole client']],
+            [$this->member($this->held), ['Held']],
+            [$this->member($this->other), ['Unheld']],
         ] as [$reader, $expected]) {
             $props = $this->props($reader, 'clients.agreements');
             $this->assertIsArray($props['agreements']);
             $this->assertIsArray($props['billing_schedules']);
             $this->assertSame($expected, array_column($props['agreements'], 'title'));
             $this->assertSame(array_column($props['agreements'], 'id'), array_column($props['billing_schedules'], 'agreement_id'));
+
+            foreach (ClientAgreement::query()->where('client_company_id', $this->company->id)->get() as $agreement) {
+                $this->get(route('clients.agreement', [$this->workspace, $this->company, $agreement]))->assertStatus(in_array($agreement->title, $expected, true) ? 200 : 404);
+            }
         }
     }
 
