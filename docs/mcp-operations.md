@@ -383,6 +383,6 @@ from MCP discovery and REST while `packages.list`, `packages.get`,
 The cancellation decisions (`cancellation_requests.approve`,
 `cancellation_requests.decline`, `agreements.schedule_end` and
 `agreements.undo_scheduled_end`) sit behind `AGENT_API_CLIENT_WRITES_ENABLED`
-instead, beside `agreements.terminate`, and also exist only while
+instead, like `agreements.activate`, and also exist only while
 `SVC_SERVICE_PACKAGES_ENABLED` is on; `cancellation_requests.list` and
 `cancellation_requests.get` remain for `billing:read`.

@@ -15,9 +15,10 @@ return [
     'invoice_writes_enabled' => (bool) env('AGENT_API_INVOICE_WRITES_ENABLED', false),
     // Expense recording/editing requires this switch and the outer workflow switch.
     'expense_writes_enabled' => (bool) env('AGENT_API_EXPENSE_WRITES_ENABLED', false),
-    // Client company and agreement writes require this switch and the outer workflow
-    // switch. Nothing is ever deleted through them: "delete" is archive/terminate.
     'proposal_writes_enabled' => (bool) env('AGENT_API_PROPOSAL_WRITES_ENABLED', false),
+    // Client company and agreement writes require this switch and the outer workflow
+    // switch. Nothing is ever deleted through them: "delete" is archive/terminate, and
+    // those (clients.archive, clients.restore, agreements.terminate) need only the outer one.
     'client_writes_enabled' => (bool) env('AGENT_API_CLIENT_WRITES_ENABLED', false),
     // Service package writes (docs/service-packages.md) require this switch and the
     // outer workflow switch, and exist only while SVC_SERVICE_PACKAGES_ENABLED is on.
@@ -25,7 +26,8 @@ return [
     // Agent writes to client requests (docs/client-requests.md) require this switch and the
     // outer workflow switch, and exist only while SVC_CLIENT_REQUESTS_ENABLED is on.
     'request_writes_enabled' => (bool) env('AGENT_API_REQUEST_WRITES_ENABLED', false),
-    // Project administration and membership changes require this nested cutover.
+    // Project administration and membership changes require this nested cutover, except
+    // projects.archive, which needs only the outer switch.
     'project_writes_enabled' => (bool) env('AGENT_API_PROJECT_WRITES_ENABLED', false),
     'collaboration_writes_enabled' => (bool) env('AGENT_API_COLLABORATION_WRITES_ENABLED', false),
     'workspace_writes_enabled' => (bool) env('AGENT_API_WORKSPACE_WRITES_ENABLED', false),

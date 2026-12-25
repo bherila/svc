@@ -1000,9 +1000,14 @@ invitation that is no longer open.
 `clients.create`, `clients.update`, `clients.archive`, `clients.restore`,
 `agreements.create`, `agreements.update`, `agreements.activate` and
 `agreements.terminate` require `clients:write` and workspace owner/admin
-permission. They are available only when both `AGENT_API_WRITES_ENABLED` and
-`AGENT_API_CLIENT_WRITES_ENABLED` are true; the client flag defaults to false and
-nothing enables it at deployment. REST and MCP share these workflows
+permission. Closing a client out - `clients.archive`, `clients.restore` and
+`agreements.terminate`, with `projects.archive` below - needs only
+`AGENT_API_WRITES_ENABLED`, so an owner's or admin's agent can do it wherever agent
+writes are on at all. The others are available only when both
+`AGENT_API_WRITES_ENABLED` and `AGENT_API_CLIENT_WRITES_ENABLED` are true; the
+client flag defaults to false and nothing enables it at deployment. Members and
+client contacts are never offered any of them: `context.get` lists each as withheld
+with the reason `role`. REST and MCP share these workflows
 and take an idempotency key with the same actor/workspace/OAuth-client/operation
 contract: a retry returns the first result and reusing a key for a different
 request is a conflict.
@@ -2093,7 +2098,9 @@ unsaved edits and displays its error.
 Writes require `projects:write` and the scope that exposes the current revision:
 `clients:read` for create, or `projects:read` for update, archive and member access.
 Both `AGENT_API_WRITES_ENABLED` and
-`AGENT_API_PROJECT_WRITES_ENABLED` must be enabled. An idempotency key, the current
+`AGENT_API_PROJECT_WRITES_ENABLED` must be enabled, except for `projects.archive`,
+which needs only the first; making an archived project active again is
+`projects.update`. An idempotency key, the current
 `expected_version`, and literal user confirmation (`confirm: true`) are required. Project
 changes affect portal descriptions, visibility, and access, so the MCP server
 instructs the caller to confirm these decisions. Task/project roles alone do
@@ -2486,7 +2493,7 @@ before scheduling or cancelling.
 Cancellation (`docs/service-packages.md`, CAN-1 to CAN-6, EDGE-9) applies to any
 agreement, so its operations sit beside the agreement ones: reads under
 `billing:read` like `agreements.list`, decisions under `clients:write` behind
-`AGENT_API_CLIENT_WRITES_ENABLED` like `agreements.terminate`. They exist only
+`AGENT_API_CLIENT_WRITES_ENABLED` like `agreements.activate`. They exist only
 while `SVC_SERVICE_PACKAGES_ENABLED` is on, and are workspace owner/admin
 operations; a client's contacts are answered 404.
 

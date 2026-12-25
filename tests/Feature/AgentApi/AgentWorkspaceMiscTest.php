@@ -400,7 +400,8 @@ final class AgentWorkspaceMiscTest extends TestCase
         $browser = $this->getJson('/api/v1/context')->assertOk()->json('data.withheld_tools');
         $byName = collect($browser)->keyBy('name');
         foreach (['clients.create', 'clients.update', 'clients.archive', 'clients.restore', 'agreements.create', 'agreements.update', 'agreements.activate', 'agreements.terminate'] as $name) {
-            if ($enabled) {
+            // Closing a client out follows the outer cutover alone (#842).
+            if (in_array($name, ['clients.archive', 'clients.restore', 'agreements.terminate'], true) ? $outer : $enabled) {
                 $this->assertArrayNotHasKey($name, $byName->all());
             } else {
                 $this->assertSame(['name' => $name, 'reason' => 'deployment_disabled'], $byName[$name]);

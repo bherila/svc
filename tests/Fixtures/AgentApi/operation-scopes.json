@@ -92,7 +92,7 @@
         ],
         "scope_rule": "all",
         "flags": [
-            "agent.writes.clients",
+            "agent.writes",
             "mcp",
             "mcp.switch:mcp.write.clients",
             "mcp.switch:agreements.terminate"
@@ -421,7 +421,7 @@
         ],
         "scope_rule": "all",
         "flags": [
-            "agent.writes.clients",
+            "agent.writes",
             "mcp",
             "mcp.switch:mcp.write.clients",
             "mcp.switch:clients.archive"
@@ -626,7 +626,7 @@
         ],
         "scope_rule": "all",
         "flags": [
-            "agent.writes.clients",
+            "agent.writes",
             "mcp",
             "mcp.switch:mcp.write.clients",
             "mcp.switch:clients.restore"
@@ -1956,7 +1956,7 @@
         ],
         "scope_rule": "all",
         "flags": [
-            "agent.writes.projects",
+            "agent.writes",
             "mcp",
             "mcp.switch:mcp.write",
             "mcp.switch:projects.archive"
