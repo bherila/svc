@@ -1009,7 +1009,8 @@ client flag defaults to false and nothing enables it at deployment. Members and
 client contacts are never offered any of them: `context.get` lists each as withheld
 with the reason `role`. REST and MCP share these workflows
 and take an idempotency key with the same actor/workspace/OAuth-client/operation
-contract: a retry returns the first result and reusing a key for a different
+contract: a retry writes nothing more and returns the same record as it stands
+now, which someone may have changed since, and reusing a key for a different
 request is a conflict.
 
 Equivalent REST routes live under `/api/v1/workspaces/{workspace}`:
