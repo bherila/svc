@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\AgentApi;
 
+use App\Services\AgentApi\Operations\AgentDeploymentFlags;
 use App\Services\AgentApi\Operations\AgentOperationCatalog;
 use App\Support\AgentApi\AgentApiResponseSchemaCatalog;
 use Bherila\McpLaravelBridge\Capabilities\Effect;
@@ -55,6 +56,12 @@ final class WriteSafetyContractTest extends TestCase
                 $operation = $registry->find($id);
                 $this->assertNotNull($operation);
                 $this->assertTrue($operation->isIdempotent(), $id);
+            }
+            // Closing a client out waits for the outer cutover and nothing narrower (#842).
+            foreach (['clients.archive', 'clients.restore', 'agreements.terminate', 'projects.archive'] as $id) {
+                $operation = $registry->find($id);
+                $this->assertNotNull($operation);
+                $this->assertSame([AgentDeploymentFlags::WRITES], array_values(array_intersect($operation->requirement->flags, AgentDeploymentFlags::cutovers())), $id);
             }
             $record = $registry->find('payments.record');
             $this->assertNotNull($record);

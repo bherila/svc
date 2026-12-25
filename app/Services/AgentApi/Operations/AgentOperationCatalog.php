@@ -635,7 +635,7 @@ final class AgentOperationCatalog
                 Effect::LocalWrite,
                 true,
                 'mcp.write',
-                cutovers: [AgentDeploymentFlags::PROJECTS],
+                cutovers: [AgentDeploymentFlags::WRITES],
                 manager: true,
             ),
             $this->tool(
@@ -1433,7 +1433,7 @@ final class AgentOperationCatalog
                 Effect::Destructive,
                 true,
                 'mcp.write.clients',
-                cutovers: [AgentDeploymentFlags::CLIENTS],
+                cutovers: [AgentDeploymentFlags::WRITES],
                 manager: true,
                 input: AgentInlineSchemas::clientInput('clients.archive', ['client_id' => ['type' => 'string', 'format' => 'uuid'], 'idempotency_key' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 255]], ['client_id', 'idempotency_key'], write: true),
             ),
@@ -1592,7 +1592,7 @@ final class AgentOperationCatalog
                 Effect::LocalWrite,
                 true,
                 'mcp.write.clients',
-                cutovers: [AgentDeploymentFlags::CLIENTS],
+                cutovers: [AgentDeploymentFlags::WRITES],
                 manager: true,
                 input: AgentInlineSchemas::clientInput('clients.restore', ['client_id' => ['type' => 'string', 'format' => 'uuid'], 'idempotency_key' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 255]], ['client_id', 'idempotency_key'], write: true),
             ),
@@ -1640,7 +1640,7 @@ final class AgentOperationCatalog
                 Effect::Destructive,
                 true,
                 'mcp.write.clients',
-                cutovers: [AgentDeploymentFlags::CLIENTS],
+                cutovers: [AgentDeploymentFlags::WRITES],
                 manager: true,
                 input: AgentInlineSchemas::clientInput('agreements.terminate', ['agreement_id' => ['type' => 'string', 'format' => 'uuid'], 'idempotency_key' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 255]], ['agreement_id', 'idempotency_key'], write: true),
             ),
@@ -2045,7 +2045,7 @@ final class AgentOperationCatalog
         $operations = [];
         foreach (ServicePackageOperations::DEFINITIONS as $id => [$handler, $title, , $response, $request]) {
             $write = $request !== null;
-            // Cancellation sits beside agreements.terminate: clients:write, behind the clients cutover.
+            // Cancellation takes clients:write like agreements.terminate, but behind the clients cutover: it emails the client.
             $cancelling = in_array($id, ServicePackageOperations::CANCELLATION_OPERATIONS, true);
             $operations[] = $this->tool($id, $title, self::documented($id), [AgentMcpPackageTools::class, $handler],
                 match ($id) {

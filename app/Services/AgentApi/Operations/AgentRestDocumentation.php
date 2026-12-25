@@ -330,7 +330,7 @@ final class AgentRestDocumentation
             'agreements.terminate' => [
                 'method' => 'POST',
                 'scopes' => ['clients:write', 'billing:read'],
-                'description' => 'Workspace managers only. Requires both AGENT_API_WRITES_ENABLED and AGENT_API_CLIENT_WRITES_ENABLED. Versioned writes also require the corresponding read scope. Enabling automatic delivery requires a delay and a valid billing email or client portal recipient. Existing records require their current opaque expected_version; agreement creation uses the parent client version. Activation and termination require confirm: true.',
+                'description' => 'Workspace managers only. Requires AGENT_API_WRITES_ENABLED. Versioned writes also require the corresponding read scope. Enabling automatic delivery requires a delay and a valid billing email or client portal recipient. Existing records require their current opaque expected_version; agreement creation uses the parent client version. Activation and termination require confirm: true.',
                 'parameters' => ['WorkspaceId', self::uuidPath('agreement'), 'IdempotencyKey'],
                 'request' => 'agreements_terminateRequest',
                 'response' => 'AgreementResponse',
@@ -610,7 +610,7 @@ final class AgentRestDocumentation
             'clients.archive' => [
                 'method' => 'POST',
                 'scopes' => ['clients:write', 'clients:read'],
-                'description' => 'Workspace managers only. Requires both AGENT_API_WRITES_ENABLED and AGENT_API_CLIENT_WRITES_ENABLED. Versioned writes also require the corresponding read scope. Enabling automatic delivery requires a delay and a valid billing email or client portal recipient. Existing records require their current opaque expected_version; agreement creation uses the parent client version. Archival requires confirm: true.',
+                'description' => 'Workspace managers only. Requires AGENT_API_WRITES_ENABLED. Versioned writes also require the corresponding read scope. Enabling automatic delivery requires a delay and a valid billing email or client portal recipient. Existing records require their current opaque expected_version; agreement creation uses the parent client version. Archival requires confirm: true.',
                 'parameters' => ['WorkspaceId', self::uuidPath('client'), 'IdempotencyKey'],
                 'request' => 'clients_archiveRequest',
                 'response' => 'ClientCompanyResponse',
@@ -769,7 +769,7 @@ final class AgentRestDocumentation
             'clients.restore' => [
                 'method' => 'POST',
                 'scopes' => ['clients:write', 'clients:read'],
-                'description' => 'Workspace managers only. Requires both AGENT_API_WRITES_ENABLED and AGENT_API_CLIENT_WRITES_ENABLED. Versioned writes also require the corresponding read scope. Enabling automatic delivery requires a delay and a valid billing email or client portal recipient. Existing records require their current opaque expected_version; agreement creation uses the parent client version. Activation and termination require confirm: true.',
+                'description' => 'Workspace managers only. Requires AGENT_API_WRITES_ENABLED. Versioned writes also require the corresponding read scope. Enabling automatic delivery requires a delay and a valid billing email or client portal recipient. Existing records require their current opaque expected_version; agreement creation uses the parent client version. Activation and termination require confirm: true.',
                 'parameters' => ['WorkspaceId', self::uuidPath('client'), 'IdempotencyKey'],
                 'request' => 'clients_restoreRequest',
                 'response' => 'ClientCompanyResponse',

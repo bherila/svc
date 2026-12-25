@@ -262,14 +262,15 @@ final class AgentProjectParityTest extends TestCase
         $this->actingAsMcp($owner, [AgentApiScopes::MCP_USE, AgentApiScopes::PROJECTS_READ, AgentApiScopes::PROJECTS_WRITE, AgentApiScopes::IDENTITY_READ, AgentApiScopes::CLIENTS_READ]);
         $tools = array_column($this->mcp('tools/list', [])['tools'], 'name');
         foreach (['projects.create', 'projects.update', 'projects.archive', 'projects.members.update'] as $tool) {
-            $this->assertSame($enabled, in_array($tool, $tools, true));
+            // Archiving follows the outer cutover alone (#842).
+            $this->assertSame($tool === 'projects.archive' ? $writes : $enabled, in_array($tool, $tools, true));
         }
         $this->assertContains('projects.members.list', $tools);
         $this->assertSame($enabled, in_array('projects:write', $this->getJson('/api/v1/context')->assertOk()->json('data.workspaces.0.capabilities'), true));
         foreach ($this->requests($workspace, $company, $project, $member) as [$method, $path, $body]) {
             $body['expected_version'] = str_ends_with($path, '/projects') ? AgentApiVersion::for($company->fresh()) : AgentApiVersion::for($project->fresh());
             $response = $this->withHeader('Idempotency-Key', 'cutover-'.$method.$path)->json($method, $path, $body);
-            $enabled ? $response->assertSuccessful() : $response->assertNotFound();
+            (str_ends_with($path, '/archive') ? $writes : $enabled) ? $response->assertSuccessful() : $response->assertNotFound();
         }
     }
 

@@ -123,7 +123,10 @@ final class AgentClientRestParityTest extends TestCase
         $this->actingAsMcp($owner, self::SCOPES);
         $this->json($method, $url, $body)->assertUnprocessable();
         config(['agent_api.client_writes_enabled' => false]);
-        $this->json($method, $url, $body, ['Idempotency-Key' => 'nested-off'])->assertNotFound();
+        // Closing a client out needs only the outer cutover (AgentCloseoutTest).
+        if (! in_array($operation, ['clients.archive', 'clients.restore', 'agreements.terminate'], true)) {
+            $this->json($method, $url, $body, ['Idempotency-Key' => 'nested-off'])->assertNotFound();
+        }
         config(['agent_api.client_writes_enabled' => true, 'agent_api.writes_enabled' => false]);
         $this->json($method, $url, $body, ['Idempotency-Key' => 'outer-off'])->assertNotFound();
         $this->assertSame(0, AgentMutationAudit::query()->where('outcome', 'success')->count());

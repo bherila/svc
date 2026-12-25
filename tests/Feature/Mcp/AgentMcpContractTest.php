@@ -36,6 +36,8 @@ final class AgentMcpContractTest extends TestCase
     /** Finance reconciliation writes (#457): a PUT or DELETE named by payment, system and transaction. */
     private const array IDEMPOTENT_BY_PATH = ['finance.reconciliations.upsert', 'finance.reconciliations.deactivate'];
 
+    private const array CLOSEOUT = ['clients.archive', 'clients.restore', 'agreements.terminate'];
+
     public function test_invoice_workflow_contract_matches_routes_and_nested_cutovers(): void
     {
         config(['agent_api.writes_enabled' => true, 'agent_api.invoice_writes_enabled' => true]);
@@ -114,7 +116,8 @@ final class AgentMcpContractTest extends TestCase
                 $this->assertContains(EnsureOperationDeployed::class.':'.$operation['operationId'], $route->gatherMiddleware());
                 $declared = $this->agentOperation($operation['operationId']);
                 $this->assertSame($operation['security'][0]['oauth2'], $declared->requirement->scopes);
-                $this->assertSame($method !== 'get', in_array(AgentDeploymentFlags::CLIENTS, $declared->requirement->flags, true));
+                $cutover = in_array($operation['operationId'], self::CLOSEOUT, true) ? AgentDeploymentFlags::WRITES : AgentDeploymentFlags::CLIENTS;
+                $this->assertSame($method === 'get' ? [] : [$cutover], array_values(array_intersect($declared->requirement->flags, AgentDeploymentFlags::cutovers())));
             }
         }
     }
@@ -175,7 +178,9 @@ final class AgentMcpContractTest extends TestCase
                 $invitations = str_starts_with($operation['operationId'], 'clients.portal_invitations.') ? ['SVC_PORTAL_INVITATIONS_ENABLED'] : [];
                 // Scheduling and undoing an end exist only with service packages (X-1).
                 $cancellation = in_array($operation['operationId'], ['agreements.schedule_end', 'agreements.undo_scheduled_end'], true) ? ['SVC_SERVICE_PACKAGES_ENABLED'] : [];
-                $this->assertSame([...($method === 'get' ? [] : ['AGENT_API_WRITES_ENABLED', 'AGENT_API_CLIENT_WRITES_ENABLED']), ...$invitations, ...$cancellation], $operation['x-svc-flags']);
+                // Closing a client out needs only the outer cutover (#842).
+                $clients = in_array($operation['operationId'], self::CLOSEOUT, true) ? [] : ['AGENT_API_CLIENT_WRITES_ENABLED'];
+                $this->assertSame([...($method === 'get' ? [] : ['AGENT_API_WRITES_ENABLED', ...$clients]), ...$invitations, ...$cancellation], $operation['x-svc-flags']);
                 $this->assertSame([['oauth2' => $actual[$operation['operationId']]], ['apiToken' => []]], $operation['security']);
             }
         }

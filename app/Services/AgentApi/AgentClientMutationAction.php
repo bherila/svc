@@ -154,7 +154,7 @@ final class AgentClientMutationAction
      */
     private function execute(string $operation, User $user, Workspace $workspace, string $oauthClientId, string $key, array $digested, Closure $work): string
     {
-        $this->authorize($user, $workspace);
+        $this->authorize($operation, $user, $workspace);
         Validator::make(['key' => $key], ['key' => ['required', 'string', 'max:255']])->validate();
 
         try {
@@ -166,7 +166,7 @@ final class AgentClientMutationAction
                 $key,
                 $digested,
                 fn (): array => [$work()],
-                fn (array $ids) => $this->authorize($user, $workspace),
+                fn (array $ids) => $this->authorize($operation, $user, $workspace),
             )[0];
         } catch (EngagementException $exception) {
             throw ValidationException::withMessages(['agreement' => $exception->getMessage()]);
@@ -179,9 +179,11 @@ final class AgentClientMutationAction
         return ['expected_version' => ['required', 'string', 'size:64']];
     }
 
-    private function authorize(User $user, Workspace $workspace): void
+    /** Closing a client out (#842) needs only the outer cutover; every other write here needs the client one too. */
+    private function authorize(string $operation, User $user, Workspace $workspace): void
     {
-        abort_unless(AgentWriteCutover::clients(), 404);
+        $closesOut = in_array($operation, ['clients.archive', 'clients.restore', 'agreements.terminate'], true);
+        abort_unless($closesOut ? AgentWriteCutover::writes() : AgentWriteCutover::clients(), 404);
         abort_unless($this->access->isWorkspaceManager($user, $workspace), 403);
     }
 

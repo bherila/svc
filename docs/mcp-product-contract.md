@@ -371,7 +371,11 @@ update, archive and member access require `projects:read` to obtain the project
 revision. REST and MCP use the same scope requirements. Inaccessible and absent
 workspaces have identical JSON refusals and private no-store cache headers on all
 new project routes. The context advertises project writes only when at least one
-project operation can read its revision under the granted scopes.
+project operation can read its revision under the granted scopes. `clients:write` and
+`projects:write` name the whole surface, so neither is advertised while its own switch is
+off, although the close-out tools (`clients.archive`, `clients.restore`,
+`agreements.terminate`, `projects.archive`) are offered to owners and admins whenever
+agent writes are on; `tools/list` and `withheld_tools` are what show those.
 
 ## Proposal parity (#386)
 

@@ -144,6 +144,7 @@ final class AgentMcpVisibilitySnapshotTest extends TestCase
             'attachment_sharing_off' => ['svc.attachments.sharing_writes_enabled' => false] + $on,
             'install_defaults' => $installDefaults,
             'writes_off' => $writesOff,
+            'outer_writes_only' => ['agent_api.writes_enabled' => true] + $writesOff,
             'outer_writes_off' => ['agent_api.writes_enabled' => false] + $on,
             'invoice_writes_only_off' => ['agent_api.invoice_writes_enabled' => false] + $on,
             'mcp_write_group_off' => ['agent_api.mcp_feature_flags' => ['mcp.write' => false]] + $on,

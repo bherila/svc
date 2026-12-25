@@ -42,7 +42,8 @@ final class AgentMcpClientWriteToolsTest extends TestCase
         $this->assertSame([], array_values(array_diff($writeTools, $this->toolNames($this->initialize()))));
 
         config(['agent_api.client_writes_enabled' => false]);
-        $this->assertSame([], array_intersect($writeTools, $this->toolNames($this->initialize())), 'the nested switch withdraws them');
+        $this->assertSame(['clients.archive', 'clients.restore', 'agreements.terminate'], array_values(array_intersect($writeTools, $this->toolNames($this->initialize()))),
+            'the nested switch withdraws all but the close-out tools');
 
         config(['agent_api.client_writes_enabled' => true, 'agent_api.writes_enabled' => false]);
         $this->assertSame([], array_intersect($writeTools, $this->toolNames($this->initialize())), 'the outer cutover withdraws them too');

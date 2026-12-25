@@ -610,7 +610,7 @@
         "/workspaces/{workspace}/agreements/{agreement}/terminate": {
             "post": {
                 "operationId": "agreements.terminate",
-                "description": "Workspace managers only. Requires both AGENT_API_WRITES_ENABLED and AGENT_API_CLIENT_WRITES_ENABLED. Versioned writes also require the corresponding read scope. Enabling automatic delivery requires a delay and a valid billing email or client portal recipient. Existing records require their current opaque expected_version; agreement creation uses the parent client version. Activation and termination require confirm: true.",
+                "description": "Workspace managers only. Requires AGENT_API_WRITES_ENABLED. Versioned writes also require the corresponding read scope. Enabling automatic delivery requires a delay and a valid billing email or client portal recipient. Existing records require their current opaque expected_version; agreement creation uses the parent client version. Activation and termination require confirm: true.",
                 "security": [
                     {
                         "oauth2": [
@@ -673,8 +673,7 @@
                 },
                 "x-agent-mcp-tool": "agreements.terminate",
                 "x-svc-flags": [
-                    "AGENT_API_WRITES_ENABLED",
-                    "AGENT_API_CLIENT_WRITES_ENABLED"
+                    "AGENT_API_WRITES_ENABLED"
                 ],
                 "x-mcp-tool": "agreements.terminate"
             }
@@ -3126,7 +3125,7 @@
         "/workspaces/{workspace}/clients/{client}/archive": {
             "post": {
                 "operationId": "clients.archive",
-                "description": "Workspace managers only. Requires both AGENT_API_WRITES_ENABLED and AGENT_API_CLIENT_WRITES_ENABLED. Versioned writes also require the corresponding read scope. Enabling automatic delivery requires a delay and a valid billing email or client portal recipient. Existing records require their current opaque expected_version; agreement creation uses the parent client version. Archival requires confirm: true.",
+                "description": "Workspace managers only. Requires AGENT_API_WRITES_ENABLED. Versioned writes also require the corresponding read scope. Enabling automatic delivery requires a delay and a valid billing email or client portal recipient. Existing records require their current opaque expected_version; agreement creation uses the parent client version. Archival requires confirm: true.",
                 "security": [
                     {
                         "oauth2": [
@@ -3189,8 +3188,7 @@
                 },
                 "x-agent-mcp-tool": "clients.archive",
                 "x-svc-flags": [
-                    "AGENT_API_WRITES_ENABLED",
-                    "AGENT_API_CLIENT_WRITES_ENABLED"
+                    "AGENT_API_WRITES_ENABLED"
                 ],
                 "x-mcp-tool": "clients.archive"
             }
@@ -4930,7 +4928,7 @@
         "/workspaces/{workspace}/clients/{client}/restore": {
             "post": {
                 "operationId": "clients.restore",
-                "description": "Workspace managers only. Requires both AGENT_API_WRITES_ENABLED and AGENT_API_CLIENT_WRITES_ENABLED. Versioned writes also require the corresponding read scope. Enabling automatic delivery requires a delay and a valid billing email or client portal recipient. Existing records require their current opaque expected_version; agreement creation uses the parent client version. Activation and termination require confirm: true.",
+                "description": "Workspace managers only. Requires AGENT_API_WRITES_ENABLED. Versioned writes also require the corresponding read scope. Enabling automatic delivery requires a delay and a valid billing email or client portal recipient. Existing records require their current opaque expected_version; agreement creation uses the parent client version. Activation and termination require confirm: true.",
                 "security": [
                     {
                         "oauth2": [
@@ -4992,8 +4990,7 @@
                 },
                 "x-agent-mcp-tool": "clients.restore",
                 "x-svc-flags": [
-                    "AGENT_API_WRITES_ENABLED",
-                    "AGENT_API_CLIENT_WRITES_ENABLED"
+                    "AGENT_API_WRITES_ENABLED"
                 ],
                 "x-mcp-tool": "clients.restore"
             }
@@ -15869,8 +15866,7 @@
                 },
                 "x-agent-mcp-tool": "projects.archive",
                 "x-svc-flags": [
-                    "AGENT_API_WRITES_ENABLED",
-                    "AGENT_API_PROJECT_WRITES_ENABLED"
+                    "AGENT_API_WRITES_ENABLED"
                 ],
                 "x-mcp-tool": "projects.archive"
             }
