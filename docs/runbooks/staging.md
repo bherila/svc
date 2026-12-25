@@ -23,7 +23,7 @@ staging, call real Stripe or touch production.
 | Stripe | A TEST-mode key pair and a staging webhook endpoint | Any live key. The preflight refuses a key that is not `sk_test_`/`rk_test_` |
 | Mail | A sink (see [Mail](#mail)) | Brevo or any real SMTP |
 | OAuth | A separate client at the identity provider with the staging callback | Production's client id or secret |
-| GitHub | Only `vars.STAGING_*` and `secrets.STAGING_*` of the environment `staging` | Production or pilot secrets/variables (a unit test pins this) |
+| GitHub | Only `vars.STAGING_*` and `secrets.STAGING_*` of the environment `staging` | Production secrets/variables (a unit test pins this) |
 
 ## What the owner provides
 
@@ -58,10 +58,10 @@ Secrets (`secrets.`):
 | `STAGING_OAUTH_CLIENT_SECRET` | Staging OAuth client secret |
 
 Host preparation (once, by the owner): the SSH user's home holds an empty private
-`STAGING_ENV_SOURCE` file (mode 0600), as the pilot and production deployments expect. The
+`STAGING_ENV_SOURCE` file (mode 0600), as the production deployment expects. The
 workflow writes the values above into it through the deployment action's `env-values` input.
 **Confirm that input's behaviour against the pinned action's README on the first run**
-(`bherila/shared-cpanel-deployment` v2.7.0); the pilot uses it only for `DB_URL=`/`DB_SOCKET=`.
+(`bherila/shared-cpanel-deployment` v2.7.0).
 
 ### What the workflow does
 
@@ -72,7 +72,7 @@ and pull request heads cannot be deployed; validate a pull request locally or in
 deploy it once merged. In order: check out the dispatched `main` head and run
 `scripts/deploy/staging/gate.mjs` from it, which refuses unless the run is a dispatch on `main`,
 the commit equals the current `main` head or is one of its ancestors (GitHub's compare API), and
-it has a successful `ci` job in a `main` push run of `tests.yml` (the pilot's CI check, reused);
+it has a successful `ci` job in a `main` push run of `tests.yml` (`scripts/deploy/ci-gate.mjs`);
 check out that verified commit; run the preflight; build, asserting `HEAD` is the verified SHA;
 deploy atomically with a retained rollback release. It does not run any production data command
 and has no step that reads another environment.
@@ -82,7 +82,7 @@ Every script the workflow runs comes from reviewed `main`; restrict who can star
 environment's reviewers and branch rule.
 
 The production hook scripts under `scripts/deploy/` are hard-wired to `svc-laravel` and
-`svc.bherila.net`, and the pilot's to the pilot; staging uses none of them and relies on the
+`svc.bherila.net`; staging uses none of them and relies on the
 action's own operational and runtime audits. Staging-specific quiesce and live-verification
 hooks are a follow-up.
 

@@ -766,7 +766,6 @@
     "tests/Unit/Payments/WebhookHealthPresenterTest.php": 3.6,
     "tests/Unit/Payments/WorkspacePaymentConnectionCastsTest.php": 0.4,
     "tests/Unit/PhpunitShardTest.php": 5.4,
-    "tests/Unit/PilotDeploymentTest.php": 7.1,
     "tests/Unit/Portal/NextInvoiceEstimatorTest.php": 3.5,
     "tests/Unit/Portal/PortalBalanceTest.php": 0.0,
     "tests/Unit/Portal/PortalPayTargetTest.php": 0.0,

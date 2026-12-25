@@ -137,9 +137,6 @@ class DeploymentSafetyTest extends TestCase
                     $pins[$index] = $use[2];
                     $subActions += $use[1] === '' ? 0 : 1;
                 }
-                if (preg_match('~^\h*PILOT_TOOLING_SHA:\h*([^\s#]+)~', $line, $manifestPin)) {
-                    $pins[$index] = $manifestPin[1];
-                }
                 // Dependabot never bumps a checkout ref, so a checkout of this repository is drift
                 // waiting to happen. Use the tooling or configure-ssh sub-action instead.
                 $this->assertDoesNotMatchRegularExpression(

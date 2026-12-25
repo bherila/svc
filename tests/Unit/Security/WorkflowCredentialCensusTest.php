@@ -161,7 +161,7 @@ final class WorkflowCredentialCensusTest extends TestCase
         }
 
         $expected = [
-            'cloud-vendor.yml#publish', 'deployment-diagnostic.yml#diagnose', 'pilot-deploy.yml#deploy',
+            'cloud-vendor.yml#publish', 'deployment-diagnostic.yml#diagnose',
             'staging-deploy.yml#deploy', 'tests.yml#deploy',
         ];
 
