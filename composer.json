@@ -19,6 +19,7 @@
         "laravel/sanctum": "^4.5",
         "laravel/tinker": "^3.2",
         "laravel/wayfinder": "^0.1.23",
+        "league/flysystem-aws-s3-v3": "^3.35",
         "mcp/sdk": "^0.10.0",
         "stripe/stripe-php": "^24.0",
         "symfony/brevo-mailer": "^8.2.0",
