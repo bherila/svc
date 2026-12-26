@@ -181,6 +181,15 @@ void test('the retained compiler config rule rejects invalid compiler options', 
     );
 });
 
+void test('Stylistic cannot load the removed eslint-utils dependency', () => {
+    const stylistic = createRequire(
+        require.resolve('@stylistic/eslint-plugin'),
+    );
+    assert.throws(() => stylistic.resolve('@eslint-community/eslint-utils'), {
+        code: 'MODULE_NOT_FOUND',
+    });
+});
+
 void test('ESLint is unavailable from every retained plugin dependency path', () => {
     const paths = [
         import.meta.url,
@@ -188,8 +197,6 @@ void test('ESLint is unavailable from every retained plugin dependency path', ()
         require.resolve('eslint-plugin-react-hooks'),
         require.resolve('eslint-plugin-import/lib/rules/order.js'),
     ];
-    const stylistic = createRequire(paths[1]);
-    paths.push(stylistic.resolve('@eslint-community/eslint-utils'));
 
     for (const path of paths) {
         const pluginRequire = createRequire(path);

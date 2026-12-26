@@ -188,7 +188,7 @@ overrides:
   fast-uri@>=3.0.0 <3.1.9: 3.1.9
   ip-address@>=10.0.0 <10.7.4: 10.7.4
 
-packageExtensionsChecksum: sha256-unPNpWdNav0hyxB27P0OBxw1LHeKsgkbiO9y+t8Fgb8=
+packageExtensionsChecksum: sha256-WuVAg/jKhcsF08P22xb1Mle3rPQQj6Fl2mxm1zfz2vk=
 
 importers:
 
