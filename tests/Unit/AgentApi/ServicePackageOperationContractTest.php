@@ -225,6 +225,23 @@ final class ServicePackageOperationContractTest extends TestCase
         ServicePackageOperations::requestSchema('packages.get');
     }
 
+    public function test_missing_child_rules_leave_items_unconstrained_and_required_strings_keep_their_bounds(): void
+    {
+        $this->assertSame([
+            'extras' => ['type' => 'array', 'items' => []],
+            'title' => ['type' => 'string', 'minLength' => 1],
+            'slug' => ['type' => 'string', 'minLength' => 2],
+            'note' => ['type' => 'string'],
+            'kind' => ['type' => 'string', 'enum' => ['a', 'b']],
+        ], ServicePackageOperations::fromRules([
+            'extras' => ['array'],
+            'title' => ['required', 'string'],
+            'slug' => ['required', 'string', 'min:2'],
+            'note' => ['string'],
+            'kind' => ['required', 'string', 'in:a,b'],
+        ]));
+    }
+
     public function test_rules_translate_to_json_schema_bounds_by_type(): void
     {
         $this->assertSame([
