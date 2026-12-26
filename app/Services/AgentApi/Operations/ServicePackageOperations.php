@@ -987,7 +987,8 @@ final class ServicePackageOperations
         $schema = [];
         $nullable = false;
         $bounds = [];
-        foreach ($rules[$path] ?? [] as $rule) {
+        $fieldRules = $rules[$path] ?? [];
+        foreach ($fieldRules as $rule) {
             $rule = $rule instanceof Stringable ? (string) $rule : $rule;
             if (! is_string($rule)) {
                 throw new LogicException("Rule for [{$path}] has no schema translation.");
@@ -1021,7 +1022,7 @@ final class ServicePackageOperations
             }
         }
         // `required` also refuses an empty string.
-        if (($schema['type'] ?? null) === 'string' && ! isset($schema['minLength']) && ! isset($schema['enum']) && in_array('required', $rules[$path] ?? [], true)) {
+        if (($schema['type'] ?? null) === 'string' && ! isset($schema['minLength']) && ! isset($schema['enum']) && in_array('required', $fieldRules, true)) {
             $schema['minLength'] = 1;
         }
         if (isset($schema['enum']) && ! isset($schema['type'])) {

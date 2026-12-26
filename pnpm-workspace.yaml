@@ -21,10 +21,6 @@ packageExtensions:
     peerDependenciesMeta:
       eslint:
         optional: true
-  '@eslint-community/eslint-utils@4.10.1':
-    peerDependenciesMeta:
-      eslint:
-        optional: true
 
 allowBuilds:
   # First-party; its postinstall only marks node_modules no-index on macOS.
