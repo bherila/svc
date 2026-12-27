@@ -95,7 +95,8 @@ final class SecurityHeadersTest extends TestCase
         $this->assertStringContainsString('img-src \'self\' data: blob: https://*.stripe.com;', $policy);
         $this->assertStringContainsString('font-src \'self\' data:;', $policy);
         $this->assertStringContainsString("style-src 'self' 'unsafe-inline';", $policy);
-        $this->assertStringContainsString("object-src 'none'; base-uri 'self'; form-action 'self' https://identity.example.test", $policy);
+        $this->assertStringContainsString("object-src 'none'; base-uri 'self'; form-action 'self'", $policy);
+        $this->assertStringNotContainsString('https://identity.example.test', $policy);
         $this->assertStringNotContainsString('ws://', $policy);
         $this->assertStringEndsWith('; report-uri /api/csp-reports; report-to csp-endpoint', $policy);
     }
