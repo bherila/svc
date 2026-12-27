@@ -72,7 +72,7 @@ final class SecurityHeadersTest extends TestCase
         $policy = (string) $this->pass('http://svc.example.test/x', $html)->headers->get('Content-Security-Policy-Report-Only');
 
         $this->assertStringStartsWith("default-src 'self'; script-src", $policy);
-        $this->assertStringEndsWith("form-action 'self' https://identity.example.test; report-uri /csp-reports; report-to csp-endpoint", $policy);
+        $this->assertStringEndsWith("form-action 'self'; report-uri /csp-reports; report-to csp-endpoint", $policy);
     }
 
     public function test_surrounding_whitespace_in_the_hot_file_is_ignored(): void
@@ -160,7 +160,7 @@ final class SecurityHeadersTest extends TestCase
             .'frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com; '
             ."object-src 'none'; "
             ."base-uri 'self'; "
-            ."form-action 'self' https://identity.example.test:8443",
+            ."form-action 'self'",
             (new SecurityHeaders)->contentSecurityPolicy('N0nce'),
         );
     }
@@ -202,7 +202,7 @@ final class SecurityHeadersTest extends TestCase
         $this->assertStringNotContainsString('media-src', (new SecurityHeaders)->contentSecurityPolicy('N0nce'));
     }
 
-    public function test_an_unusable_provider_address_adds_no_form_target(): void
+    public function test_the_identity_provider_is_never_a_form_target(): void
     {
         foreach (['', 'not a url', 'ftp://identity.example.test', '//identity.example.test', 'https:///path'] as $bad) {
             config(['bherila-auth.oauth_client.base_url' => $bad]);
@@ -210,7 +210,7 @@ final class SecurityHeadersTest extends TestCase
         }
 
         config(['bherila-auth.oauth_client.base_url' => 'http://localhost:9000']);
-        $this->assertStringEndsWith("form-action 'self' http://localhost:9000", (new SecurityHeaders)->contentSecurityPolicy('N0nce'));
+        $this->assertStringEndsWith("form-action 'self'", (new SecurityHeaders)->contentSecurityPolicy('N0nce'));
     }
 
     public function test_the_dev_server_joins_the_policy_only_while_its_hot_file_names_a_web_address(): void

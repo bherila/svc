@@ -145,7 +145,7 @@ final class ProviderIdentityEnforcementTest extends TestCase
         // Signing out stays reachable while the provider is down.
         $this->takeProviderOffline();
         $this->travel(6)->minutes();
-        $this->post('/logout')->assertRedirect();
+        $this->post('/logout')->assertOk()->assertSee('0;url='.self::PROVIDER_URL.'/oauth/end-session?');
         $this->assertGuest();
     }
 

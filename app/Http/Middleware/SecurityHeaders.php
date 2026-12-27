@@ -75,7 +75,7 @@ final class SecurityHeaders
      * The allowlist, built from what the code loads today:
      *  - Stripe.js (js.stripe.com) and its payment frames, API and images - resources/js/lib/stripe-js.ts.
      *  - Fonts are self-hosted (@fontsource, bundled by Vite), so no font provider is allowed.
-     *  - The identity provider, for the form-post sign-out redirect.
+     *  - Provider sign-out starts from a local page, so forms stay on this origin.
      *  - The Vite dev server (script, style, font, image and websocket) only while `public/hot` exists.
      *  - Request files on an S3-compatible bucket ({@see RequestFileBrowserOrigins}): its origin for
      *    connections, images and media, only while request files are on that store.
@@ -95,7 +95,6 @@ final class SecurityHeaders
     public function contentSecurityPolicy(string $nonce): string
     {
         $dev = $this->devServerOrigins();
-        $provider = $this->origin((string) config('bherila-auth.oauth_client.base_url'));
         // Request files on an S3-compatible bucket: the browser uploads to, downloads from and previews the bucket directly.
         $files = RequestFileBrowserOrigins::fromConfig();
 
@@ -114,7 +113,7 @@ final class SecurityHeaders
                 ...$files,
             ]]),
             'base-uri' => ["'self'"],
-            'form-action' => $provider === null ? ["'self'"] : ["'self'", $provider],
+            'form-action' => ["'self'"],
         ];
 
         $policy = implode('; ', array_map(
@@ -158,15 +157,5 @@ final class SecurityHeaders
             'http' => [$parts['scheme'].'://'.$authority],
             'ws' => [($parts['scheme'] === 'https' ? 'wss' : 'ws').'://'.$authority],
         ];
-    }
-
-    private function origin(string $url): ?string
-    {
-        $parts = parse_url($url);
-        if (! is_array($parts) || ! in_array($parts['scheme'] ?? '', ['http', 'https'], true) || ! isset($parts['host'])) {
-            return null;
-        }
-
-        return $parts['scheme'].'://'.$parts['host'].(isset($parts['port']) ? ':'.$parts['port'] : '');
     }
 }

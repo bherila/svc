@@ -50,12 +50,14 @@ class OAuthLoginTest extends TestCase
 
         // Ending only the local session leaves the provider still recognising this person,
         // so the next protected page hands them straight back with no prompt.
-        $this->actingAs($user)
-            ->post('/logout')
-            ->assertRedirect(
-                'https://identity.example.test/oauth/end-session?client_id=svc-client'
-                    .'&post_logout_redirect_uri='.urlencode(url('/')),
-            );
+        $destination = 'https://identity.example.test/oauth/end-session?client_id=svc-client'
+            .'&post_logout_redirect_uri='.urlencode(url('/'));
+        $response = $this->actingAs($user)->post('/logout');
+
+        $response->assertOk()
+            ->assertSee('<meta http-equiv="refresh" content="0;url='.e($destination).'">', false)
+            ->assertSee('href="'.e($destination).'"', false);
+        $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
 
         $this->assertGuest();
     }
@@ -103,7 +105,7 @@ class OAuthLoginTest extends TestCase
         // A page left open past its session still shows the menu. Behind `auth`
         // the click was sent to sign in, which the provider answers by signing
         // the person straight back in - the opposite of what they asked for.
-        $this->post('/logout')->assertRedirect($endSession);
+        $this->post('/logout')->assertOk()->assertSee('0;url='.$endSession);
         $this->withHeaders(['X-Inertia' => 'true'])
             ->post('/logout')
             ->assertStatus(409)
@@ -329,7 +331,7 @@ class OAuthLoginTest extends TestCase
     {
         $this->actingAs(User::factory()->create())
             ->withSession(['oauth.login.state' => 'old-state', 'oauth.login.code_verifier' => 'old-verifier'])
-            ->post('/logout')->assertRedirectContains('https://identity.example.test/oauth/end-session?');
+            ->post('/logout')->assertOk()->assertSee('0;url=https://identity.example.test/oauth/end-session?');
         $this->assertGuest();
 
         $this->get('/oauth/redirect')->assertRedirectContains('https://identity.example.test/oauth/authorize?');
