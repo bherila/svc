@@ -187,12 +187,13 @@ claim or a payment is answered 409 and reads again.
   malformed, out of date, sent under a key already used, or refused for another
   reason closes nothing, and nor does repeating the request that opened the form.
   They refuse only when Stripe says the payment is being collected, will not cancel it,
-  or cannot be reached; the refusal says to try again in a few minutes and, failing that, to cancel the PaymentIntent in the Stripe dashboard.
+  or cannot be reached; the refusal says to try again in a few minutes and,
+  failing that, to cancel the PaymentIntent in the Stripe dashboard.
   A client who still has the old form open and submits it after that sees Stripe's
   error for a canceled payment and reloads to get a new form. One workspace's invoices
   are taken to Stripe this way at most 30 times a minute; past that the payment is left
-  open and the caller refuses. The hourly `svc:billing:cancel-abandoned-card-forms`
-  also closes a declined form nobody came back to for 24 hours.
+  open and the caller refuses. Autopay closes one only for an invoice it would then
+  charge. The hourly `svc:billing:cancel-abandoned-card-forms` also closes a declined form nobody came back to for 24 hours.
 
 Closing out a held attempt as charged (`invoices.autopay.resolve`) enters the payment
 in the same transaction that closes the attempt. If the ledger refuses it, the request

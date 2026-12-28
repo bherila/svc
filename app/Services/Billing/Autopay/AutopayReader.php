@@ -88,7 +88,7 @@ final class AutopayReader
         );
         // The answer every writer of an invoice's collection shares: pending,
         // unreadable, or declined at Stripe and still open to be completed.
-        $inFlight = $payments->contains(static fn (ClientInvoicePayment $payment): bool => MoneyInFlight::paymentInFlight($payment->status, $payment->provider));
+        $inFlight = $payments->filter(static fn (ClientInvoicePayment $payment): bool => MoneyInFlight::paymentInFlight($payment->status, $payment->provider));
         $on = $invoice->invoice_kind !== 'credit_purchase' && $company->autopay_enabled_at !== null && $company->autopay_limit_amount !== null;
 
         $facts = new AutopayFacts(
@@ -104,17 +104,27 @@ final class AutopayReader
             limit: $company->autopay_limit_amount === null ? null : (int) $company->autopay_limit_amount,
             hasDefaultMethod: $method !== null,
             priorAttempt: $attempt?->state,
-            paymentInFlight: $inFlight,
+            paymentInFlight: $inFlight->isNotEmpty(),
             squareCollects: $on && $this->square->isSquareCollected($invoice),
             stripeCanCharge: $on && $this->connections->stripe($workspace) !== null,
         );
 
-        return new AutopayContext($invoice, $company, $facts, $method, $attempt, $attemptPayment);
+        // Failed counts as in flight only for Stripe: a declined card.
+        $onlyDeclined = $inFlight->isNotEmpty()
+            && $inFlight->every(static fn (ClientInvoicePayment $payment): bool => $payment->status === InvoicePaymentStatus::Failed->value);
+
+        return new AutopayContext($invoice, $company, $facts, $method, $attempt, $attemptPayment, $onlyDeclined);
     }
 
     public function verdict(AutopayContext $context): AutopayVerdict
     {
         return AutopayEligibility::decide($context->facts);
+    }
+
+    /** The verdict there would be with nothing in flight any more: whether closing the declined cards leads to a charge. */
+    public function verdictOnceDeclinedCardsClose(AutopayContext $context): AutopayVerdict
+    {
+        return AutopayEligibility::decide($context->facts->withNothingInFlight());
     }
 
     public function state(AutopayContext $context): AutopayInvoiceState

@@ -140,12 +140,13 @@ final class AutopayChargeService
             }
             $context = $this->reader->context($workspace, $invoice);
             $verdict = $this->reader->verdict($context);
-            if ($apply && $verdict === AutopayVerdict::PaymentInFlight && $this->declined->release($invoice, $workspace) > 0) {
-                // A card form the client's card was declined on can still be
-                // completed. It was closed at Stripe, so the invoice is decided
-                // again; one Stripe would not close keeps the invoice waiting.
-                $context = $this->reader->context($workspace, $invoice);
-                $verdict = $this->reader->verdict($context);
+            // A card form the client's card was declined on can still be
+            // completed, so it has to be closed at Stripe before autopay
+            // charges. Decide first as if it were: when autopay would not
+            // charge the invoice either way, the client keeps the form.
+            $closeDeclinedFirst = $apply && $verdict === AutopayVerdict::PaymentInFlight && $context->onlyDeclinedCardsInFlight;
+            if ($closeDeclinedFirst) {
+                $verdict = $this->reader->verdictOnceDeclinedCardsClose($context);
             }
             if (! $verdict->charges() || $context->method === null) {
                 continue;
@@ -171,6 +172,15 @@ final class AutopayChargeService
                     : $this->outcome($workspace, $invoice, AutopayChargeResult::HeldForConsent, $verdict, $context->facts->balance, 'Would hold for review: '.self::CONSENT_HOLD_REASON);
 
                 continue;
+            }
+            if ($closeDeclinedFirst) {
+                // One Stripe would not close keeps the invoice waiting.
+                $this->declined->release($invoice, $workspace);
+                $context = $this->reader->context($workspace, $invoice);
+                $verdict = $this->reader->verdict($context);
+                if (! $verdict->charges()) {
+                    continue;
+                }
             }
             $attempted++;
             $outcomes[] = $apply

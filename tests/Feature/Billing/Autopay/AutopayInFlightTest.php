@@ -7,6 +7,7 @@ use App\Models\ClientCompany;
 use App\Models\ClientCompanyActivity;
 use App\Models\ClientInvoice;
 use App\Models\ClientInvoicePayment;
+use App\Models\ClientStripePaymentMethod;
 use App\Models\InvoiceAutopayAttempt;
 use App\Models\InvoiceSquareLink;
 use App\Models\User;
@@ -22,10 +23,12 @@ use App\Services\Square\SquareLinkService;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Billing\Autopay\AutopayAttemptState;
 use App\Support\Billing\Autopay\AutopayChargeResult;
+use Closure;
 use DomainException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\Concerns\BuildsAutopay;
 use Tests\Concerns\CallsMcp;
@@ -366,6 +369,35 @@ final class AutopayInFlightTest extends TestCase
         $this->assertSame(AutopayChargeResult::Submitted, $charged[0]->result);
         $this->assertSame(['canceled', 'canceled'], [$form->fresh()->status, $status]);
         $this->assertCount(1, $this->autopayCharges());
+    }
+
+    /** @param Closure(ClientInvoice): mixed $skipped */
+    #[DataProvider('invoicesAutopaySkips')]
+    public function test_a_declined_card_form_stays_open_when_autopay_would_not_charge_the_invoice(Closure $skipped): void
+    {
+        [$workspace, , , $invoice] = $this->dueInvoice();
+        $form = app(InvoiceLifecycleService::class)->applyPayment($invoice, [
+            'amount' => 375_000, 'currency' => 'USD', 'method' => 'stripe', 'status' => 'pending',
+            'provider' => 'stripe', 'provider_payment_identifier' => 'pi_synthetic_form',
+        ], $workspace);
+        app(InvoiceLifecycleService::class)->setPaymentStatus($form, 'failed', $workspace);
+        $skipped($invoice);
+        $this->fakeAutopayStripe();
+
+        $outcomes = app(AutopayChargeService::class)->run(50, true);
+
+        $this->assertSame([[], [], 'failed', 0], [$outcomes, $this->autopayStripeCalls, $form->fresh()->status, InvoiceAutopayAttempt::query()->count()]);
+    }
+
+    /** @return iterable<string, array{0: Closure(ClientInvoice): mixed}> */
+    public static function invoicesAutopaySkips(): iterable
+    {
+        yield 'over the limit the client agreed to' => [static fn (ClientInvoice $invoice) => ClientCompany::query()->whereKey($invoice->client_company_id)->update(['autopay_limit_amount' => 374_999])];
+        yield 'no default payment method' => [static fn (ClientInvoice $invoice) => ClientStripePaymentMethod::query()->where('client_company_id', $invoice->client_company_id)->update(['is_default' => false])];
+        yield 'another payment is pending' => [static fn (ClientInvoice $invoice) => ClientInvoicePayment::query()->create([
+            'workspace_id' => $invoice->workspace_id, 'client_invoice_id' => $invoice->id, 'amount' => 1_000, 'currency' => 'USD',
+            'method' => 'bank_transfer', 'status' => 'pending',
+        ])];
     }
 
     public function test_the_claim_moves_the_invoice_version_so_a_caller_who_read_before_it_is_told_to_read_again(): void
