@@ -16,7 +16,6 @@ use Aws\S3\S3Client;
 use Carbon\CarbonImmutable;
 use Closure;
 use GuzzleHttp\Psr7\Response;
-use Illuminate\Support\Env;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -398,19 +397,19 @@ final class S3DirectTransferStoreTest extends TestCase
             'SVC_REQUEST_FILES_STORE' => $store, 'SVC_REQUEST_FILES_KEY' => 'test-key', 'SVC_REQUEST_FILES_SECRET' => 'test-secret',
             'SVC_REQUEST_FILES_BUCKET' => 'request-files', 'SVC_REQUEST_FILES_ENDPOINT' => 'https://storage.example.test', 'SVC_REQUEST_FILES_PATH_STYLE' => 'true',
         ];
-        $environment = Env::getRepository();
-        foreach ($variables as $name => $value) {
-            $environment->set($name, $value);
-        }
+        // Straight into what env() reads: Laravel's own repository never replaces a value a .env file set.
+        $server = $_SERVER;
+        $environment = $_ENV;
+        $_SERVER = [...$server, ...$variables];
+        $_ENV = [...$environment, ...$variables];
         try {
             /** @var array{disks: array{svc_request_files: array<string, mixed>}} $filesystems */
             $filesystems = require config_path('filesystems.php');
 
             return $filesystems['disks']['svc_request_files'];
         } finally {
-            foreach (array_keys($variables) as $name) {
-                $environment->clear($name);
-            }
+            $_SERVER = $server;
+            $_ENV = $environment;
         }
     }
 
