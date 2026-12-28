@@ -13,10 +13,13 @@ import { useEffect, useRef } from 'react';
 export function HlsVideo({
     src,
     className,
+    autoPlay = false,
     onError,
 }: {
     src: string;
     className?: string;
+    /** Start without a click. A browser that refuses leaves the controls to press. */
+    autoPlay?: boolean;
     /** The stream cannot play, and nothing more will be tried. */
     onError: () => void;
 }) {
@@ -89,7 +92,13 @@ export function HlsVideo({
     }, [src]);
 
     return (
-        <video ref={videoRef} controls playsInline className={className}>
+        <video
+            ref={videoRef}
+            controls
+            playsInline
+            autoPlay={autoPlay}
+            className={className}
+        >
             <track kind="captions" />
         </video>
     );

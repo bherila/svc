@@ -693,10 +693,15 @@ Off by default. [The runbook](runbooks/request-file-video.md) sets it up.
   MP4 are served; the transcoder's `metadata.json` and scenes are not.
 - **Until ready**, the original plays if the browser can play it; otherwise the
   viewer says the video is being prepared, asks again every 15 seconds and
-  starts it by itself. If it failed or will not play, the original or the
+  starts it by itself, unless the browser refuses to play without a click. An
+  original that will not play after all (a codec the browser lacks) waits the
+  same way. If SVC has not answered in a few seconds, the original plays. If it
+  failed or will not play, the original or the
   download is what is left.
-- **Withdrawal.** Deleting a file ends playback at once. The transcoder's
-  cleanup removes the rendition after its source is gone.
+- **Withdrawal.** Once a file is deleted, SVC refuses every further playlist and
+  segment. What a player has buffered, and a segment URL already signed (15
+  minutes), still play. The transcoder's cleanup removes the rendition after its
+  source is gone.
 - **The API does not list it.** `video_url` is on the pages' files only. An
   agent downloads the original.
 

@@ -30,7 +30,7 @@ final class CheckVideosCommand extends MutationCommand
         // Not injected: with video off there is no output bucket to build it from.
         $videos = app(RequestVideos::class);
         $rows = [];
-        foreach ($videos->waiting(max(1, min(1000, (int) $this->option('limit')))) as $file) {
+        foreach ($videos->waiting(max(1, min(1000, /** @infection-ignore-all Equivalent: `waiting()` takes an int and converts it all the same. */ (int) $this->option('limit')))) as $file) {
             try {
                 $rows[] = ['file_id' => $file->public_id, 'state' => $apply ? $videos->check($file)->value : 'waiting'];
             } catch (Throwable $fault) {

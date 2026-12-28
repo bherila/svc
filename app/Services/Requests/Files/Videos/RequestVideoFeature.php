@@ -9,6 +9,6 @@ final class RequestVideoFeature
 {
     public static function enabled(): bool
     {
-        return RequestFilesFeature::enabled() && (bool) config('svc.request_videos.enabled', false);
+        return RequestFilesFeature::enabled() && config('svc.request_videos.enabled', false);
     }
 }

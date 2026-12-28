@@ -1,7 +1,10 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RequestFileViewer } from '@/components/requests/files/request-file-viewer';
-import { VIDEO_POLL_MS } from '@/components/requests/files/streaming-video';
+import {
+    VIDEO_ASK_MS,
+    VIDEO_POLL_MS,
+} from '@/components/requests/files/streaming-video';
 import { horizontalOverflowRisks } from '@/test/horizontal-overflow';
 import type {
     RequestFileItem,
@@ -82,7 +85,7 @@ const status = (
 ) => ({ data: { state, playlist_url: playlistUrl } });
 
 /** Each question about the video is answered by the next of `answers`; the last one repeats. */
-function serve(...answers: (ReturnType<typeof status> | number)[]) {
+function serve(...answers: (ReturnType<typeof status> | number | 'never')[]) {
     const asked: string[] = [];
     vi.stubGlobal(
         'fetch',
@@ -100,6 +103,10 @@ function serve(...answers: (ReturnType<typeof status> | number)[]) {
             }
 
             const answer = answers.length > 1 ? answers.shift() : answers[0];
+
+            if (answer === 'never') {
+                return new Promise<Response>(() => undefined);
+            }
 
             return Promise.resolve(
                 typeof answer === 'number'
@@ -151,6 +158,7 @@ describe('a video with a streaming version', () => {
         expect(player.config).toEqual({ enableWorker: false });
         expect(player.source).toBe(PLAYLIST);
         expect(player.media).toBe(video());
+        expect(video()?.autoplay).toBe(false);
         expect(server.originals()).toBe(0);
         expect(horizontalOverflowRisks(document.body)).toEqual([]);
 
@@ -170,6 +178,48 @@ describe('a video with a streaming version', () => {
         await act(() => vi.advanceTimersByTimeAsync(VIDEO_POLL_MS));
         await waitFor(() => expect(hls.players).toHaveLength(1));
         expect(server.questions()).toBe(2);
+        // As the message promised.
+        expect(video()?.autoplay).toBe(true);
+    });
+
+    it('waits for the stream when the original turns out not to play', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const server = serve(
+            status('processing'),
+            status('processing'),
+            status('ready', PLAYLIST),
+        );
+        show(mp4);
+        await waitFor(() => expect(video()?.getAttribute('src')).toBe(SIGNED));
+
+        act(() => void video()?.dispatchEvent(new Event('error')));
+        await screen.findByText(/Preparing this video to play here/);
+        await waitFor(() => expect(server.questions()).toBe(2));
+        await act(() => vi.advanceTimersByTimeAsync(VIDEO_POLL_MS));
+        await waitFor(() => expect(hls.players).toHaveLength(1));
+        expect(server.questions()).toBe(3);
+        expect(video()?.autoplay).toBe(true);
+    });
+
+    it('offers the download when neither the original nor a stream plays', async () => {
+        serve(status('failed'));
+        show(mp4);
+        await waitFor(() => expect(video()?.getAttribute('src')).toBe(SIGNED));
+
+        act(() => void video()?.dispatchEvent(new Event('error')));
+        await screen.findByText(/cannot be played here/);
+        expect(video()).toBeNull();
+    });
+
+    it('plays the original when the question goes unanswered', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const server = serve('never');
+        show(mp4);
+        await screen.findByText('Opening…');
+        expect(server.originals()).toBe(0);
+
+        await act(() => vi.advanceTimersByTimeAsync(VIDEO_ASK_MS));
+        await waitFor(() => expect(video()?.getAttribute('src')).toBe(SIGNED));
     });
 
     it('stops asking when the viewer closes', async () => {

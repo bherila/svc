@@ -196,7 +196,7 @@ final class RequestFilesPanel
         $count = (clone $available)->count();
         $total = (int) (clone $available)->sum('client_request_files.bytes');
         $listed = [];
-        foreach ((clone $available)->orderBy('client_request_files.id')->limit(self::MAX_LISTED)->get() as $file) {
+        foreach ($available->orderBy('client_request_files.id')->limit(self::MAX_LISTED)->get() as $file) {
             $listed[] = $item($file);
         }
         usort($listed, static fn (array $a, array $b): int => strnatcasecmp($a['relative_path'], $b['relative_path']));

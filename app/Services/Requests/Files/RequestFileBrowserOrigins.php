@@ -15,7 +15,8 @@ use App\Services\Requests\Files\Videos\RequestVideoFeature;
  *
  * The origin is derived from the disk's endpoint, as the SDK addresses the
  * bucket: path-style (Garage) is the endpoint itself; virtual-hosted (R2's
- * default) puts the bucket in front of the endpoint's host.
+ * default) puts the bucket in front of the endpoint's host, unless its name has
+ * a dot, which no wildcard certificate covers: the SDK then uses path-style.
  */
 final class RequestFileBrowserOrigins
 {
@@ -68,11 +69,11 @@ final class RequestFileBrowserOrigins
         }
         $host = strtolower($parts['host']);
         if (! $pathStyle) {
-            // A DNS-safe bucket name only; anything else cannot be a virtual host.
-            if ($bucket === null || preg_match('/\A[a-z0-9][a-z0-9-]{1,61}[a-z0-9]\z/', $bucket) !== 1) {
+            // A bucket's name only; anything else is a mistake, not an origin.
+            if ($bucket === null || preg_match('/\A[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\z/', $bucket) !== 1) {
                 return [];
             }
-            $host = $bucket.'.'.$host;
+            $host = str_contains($bucket, '.') ? $host : $bucket.'.'.$host;
         }
 
         return ['https://'.$host.(isset($parts['port']) ? ':'.$parts['port'] : '')];

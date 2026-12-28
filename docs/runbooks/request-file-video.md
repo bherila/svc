@@ -55,6 +55,10 @@ every ten minutes.
 
 Cache the configuration again afterwards.
 
+Turn it on only after a release with this feature has been deployed with it off, and the one before
+that is no longer what a rollback would restore. Videos uploaded from then on have an extension on
+their object key, which an older release refuses: it could not preview, download or clean them up.
+
 ## 4. Check it
 
 On staging, in a browser:

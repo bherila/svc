@@ -54,7 +54,6 @@ final class RequestFileRoutes
      */
     public static function video(ClientRequest $request, RequestFileAudience $audience, string $file, ?SharedProjectContext $share = null, ?string $path = null): string
     {
-        $request->loadMissing(['workspace', 'clientCompany']);
         $to = ['clientRequest' => $request->public_id, 'file' => $file, ...($path === null ? [] : ['path' => $path])];
 
         return match ($audience) {

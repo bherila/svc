@@ -270,12 +270,16 @@ require __DIR__.'/request-files.php';
 
 // Every portal route is reached by a client contact, so each carries the portal ceiling and
 // every write the lower writes ceiling. Added once here, after all route files are loaded,
-// so a portal route added later in any file cannot be left out.
+// so a portal route added later in any file cannot be left out. Video playback is the one
+// exception: a player asks for a segment every few seconds, so it draws on `request-video`
+// alone, and watching a video cannot use up what the contact's own pages need.
 foreach (Route::getRoutes()->getRoutes() as $portalRoute) {
     if (! str_starts_with($portalRoute->uri(), 'portal/')) {
         continue;
     }
-    $portalRoute->middleware('throttle:portal');
+    if ($portalRoute->getName() !== 'portal.requests.files.video') {
+        $portalRoute->middleware('throttle:portal');
+    }
     if (array_diff($portalRoute->methods(), ['GET', 'HEAD']) !== []) {
         $portalRoute->middleware('throttle:portal-writes');
     }

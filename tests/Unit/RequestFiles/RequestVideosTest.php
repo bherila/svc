@@ -26,9 +26,12 @@ use App\Services\Requests\SharedRequests;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -276,6 +279,29 @@ final class RequestVideosTest extends TestCase
         $this->refused($this->owner, $this->url('360p/seg_a_00000.m4s', RequestFileAudience::Operator));
     }
 
+    public function test_an_address_that_names_a_client_or_request_the_person_does_not_have_answers_404(): void
+    {
+        [, , $otherCompany] = $this->requestWorld('elsewhere');
+        $theirs = $this->submitRequest($otherCompany, $this->requestContact($otherCompany, 'elsewhere'));
+        $theirVideo = $this->file($theirs);
+        $this->mapVideo($theirVideo);
+        $this->mapVideo($this->video);
+        app(RequestVideos::class)->state($this->video);
+        app(RequestVideos::class)->state($theirVideo);
+
+        foreach ([null, 'master.m3u8', '360p/seg_a_00000.m4s'] as $path) {
+            foreach ([[$this->owner, RequestFileAudience::Operator], [$this->contact, RequestFileAudience::Portal]] as [$person, $audience]) {
+                $own = $this->url($path, $audience);
+                // Their own request and video, under a client that is not theirs.
+                $this->visit($person, str_replace($this->company->public_id, $otherCompany->public_id, $own))->assertNotFound();
+                // Another workspace's request and video, under the client that is.
+                $this->visit($person, str_replace([$this->request->public_id, $this->video->public_id], [$theirs->public_id, $theirVideo->public_id], $own))->assertNotFound();
+            }
+        }
+        // An identifier reads the same in either case.
+        $this->visit($this->contact, str_replace($this->video->public_id, strtoupper($this->video->public_id), $this->url()))->assertJsonPath('data.state', 'ready');
+    }
+
     public function test_a_signed_out_visitor_is_sent_to_sign_in(): void
     {
         $this->get($this->url('master.m3u8'))->assertRedirect();
@@ -309,6 +335,7 @@ final class RequestVideosTest extends TestCase
         $url = static fn (?string $path): string => RequestFileRoutes::video(ClientRequest::query()->findOrFail($video->client_request_id), RequestFileAudience::Subcontractor, $video->public_id, $share, $path);
 
         $page = $shared->page($alma, $shared->find($alma, $share, $this->request->public_id));
+        self::assertStringStartsWith('/workspaces/'.$this->world['a']->public_id.'/shared-projects/', $url(null));
         self::assertSame($url(null), $page['files']['files'][0]['video_url']);
         $this->visit($alma, $url(null))->assertExactJson(['data' => ['state' => 'ready', 'playlist_url' => $url('master.m3u8')]]);
         $this->visit($alma, $url('360p/seg_a_00000.m4s'))->assertStatus(302);
@@ -324,6 +351,7 @@ final class RequestVideosTest extends TestCase
     {
         $this->mapVideo($this->video);
         $panel = fn (): ?array => app(RequestFilesPanel::class)->present($this->contact, $this->request, RequestFileAudience::Portal);
+        self::assertStringStartsWith('/portal/'.$this->company->public_id.'/requests/', $this->url());
         self::assertSame($this->url(), $panel()['files'][0]['video_url']);
 
         foreach (['svc.request_videos.enabled', 'svc.request_files.enabled', 'svc.client_requests.enabled'] as $switch) {
@@ -335,7 +363,8 @@ final class RequestVideosTest extends TestCase
             }
             config([$switch => true]);
         }
-        config(['svc.request_videos.enabled' => false]);
+        config(['svc.request_videos' => []]);
+        self::assertFalse(RequestVideoFeature::enabled(), 'Off unless it says on.');
         self::assertNull($panel()['files'][0]['video_url']);
         self::assertSame([], $this->renditions->read);
     }
@@ -411,6 +440,14 @@ final class RequestVideosTest extends TestCase
         self::assertSame([$this->video->public_id, $edge->public_id], array_column($run(['--apply' => true])['videos'], 'file_id'));
 
         $this->artisan('svc:requests:check-videos', ['--apply' => true])->expectsOutputToContain('Video check: 2 video(s).')->expectsOutputToContain($edge->public_id.'  processing')->assertSuccessful();
+        $limits = [];
+        DB::listen(static function (QueryExecuted $query) use (&$limits): void {
+            if (preg_match('/ limit (\d+)$/', $query->sql, $limit) === 1) {
+                $limits[] = (int) $limit[1];
+            }
+        });
+        $run(['--limit' => 5000]);
+        self::assertContains(1000, $limits);
         $this->artisan('svc:requests:check-videos')->expectsOutputToContain('Video check preview (re-run with --apply to ask storage): 2 video(s).')->assertSuccessful();
     }
 
@@ -419,7 +456,7 @@ final class RequestVideosTest extends TestCase
         Exceptions::fake();
         $this->file($this->request);
         $this->renditions->down = true;
-        $this->artisan('svc:requests:check-videos', ['--apply' => true])->expectsOutputToContain('Storage could not be read')->assertFailed();
+        $this->artisan('svc:requests:check-videos', ['--apply' => true])->expectsOutputToContain('  Storage could not be read')->assertFailed();
         self::assertCount(1, $this->renditions->read, 'The rest would only fail the same way.');
         Exceptions::assertReported(\RuntimeException::class);
 
@@ -445,5 +482,10 @@ final class RequestVideosTest extends TestCase
         $this->visit($this->contact, $this->url())->assertOk();
         $this->visit($this->contact, $this->url())->assertOk();
         $this->visit($this->contact, $this->url())->assertTooManyRequests();
+
+        // And only that one: watching a video leaves the contact's own pages their allowance.
+        $throttles = static fn (string $route): array => array_values(array_filter(Route::getRoutes()->getByName($route)?->gatherMiddleware() ?? [], static fn (mixed $middleware): bool => is_string($middleware) && str_starts_with($middleware, 'throttle:')));
+        self::assertSame(['throttle:request-video'], $throttles('portal.requests.files.video'));
+        self::assertSame(['throttle:portal'], $throttles('portal.requests.show'));
     }
 }

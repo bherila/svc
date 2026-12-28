@@ -172,12 +172,16 @@ function FilePreview({
     file: RequestFileItem;
     downloadUrlsUrl: string;
 }) {
-    const original = (
-        <OriginalPreview file={file} downloadUrlsUrl={downloadUrlsUrl} />
+    const original = (onUnplayable?: () => void) => (
+        <OriginalPreview
+            file={file}
+            downloadUrlsUrl={downloadUrlsUrl}
+            onUnplayable={onUnplayable}
+        />
     );
 
     return file.video_url === null ? (
-        original
+        original()
     ) : (
         <StreamingVideo
             videoUrl={file.video_url}
@@ -190,9 +194,12 @@ function FilePreview({
 function OriginalPreview({
     file,
     downloadUrlsUrl,
+    onUnplayable,
 }: {
     file: RequestFileItem;
     downloadUrlsUrl: string;
+    /** The browser could not play it, for a video that has a stream to turn to. */
+    onUnplayable?: () => void;
 }) {
     const [preview, setPreview] = useState<Preview | null>(null);
 
@@ -256,15 +263,23 @@ function OriginalPreview({
         };
     }, [file, downloadUrlsUrl]);
 
-    return <PreviewBody file={file} preview={preview} />;
+    return (
+        <PreviewBody
+            file={file}
+            preview={preview}
+            onUnplayable={onUnplayable}
+        />
+    );
 }
 
 function PreviewBody({
     file,
     preview,
+    onUnplayable,
 }: {
     file: RequestFileItem;
     preview: Preview | null;
+    onUnplayable?: () => void;
 }) {
     if (!showsInline(file)) {
         return (
@@ -307,6 +322,7 @@ function PreviewBody({
                     src={preview.url}
                     controls
                     preload="metadata"
+                    onError={onUnplayable}
                     className="max-h-[70vh] w-full rounded-md bg-black"
                 >
                     <track kind="captions" />

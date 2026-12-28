@@ -100,7 +100,7 @@ final class SecurityHeaders
         // Request files on an S3-compatible bucket: the browser uploads to, downloads from and previews the bucket directly.
         $files = RequestFileBrowserOrigins::fromConfig();
         $video = RequestFileBrowserOrigins::video();
-        $media = array_values(array_unique([...$files, ...$video]));
+        $media = array_unique([...$files, ...$video]);
 
         $directives = [
             'default-src' => ["'self'"],

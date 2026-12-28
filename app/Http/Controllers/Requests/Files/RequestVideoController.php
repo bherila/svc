@@ -18,7 +18,6 @@ use App\Services\Requests\Files\Videos\RequestVideoSources;
 use App\Services\Requests\Files\Videos\RequestVideoState;
 use App\Services\Requests\SharedRequests;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Gate;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -52,7 +51,6 @@ final class RequestVideoController
     {
         $user = $this->viewer($http);
         abort_unless($this->visibility->portalMembership($user, $clientCompany) !== null, 404);
-        abort_unless(Gate::forUser($user)->allows('participate', $clientRequest), 404);
 
         return $this->answer($user, new RequestFileDoor($clientRequest, RequestFileAudience::Portal), $file, $path);
     }
@@ -69,6 +67,7 @@ final class RequestVideoController
         // Before anything is looked up: while video is off these addresses do not exist.
         abort_unless(RequestVideoFeature::enabled(), 404);
         $user = $http->user();
+        // @infection-ignore-all Equivalent: the `auth` middleware has already refused a visitor; this only narrows the type.
         abort_unless($user instanceof User, 401);
 
         return $user;
@@ -76,6 +75,7 @@ final class RequestVideoController
 
     private function answer(User $user, RequestFileDoor $door, string $fileId, ?string $path): Response
     {
+        // The request itself, whichever door named it: the file query below is scoped to the request alone.
         $this->access->assertCanView($user, $door->request, $door->audience);
         $file = $this->access->visibleFiles($door->request, $door->audience)
             ->where('client_request_files.state', ClientRequestFile::STATE_AVAILABLE)

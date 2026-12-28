@@ -39,6 +39,7 @@ final class S3VideoRenditionStore implements VideoRenditionStore
 
             throw $missing;
         }
+        // @infection-ignore-all Equivalent: strlen() and the return type convert the stream all the same.
         $body = (string) $object['Body'];
 
         return strlen($body) > $maxBytes ? null : $body;
