@@ -113,6 +113,21 @@ behind it one bucket.
 nothing issues temporary URLs for it, and serving it would register signed `GET` and `PUT
 storage/{path}` routes over that root.
 
+## Trust assumption: whoever holds a request file's signed URL may use it until it expires
+
+Request files (docs/client-requests.md, "Files") move straight between the browser or agent and
+storage. A signed URL is checked by storage alone: it names one object and one method, lasts 15
+minutes (`svc.request_files.url_minutes`), and is never stored or logged by SVC. SVC relies on:
+
+- the bucket being private, with no public access or public domain, and its credentials reaching
+  that bucket only;
+- storage honouring the response type and disposition a signed `GET` carries. They are what keeps
+  a client's HTML or SVG from rendering on the storage origin, and the runbook
+  (docs/runbooks/request-file-storage.md) checks it before the store is switched on;
+- the uploader. An S3-compatible store does not enforce the declared size: completion refuses a
+  wrong one. Until an upload's signed `PUT` expires, its holder can also write that object again,
+  after completion included.
+
 ## Trust assumption: every stored instant is UTC, in the app and in the database session
 
 The app writes UTC (`config/app.php` sets `timezone` to `UTC`, and `WorkspaceClock::instant()`

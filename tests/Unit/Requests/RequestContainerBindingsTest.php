@@ -23,7 +23,7 @@ final class RequestContainerBindingsTest extends TestCase
         // Bound, not shared: the store is chosen from configuration each time.
         config(['svc.request_files.store' => 's3']);
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('The request files store [s3] is not available in this build.');
+        $this->expectExceptionMessage('The request files disk [svc_request_files] does not use the s3 driver.');
 
         $this->app->make(DirectTransferStore::class);
     }

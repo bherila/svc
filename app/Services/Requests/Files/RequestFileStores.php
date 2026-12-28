@@ -11,9 +11,9 @@ use RuntimeException;
  *
  *     $this->app->bind(DirectTransferStore::class, static fn (): DirectTransferStore => RequestFileStores::fromConfig());
  *
- * `s3` is refused until the S3 adapter lands with league/flysystem-aws-s3-v3
- * (docs/client-requests.md, "Storage adapter"), so a deployment cannot believe
- * it presigns against a bucket while it does not.
+ * An unknown store, or `s3` over a disk that is not a fully configured bucket,
+ * is refused, so a deployment cannot believe it presigns against a bucket while
+ * it does not.
  */
 final class RequestFileStores
 {
@@ -24,6 +24,7 @@ final class RequestFileStores
 
         return match ($store) {
             'local' => LocalDirectTransferStore::fromConfig(),
+            's3' => S3DirectTransferStore::fromConfig(),
             default => throw new RuntimeException("The request files store [{$store}] is not available in this build."),
         };
     }

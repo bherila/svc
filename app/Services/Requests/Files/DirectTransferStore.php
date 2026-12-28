@@ -9,9 +9,9 @@ use Carbon\CarbonImmutable;
  * transfers and reports on objects, never something bytes pass through.
  *
  * Adapters: {@see LocalDirectTransferStore} (local development and CI, served by
- * SVC's own signed routes) and, once league/flysystem-aws-s3-v3 is installed, an
- * S3 store for R2 and Garage. The browser and agent code paths are identical for
- * both. See docs/client-requests.md, "Storage adapter".
+ * SVC's own signed routes) and {@see S3DirectTransferStore} (R2 and Garage). The
+ * browser and agent code paths are identical for both, and so are the contract
+ * tests. See docs/client-requests.md, "Storage adapter".
  *
  * Keys are opaque and minted by {@see RequestFileKeys}; no method here accepts a
  * client-supplied path.

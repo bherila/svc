@@ -411,7 +411,8 @@ this lands.
 ### Storage adapter
 
 A dedicated disk, `svc_request_files` (`SVC_REQUEST_FILES_DISK`), configured
-in `config/filesystems.php`:
+in `config/filesystems.php`. It is a local directory unless
+`SVC_REQUEST_FILES_STORE=s3`, which makes it a bucket:
 
 ```php
 'svc_request_files' => [
@@ -426,14 +427,15 @@ in `config/filesystems.php`:
     // on presigned requests; send them only when an operation requires them.
     'request_checksum_calculation' => 'when_required',
     'response_checksum_validation' => 'when_required',
+    'http' => ['connect_timeout' => 5, 'timeout' => 120],
     'throw' => true,
     'report' => true,
 ],
 ```
 
-This needs `league/flysystem-aws-s3-v3` (pulls `aws/aws-sdk-php`). The
-dependency lands on `main` first so the cloud vendor bundle is published for
-the new lock.
+`RequestFileStores` refuses the `s3` store while any of the key, secret, region,
+bucket or endpoint is missing, so the SDK never falls back to other credentials
+it finds on the machine.
 
 The domain talks to an interface, so R2, Garage and tests are adapters
 (AGENTS.md: storage is replaceable):
@@ -456,34 +458,45 @@ interface DirectTransferStore
 }
 ```
 
-`S3DirectTransferStore` uses Laravel's facade wherever Laravel has the call
-and drops to the underlying client only where it does not:
+`S3DirectTransferStore` takes the disk's own `S3Client` and calls it directly, so
+every refusal from storage is read the same way: a missing object or upload is an
+answer, a list of parts that cannot be joined is the uploader's to fix, and
+anything else (credentials, an outage) stays an error and is reported:
 
 | Operation | Implementation |
 | --- | --- |
-| Single-part upload (≤ 100 MB) | `Storage::disk('svc_request_files')->temporaryUploadUrl($key, $expires, ['ContentType' => …])` |
-| Download | `Storage::disk(...)->temporaryUrl($key, $expires, ['ResponseContentDisposition' => 'attachment; filename*=UTF-8\'\''.rawurlencode($name), 'ResponseContentType' => 'application/octet-stream'])` |
-| Existence / size | `Storage::disk(...)->exists($key)`, `->size($key)` |
-| Delete | `Storage::disk(...)->delete($key)` |
-| Multipart create / sign part / complete / abort | `Storage::disk(...)->getClient()` (`S3Client`): `createMultipartUpload`, `createPresignedRequest($client->getCommand('UploadPart', …))`, `completeMultipartUpload`, `abortMultipartUpload` |
+| Single-part upload (≤ 100 MB) | presigned `PutObject` |
+| Download, view | presigned `GetObject` with `ResponseContentType`, `ResponseContentDisposition` and `ResponseCacheControl` |
+| Existence / size | `HeadObject` |
+| Delete | `DeleteObject` |
+| Multipart create / sign part / list / complete / abort | `CreateMultipartUpload`, presigned `UploadPart`, `ListParts` (every page), `CompleteMultipartUpload`, `AbortMultipartUpload` |
+| Sweep of stale uploads | `ListMultipartUploads` below `workspaces/`, then an abort for each request file key opened before the cutoff |
+
+Storage accepts a body of any size on a signed `PUT`; completion compares the
+size with the declaration, removes a wrong one and fails the file. A completion
+whose answer was lost can be asked for again: storage no longer knows the upload,
+but the joined object is at its key, and that is the answer.
 
 `LocalDirectTransferStore` (local dev, CI) serves the same contract through
 `URL::temporarySignedRoute` to a throttled controller that writes to the
-existing local disk, so the browser and agent code paths are identical. Tests
-use `Storage::fake('svc_request_files')` plus a fake store that records signed
-calls; no test talks to a real bucket.
+existing local disk, so the browser and agent code paths are identical. Both
+stores run the same contract tests (`tests/Concerns/DirectTransferStoreContract.php`):
+the local one in the ordinary suite, the S3 one in `tests/ObjectStorage` against a
+disposable Garage in CI. No test talks to a real bucket.
 
 Downloads force `attachment` and `application/octet-stream`, so a client's
 uploaded HTML or SVG never renders on the bucket's origin.
 
-### Bucket setup (runbook)
+### Bucket setup
+
+[The runbook](runbooks/request-file-storage.md) sets up a bucket on R2 or Garage
+and checks it. In short:
 
 - **CORS** on the bucket for the app origin: `PUT`, `GET`, `HEAD`; allow
   `Content-Type`; **expose `ETag`** (the browser needs it to complete a
   multipart upload).
-- **Abort incomplete multipart uploads** after 2 days with a bucket lifecycle
-  rule where the store supports one (R2 does; check the Garage version in
-  use). SVC's own repair command aborts them either way.
+- **Abort incomplete multipart uploads** after 7 days with a bucket lifecycle
+  rule. SVC's own repair command aborts them either way.
 - Credentials scoped to the one bucket, read/write, no admin.
 - `SECURITY.md` gains the trust assumption: anyone holding a signed URL can
   use it until it expires; we rely on short expiries and never persisting them.
@@ -531,8 +544,8 @@ Batch-friendly additions (slice 2, what the browser uploader uses):
   its parts. Completing a finished file again answers it as it stands.
 - **Status.** `GET requests/{request}/uploads/{file}` (uploader only, `no-store`)
   answers the file's state and, for an open multipart upload, the whole parts
-  storage holds (`{part, etag, bytes}`; the local store reads its part tags, an
-  S3 store would call `ListParts`). The uploader sends only the parts missing
+  storage holds (`{part, etag, bytes}`; the local store reads its part tags, the
+  S3 store calls `ListParts`). The uploader sends only the parts missing
   or short, then completes with the listed tags. `part_tag_digest` says what a
   tag proves (`md5` of the part's bytes, or null for nothing); `multipart` is
   null for a file still `uploading` when storage no longer holds its upload,

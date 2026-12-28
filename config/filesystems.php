@@ -53,9 +53,25 @@ return [
 
         // Client request files (docs/client-requests.md, "Files"). Local by default, served
         // only through LocalDirectTransferStore's signed routes, never `serve`d by Laravel.
-        // A deployment on R2 or Garage swaps this for the `s3` driver block in the design doc
-        // once league/flysystem-aws-s3-v3 is installed, and sets SVC_REQUEST_FILES_STORE=s3.
-        'svc_request_files' => [
+        // SVC_REQUEST_FILES_STORE=s3 makes it an S3-compatible bucket instead (Cloudflare R2,
+        // Garage), presigned by S3DirectTransferStore: docs/runbooks/request-file-storage.md.
+        'svc_request_files' => env('SVC_REQUEST_FILES_STORE', 'local') === 's3' ? [
+            'driver' => 's3',
+            'key' => env('SVC_REQUEST_FILES_KEY'),
+            'secret' => env('SVC_REQUEST_FILES_SECRET'),
+            'region' => env('SVC_REQUEST_FILES_REGION', 'auto'),
+            'bucket' => env('SVC_REQUEST_FILES_BUCKET'),
+            'endpoint' => env('SVC_REQUEST_FILES_ENDPOINT'),
+            'use_path_style_endpoint' => (bool) env('SVC_REQUEST_FILES_PATH_STYLE', false),
+            // The SDK's own default checksums are an AWS extension: send them only where S3 requires one.
+            'request_checksum_calculation' => 'when_required',
+            'response_checksum_validation' => 'when_required',
+            // Storage is called in the request, so an unreachable bucket must not hold a worker.
+            // Joining a large file's parts is the slowest call.
+            'http' => ['connect_timeout' => 5, 'timeout' => 120],
+            'throw' => true,
+            'report' => true,
+        ] : [
             'driver' => 'local',
             'root' => env('SVC_REQUEST_FILES_ROOT') ?: storage_path('app/private/svc-request-files'),
             'serve' => false,
