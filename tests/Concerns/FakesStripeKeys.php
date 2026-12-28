@@ -17,7 +17,7 @@ use Tests\Support\StripeSdkParameters;
  */
 trait FakesStripeKeys
 {
-    /** @var list<array{method: string, path: string, params: array<string, mixed>, key: string}> */
+    /** @var list<array{method: string, path: string, params: array<string, mixed>, key: string, idempotency_key: string|null}> */
     protected array $keyedStripeCalls = [];
 
     /** @param Closure(string, string, array<string, mixed>, string): array{0: array<string, mixed>, 1?: int} $answer */
@@ -38,13 +38,17 @@ trait FakesStripeKeys
             public function request($method, $absUrl, $headers, $params, $hasFile, $apiMode = 'v1', $maxNetworkRetries = null)
             {
                 $key = '';
+                $idempotencyKey = null;
                 foreach ($headers as $header) {
                     if (is_string($header) && str_starts_with($header, 'Authorization: Bearer ')) {
                         $key = substr($header, strlen('Authorization: Bearer '));
                     }
+                    if (is_string($header) && str_starts_with($header, 'Idempotency-Key: ')) {
+                        $idempotencyKey = substr($header, strlen('Idempotency-Key: '));
+                    }
                 }
                 $path = (string) parse_url($absUrl, PHP_URL_PATH);
-                ($this->record)(['method' => (string) $method, 'path' => $path, 'params' => $params, 'key' => $key]);
+                ($this->record)(['method' => (string) $method, 'path' => $path, 'params' => $params, 'key' => $key, 'idempotency_key' => $idempotencyKey]);
                 $answer = StripeSdkParameters::refusal((string) $method, $path, $params) ?? ($this->answer)((string) $method, $path, $params, $key);
 
                 return [json_encode($answer[0], JSON_THROW_ON_ERROR), $answer[1] ?? 200, []];

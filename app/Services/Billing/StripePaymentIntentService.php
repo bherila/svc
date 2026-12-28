@@ -227,7 +227,7 @@ final class StripePaymentIntentService
             $params['payment_method'] = $paymentMethodId;
         }
 
-        $options = ['idempotency_key' => $idempotencyKey];
+        $options = ['idempotency_key' => self::stripeIdempotencyKey($invoice, $idempotencyKey)];
         $intent = $access->client()->paymentIntents->create($params, $options);
         $intentId = (string) $intent->id;
         if ($intentId === '') {
@@ -254,6 +254,18 @@ final class StripePaymentIntentService
             'client_secret' => is_string($intent->client_secret ?? null) ? $intent->client_secret : null,
             'payment' => $payment,
         ];
+    }
+
+    /**
+     * The key Stripe receives, derived from the invoice and the caller's key. A
+     * Stripe account has one namespace for idempotency keys, which this shares
+     * with the keys SVC makes for customers, setup intents and autopay; the
+     * prefix and the hash keep it apart from those and from other invoices. The
+     * caller's own key stays in our payment row, where a retry is looked up.
+     */
+    private static function stripeIdempotencyKey(ClientInvoice $invoice, string $idempotencyKey): string
+    {
+        return 'svc-invoice-intent-'.hash('sha256', $invoice->public_id.'|'.$idempotencyKey);
     }
 
     /**
