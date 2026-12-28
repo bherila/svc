@@ -9,12 +9,14 @@ use App\Models\InvoiceAutopayAttempt;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Activity\ClientActivityRecorder;
+use App\Services\Billing\BillingMaintenance;
 use App\Services\Billing\StripeGateway;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Billing\Autopay\AutopayAttemptState;
 use App\Support\Billing\Autopay\AutopayIntentCheck;
 use App\Support\Billing\Autopay\AutopayVerifiedIntent;
 use App\Support\Billing\RetryableConflict;
+use App\Support\Concurrency\Locks;
 use App\Support\WorkspaceClock;
 use DomainException;
 use Illuminate\Support\Facades\DB;
@@ -123,6 +125,10 @@ final class AutopayResolutionService
         // One transaction: the attempt is closed only if its payment is in the
         // ledger, so nobody is told a charge was recorded when nothing was.
         return DB::transaction(function () use ($workspace, $invoice, $actor, $verified, $note, $attempt): InvoiceAutopayAttempt {
+            BillingMaintenance::share($workspace->id);
+            // The invoice before its attempt, in registry order: entering the
+            // payment locks the invoice, and must not wait for it holding this.
+            ClientInvoice::query()->where('workspace_id', $workspace->id)->whereKey($invoice->id)->tap(Locks::forUpdate())->firstOrFail();
             $this->close($workspace, $attempt, $actor, [
                 'state' => AutopayAttemptState::Submitted->value,
                 'payment_intent_id' => $verified->id,
