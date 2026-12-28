@@ -41,6 +41,11 @@ It runs on a host of its own with ffmpeg, on a schedule or as a loop; its README
 | `ERROR_TOMBSTONES` | `true` (its default) | Lets SVC say a video cannot be played, rather than wait |
 | HLS encryption | off | SVC does not serve its keys, so an encrypted stream does not play |
 
+A worker that already serves another application can serve SVC too: add a bucket pair to its
+`BUCKETS_CONFIG` with `source.prefix` set to `workspaces/`, and `"hlsEncryption": "off"` if the
+worker encrypts by default. The cleanup setting is one for the whole worker, so turning it on for
+SVC turns it on for every application there.
+
 How often it runs is how long a new video waits. SVC asks storage when someone opens the video, and
 every ten minutes.
 
@@ -56,8 +61,10 @@ every ten minutes.
 Cache the configuration again afterwards.
 
 Turn it on only after a release with this feature has been deployed with it off, and the one before
-that is no longer what a rollback would restore. Videos uploaded from then on have an extension on
-their object key, which an older release refuses: it could not preview, download or clean them up.
+that is no longer what a rollback would restore. The cPanel deployment discards the old release once
+the new one is proven, so there one finished deploy is enough. Videos uploaded from then on have an
+extension on their object key, which an older release refuses: it could not preview, download or
+clean them up.
 
 ## 4. Check it
 
