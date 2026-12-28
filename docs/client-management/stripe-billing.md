@@ -61,7 +61,7 @@ Opening the card form creates a PaymentIntent and a `pending` payment that reser
 
 The request carries only the browser's idempotency key, never a payment method: the client chooses one in Stripe's form. The browser's key is kept on the payment row, where a retry is looked up; Stripe receives one derived from it and the invoice, so it shares nothing with the keys SVC makes for customers, setup intents and autopay. Only a contact the portal shows the invoice to may start a payment; a manager previewing the portal may not, and is not offered the form.
 
-Until the client pays or the payment is canceled it stays `pending`, so autopay skips that invoice and it cannot be voided. `svc:billing:cancel-abandoned-card-forms --apply` runs hourly and cancels a form nobody has opened for 24 hours, at Stripe first and then here. It cancels only what the first two rows of the table describe, so a payment on its way is never touched. Without `--apply` it lists them and changes nothing.
+Until the client pays or the payment is canceled it stays `pending`, so autopay skips that invoice and it cannot be voided. A form the card was declined on is `failed` and still open; see [money in flight](#money-in-flight) for how it is closed. `svc:billing:cancel-abandoned-card-forms --apply` runs hourly and cancels a form nobody has opened for 24 hours, at Stripe first and then here. It cancels only what the first two rows of the table describe, so a payment on its way is never touched. Without `--apply` it lists them and changes nothing.
 
 An invoice in dispute offers no online payment on purpose: a dispute pauses collection. The invoice page says so.
 
@@ -156,10 +156,48 @@ sequenceDiagram
 ```
 
 `(workspace_id, client_invoice_id)` is unique, so repeated or concurrent runs claim an
-invoice once. The claim is committed before Stripe is called and the call is outside
-every transaction. If the facts changed after the claim, the claim is deleted and
-nothing was sent. If Stripe's answer cannot be read, the attempt stays `claimed`
-with no PaymentIntent: it is listed by every run for review and never retried.
+invoice once. The claim is made in one short transaction that locks the invoice, reads
+the facts again and writes the claim only if they still allow the charge; it advances
+the invoice's version and commits before Stripe is called. The call itself is outside
+every transaction, so no row lock is held over the network. If the facts changed before
+the claim, nothing is claimed and nothing is sent. If Stripe's answer cannot be read,
+the attempt stays `claimed` with no PaymentIntent: it is listed by every run for review
+and never retried.
+
+### Money in flight
+
+From the claim until the charge is settled the invoice has money in flight, and so it
+does while a payment is `pending`, while a Stripe payment is `failed` (a declined
+PaymentIntent can be confirmed again by whoever holds its form) and while a payment's
+status cannot be read. `App\Support\Billing\MoneyInFlight` is the one answer, and
+everything that would change who collects the invoice or what it owes asks it under the
+invoice lock: voiding, reopening and correcting the invoice, recording a payment by
+hand, opening the card form, linking the invoice or its agreement to Square, and autopay
+itself, on the website, REST and MCP alike. A claim held only for consent to be
+re-confirmed was never sent and stops nothing. A caller that read the invoice before a
+claim or a payment is answered 409 and reads again.
+
+- **An unsettled autopay charge** refuses with "Autopay is charging invoice … Try again
+  in a few minutes", and names `invoices.autopay.resolve` for a charge held for review.
+  The client's card form says the invoice is being charged by autopay and to check back.
+- **A declined card payment** is closed first. Void, reopen, `payments.record`, a new
+  card form and an autopay run each ask Stripe to cancel the declined PaymentIntent
+  (before their own transaction; never under a row lock), then record the payment as
+  `canceled` and carry on. A void, reopen or `payments.record` that is unconfirmed,
+  malformed, out of date, sent under a key already used, or refused for another
+  reason closes nothing, and nor does repeating the request that opened the form.
+  They refuse only when Stripe says the payment is being collected, will not cancel it,
+  or cannot be reached; the refusal says to try again in a few minutes and,
+  failing that, to cancel the PaymentIntent in the Stripe dashboard.
+  A client who still has the old form open and submits it after that sees Stripe's
+  error for a canceled payment and reloads to get a new form. One workspace's invoices
+  are taken to Stripe this way at most 30 times a minute; past that the payment is left
+  open and the caller refuses. Autopay closes one only for an invoice it would then
+  charge. The hourly `svc:billing:cancel-abandoned-card-forms` also closes a declined form nobody came back to for 24 hours.
+
+Closing out a held attempt as charged (`invoices.autopay.resolve`) enters the payment
+in the same transaction that closes the attempt. If the ledger refuses it, the request
+is refused, nothing is recorded and the attempt stays held.
 A declined card or an authentication request is one failed attempt: the reason is on
 the attempt, a `failed` payment appears in the invoice's payments, and the invoice
 returns to the ordinary payment reminders. There are no retries.
@@ -239,7 +277,7 @@ read the same over REST and MCP.
 
 SVC creates the workspace's webhook endpoint itself when a restricted key is saved, and then keeps an eye on it (see [Webhook health](#webhook-health)). The list below is the one in `StripeWebhookService::REQUIRED_EVENTS`; the code is the source of truth and a test fails if a handled event is not listed there. Subscribe a hand-made endpoint to these event types:
 
-- `payment_intent.succeeded`: creates or restores a `ClientInvoicePayment`, then marks the invoice paid when the ledger covers the total.
+- `payment_intent.succeeded`: creates or restores a `ClientInvoicePayment`, then marks the invoice paid when the ledger covers the total. Money Stripe collected is recorded even when the invoice can no longer take it, and the `invoice.payment_received` activity names it for a manager to review (the client history shows "Needs review"): `review: received_on_void_invoice` when the invoice was voided meanwhile (the invoice stays void and the payment counts toward nothing until it is refunded or billed again), and `review: received_over_invoice_balance` with `overpaid_amount` when the invoice was paid another way (the excess is the client's derived overpayment credit, as for a dispute won after the invoice was paid again). SVC refunds nothing by itself.
 - `payment_intent.processing`: records pending ACH/card state without marking the invoice paid.
 - `payment_intent.payment_failed`: records `failure_reason` and logs `invoice.payment_failed`.
 - `payment_intent.canceled`: records a distinct terminal canceled state and logs `invoice.payment_canceled`; an older processing/failure delivery cannot make it pending again.

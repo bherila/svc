@@ -14,6 +14,7 @@ use App\Services\Activity\ClientActivityRecorder;
 use App\Services\Square\SquareCollectionGuard;
 use App\Support\Billing\InvoiceLineType;
 use App\Support\Billing\InvoiceStatus;
+use App\Support\Billing\MoneyInFlight;
 use App\Support\Billing\Reminders\PaymentReminderStatus;
 use App\Support\Concurrency\Locks;
 use App\Support\WorkspaceClock;
@@ -31,6 +32,7 @@ final class InvoiceCorrectionService
         private readonly ClientActivityRecorder $activities,
         private readonly InvoiceCorrectionRepository $evidence,
         private readonly WorkspaceClock $clock = new WorkspaceClock,
+        private readonly InvoiceMoneyInFlight $moneyInFlight = new InvoiceMoneyInFlight,
     ) {}
 
     /**
@@ -82,6 +84,14 @@ final class InvoiceCorrectionService
             $previousDueDate = $locked->due_date?->toDateString();
             if ($locked->payments()->where('workspace_id', $workspace->id)->exists()) {
                 throw new DomainException('Resolve or remove the recorded payment attempt before correcting this invoice.');
+            }
+            // An autopay charge claimed for what the invoice owed before this
+            // correction would collect the old amount. The claim and the
+            // payments above are read plainly: both move the invoice's
+            // revision, so an older snapshot is refused first.
+            $this->moneyInFlight->refuseOlderSnapshot($locked);
+            if ($this->moneyInFlight->of($locked)->autopayCharge) {
+                throw new DomainException(MoneyInFlight::autopayRefusal((string) $locked->invoice_number, 'it cannot be corrected yet'));
             }
             if ($locked->emailDeliveries()
                 ->where('workspace_id', $workspace->id)

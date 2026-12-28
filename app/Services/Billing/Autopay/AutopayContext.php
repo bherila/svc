@@ -19,5 +19,7 @@ final readonly class AutopayContext
         public ?ClientStripePaymentMethod $method,
         public ?InvoiceAutopayAttempt $attempt,
         public ?ClientInvoicePayment $attemptPayment,
+        /** Whether everything in flight is a declined card payment, which can be closed at Stripe. */
+        public bool $onlyDeclinedCardsInFlight,
     ) {}
 }

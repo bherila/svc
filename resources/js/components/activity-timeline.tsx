@@ -226,6 +226,19 @@ function invoiceDetailsSubtitle(
     return parts.length > 0 ? parts.join(', ') : undefined;
 }
 
+function paymentReviewNote(review: unknown): string | undefined {
+    switch (review) {
+        case 'received_on_void_invoice':
+            return 'Needs review: this payment arrived after the invoice was voided. The invoice stays void; refund the payment or bill it again.';
+        case 'restored_on_void_invoice':
+            return 'Needs review: this payment was restored after the invoice was voided. The invoice stays void; refund the payment or bill it again.';
+        case 'received_over_invoice_balance':
+            return 'Needs review: this payment arrived for more than the invoice still owed. The excess is held as client credit; refund it or keep it as credit.';
+        default:
+            return undefined;
+    }
+}
+
 function subtitleFor(
     payload: Record<string, unknown>,
     action: string,
@@ -251,6 +264,16 @@ function subtitleFor(
         ].filter((part): part is string => part !== null);
 
         return parts.length > 0 ? parts.join(' · ') : undefined;
+    }
+
+    // Money a processor reported that the invoice could no longer take: it
+    // is on record, and somebody has to decide what becomes of it.
+    if (action === 'invoice.payment_received') {
+        const review = paymentReviewNote(payload.review);
+
+        if (review !== undefined) {
+            return review;
+        }
     }
 
     if (

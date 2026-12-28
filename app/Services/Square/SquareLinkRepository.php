@@ -11,6 +11,7 @@ use App\Models\CompanySquareCustomer;
 use App\Models\InvoiceSquareLink;
 use App\Models\SquareInvoiceCoverage;
 use App\Models\SquareInvoiceSnapshot;
+use App\Services\Billing\AgreementInvoiceRows;
 use App\Support\Billing\InvoicePaymentStatus;
 use App\Support\Concurrency\Locks;
 use Carbon\CarbonImmutable;
@@ -159,9 +160,7 @@ final class SquareLinkRepository
             ->where('workspace_id', $agreement->workspace_id)
             ->where('provider', 'stripe')
             ->whereIn('status', self::STRIPE_IN_FLIGHT)
-            ->whereIn('client_invoice_id', ClientInvoice::query()->select('id')
-                ->where('workspace_id', $agreement->workspace_id)
-                ->where('client_agreement_id', $agreement->id))
+            ->tap(AgreementInvoiceRows::of($agreement))
             ->orderBy('id')
             ->tap(Locks::forShare())
             ->pluck('client_invoice_id');

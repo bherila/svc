@@ -8,6 +8,7 @@ use App\Models\PaymentReconciliation;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Authorization\AgentAccess;
+use App\Services\Billing\DeclinedCardPayments;
 use App\Services\Billing\RecordReceivedPayment;
 use App\Services\Finance\FinanceReconciliationOperations;
 use App\Services\Finance\PaymentReconciliationService;
@@ -19,6 +20,7 @@ use App\Support\Billing\PaymentRecordingPolicy;
 use App\Support\Billing\ReceivedPaymentData;
 use App\Support\Finance\ReconciliationTarget;
 use App\Support\WorkspaceClock;
+use DomainException;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
@@ -58,6 +60,7 @@ final class RecordPaymentAction
         private readonly PaymentCollectionGuard $collection,
         private readonly PaymentReconciliationService $reconciliations,
         private readonly WorkspaceClock $clock,
+        private readonly DeclinedCardPayments $declined,
     ) {}
 
     /** @param array<string, mixed> $payload
@@ -80,25 +83,15 @@ final class RecordPaymentAction
         }
         $reconciling = array_key_exists('finance_reconciliation', $payload);
 
+        // A key already used only replays its payment, or is refused.
+        if (! $this->mutations->hasReceipt($user, $workspace, $clientId, 'payments.record', $key)) {
+            $this->closeDeclinedCardPayments($user, $workspace, $payload, $reconciling, $allowsReconcileScope, $policy);
+        }
+
         $ids = $this->mutations->run($user, $workspace, $clientId, 'payments.record', $key, $payload,
             function () use ($user, $workspace, $clientId, $key, $payload, $reconciling, $allowsReconcileScope, $policy): array {
                 $this->authorize($user, $workspace, $reconciling, $allowsReconcileScope);
-                $data = Validator::make(['payment' => $payload], [
-                    'payment' => ['required', 'array:invoice_id,amount,currency,received_on,method,reference,notes,status,external_finance_transaction_uuid,finance_reconciliation,expected_version,confirm'],
-                    'payment.invoice_id' => ['required', 'uuid'],
-                    'payment.expected_version' => ['required', 'string', 'size:64'],
-                    'payment.confirm' => ['required', new ExplicitConfirmation],
-                    'payment.finance_reconciliation' => ['sometimes', 'required', 'array:'.implode(',', self::RECONCILIATION_FIELDS)],
-                    'payment.finance_reconciliation.external_system_slug' => ['required_with:payment.finance_reconciliation', 'string', 'max:'.ReconciliationTarget::SYSTEM_MAX_LENGTH, 'regex:/^'.ReconciliationTarget::SYSTEM_PATTERN.'$/'],
-                    'payment.finance_reconciliation.external_transaction_uuid' => ['required_with:payment.finance_reconciliation', 'uuid'],
-                    'payment.finance_reconciliation.allocated_amount' => ['required_with:payment.finance_reconciliation', 'integer', 'min:1'],
-                ])->validate()['payment'];
-                $facts = ReceivedPaymentData::from($payload, $this->clock->today($workspace), requireDate: false, includeBookkeeping: true, errorPrefix: 'payment');
-                /** @var array{external_system_slug: string, external_transaction_uuid: string, allocated_amount: int|string}|null $allocation */
-                $allocation = $reconciling ? $data['finance_reconciliation'] : null;
-                if ($allocation !== null) {
-                    $this->assertAllocatable($facts, (int) $allocation['allocated_amount']);
-                }
+                [$data, $facts, $allocation] = $this->read($workspace, $payload, $reconciling);
                 $invoice = ClientInvoice::query()->where('workspace_id', $workspace->id)
                     ->where('public_id', $data['invoice_id'])->firstOrFail();
                 // The agreement's Square marker, read current and held before the
@@ -145,6 +138,68 @@ final class RecordPaymentAction
 
         // The payment is the result; the allocation is reached through it.
         return array_slice($ids, 0, 1);
+    }
+
+    /**
+     * What the request asks to have recorded, or the refusal of a request
+     * that does not say it properly. Reads the payload only.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array{0: array<string, mixed>, 1: ReceivedPaymentData, 2: array{external_system_slug: string, external_transaction_uuid: string, allocated_amount: int|string}|null}
+     *
+     * @throws DomainException|ValidationException
+     */
+    private function read(Workspace $workspace, array $payload, bool $reconciling): array
+    {
+        $data = Validator::make(['payment' => $payload], [
+            'payment' => ['required', 'array:invoice_id,amount,currency,received_on,method,reference,notes,status,external_finance_transaction_uuid,finance_reconciliation,expected_version,confirm'],
+            'payment.invoice_id' => ['required', 'uuid'],
+            'payment.expected_version' => ['required', 'string', 'size:64'],
+            'payment.confirm' => ['required', new ExplicitConfirmation],
+            'payment.finance_reconciliation' => ['sometimes', 'required', 'array:'.implode(',', self::RECONCILIATION_FIELDS)],
+            'payment.finance_reconciliation.external_system_slug' => ['required_with:payment.finance_reconciliation', 'string', 'max:'.ReconciliationTarget::SYSTEM_MAX_LENGTH, 'regex:/^'.ReconciliationTarget::SYSTEM_PATTERN.'$/'],
+            'payment.finance_reconciliation.external_transaction_uuid' => ['required_with:payment.finance_reconciliation', 'uuid'],
+            'payment.finance_reconciliation.allocated_amount' => ['required_with:payment.finance_reconciliation', 'integer', 'min:1'],
+        ])->validate()['payment'];
+        $facts = ReceivedPaymentData::from($payload, $this->clock->today($workspace), requireDate: false, includeBookkeeping: true, errorPrefix: 'payment');
+        /** @var array{external_system_slug: string, external_transaction_uuid: string, allocated_amount: int|string}|null $allocation */
+        $allocation = $reconciling ? $data['finance_reconciliation'] : null;
+        if ($allocation !== null) {
+            $this->assertAllocatable($facts, (int) $allocation['allocated_amount']);
+        }
+
+        return [$data, $facts, $allocation];
+    }
+
+    /**
+     * A card payment that was declined can still be completed, and would then
+     * land beside the one recorded here: it is canceled at Stripe first, ahead
+     * of the transaction, because Stripe is asked over the network. The guard
+     * under the invoice lock refuses on one Stripe would not close.
+     *
+     * Canceling cannot be undone, so a request that is going to be refused
+     * closes nothing: one from a caller who may not record, one that is
+     * unconfirmed, malformed or out of date, one for more than is owed, or
+     * one the invoice would refuse for another reason.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    private function closeDeclinedCardPayments(User $user, Workspace $workspace, array $payload, bool $reconciling, bool $allowsReconcileScope, PaymentRecordingPolicy $policy): void
+    {
+        if (! AgentWriteCutover::payments() || ! $this->access->isWorkspaceManager($user, $workspace) || ($reconciling && ! $allowsReconcileScope)) {
+            return;
+        }
+        try {
+            [$data, $facts] = $this->read($workspace, $payload, $reconciling);
+        } catch (DomainException|ValidationException) {
+            return;
+        }
+        $invoice = ClientInvoice::query()->where('workspace_id', $workspace->id)->where('public_id', $data['invoice_id'])->first();
+        if ($invoice !== null && AgentApiVersion::matches($invoice, $data['expected_version'])
+            && $facts->currency === $invoice->currency && $facts->amount <= $invoice->balance_amount
+            && ! $this->collection->isRefusedBesideDeclinedCards($invoice, $policy)) {
+            $this->declined->release($invoice, $workspace);
+        }
     }
 
     private function authorize(User $user, Workspace $workspace, bool $reconciling, bool $allowsReconcileScope): void

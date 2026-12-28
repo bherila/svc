@@ -4,10 +4,12 @@ namespace App\Console\Commands\Packages;
 
 use App\Console\Commands\MutationCommand;
 use App\Http\Middleware\EnsureServicePackagesEnabled;
+use App\Models\ClientInvoice;
 use App\Models\ServicePackage;
 use App\Models\ServicePackageEnrollment;
 use App\Models\ServicePackageVersion;
 use App\Models\Workspace;
+use App\Services\Billing\DeclinedCardPayments;
 use App\Services\Packages\PackageEnrollmentWorkflow;
 use App\Support\Packages\EnrollmentLapse;
 use App\Support\Packages\EnrollmentStatus;
@@ -34,7 +36,7 @@ final class LapseEnrollmentsCommand extends MutationCommand
 
     protected $description = 'Lapse service package sign-ups left unaccepted or unpaid past their lapse date';
 
-    public function handle(PackageEnrollmentWorkflow $workflow, WorkspaceClock $clock): int
+    public function handle(PackageEnrollmentWorkflow $workflow, WorkspaceClock $clock, DeclinedCardPayments $declined): int
     {
         $apply = (bool) $this->applying();
         if (! EnsureServicePackagesEnabled::enabled()) {
@@ -56,10 +58,20 @@ final class LapseEnrollmentsCommand extends MutationCommand
                 ->where('id', '>', $after)
                 ->orderBy('id')
                 ->limit($page)
-                ->get(['id', 'public_id', 'workspace_id', 'service_package_id', 'status', 'service_package_version_id', 'accepted_version_id', 'current_version_id', 'offered_at', 'accepted_at']);
+                ->get(['id', 'public_id', 'workspace_id', 'service_package_id', 'status', 'service_package_version_id', 'accepted_version_id', 'current_version_id', 'offered_at', 'accepted_at', 'signup_invoice_id']);
             $after = (int) ($open->last()->id ?? $after);
             foreach ($this->due($open, $clock) as [$workspace, $enrollment]) {
                 try {
+                    // A sign-up card that was declined can still be completed,
+                    // which holds the lapse: it is closed at Stripe first, ahead
+                    // of the lapse's transaction. A preview asks Stripe nothing,
+                    // and so reports such a sign-up as held.
+                    if ($apply && $enrollment->signup_invoice_id !== null) {
+                        $signup = ClientInvoice::query()->where('workspace_id', $workspace->id)->whereKey($enrollment->signup_invoice_id)->first();
+                        if ($signup !== null) {
+                            $declined->release($signup, $workspace);
+                        }
+                    }
                     $outcome = $this->preview(fn (): LapseOutcome => $workflow->lapse($workspace, $enrollment))->value;
                 } catch (Throwable $failure) {
                     report($failure);

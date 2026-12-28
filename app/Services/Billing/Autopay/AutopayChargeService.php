@@ -2,6 +2,7 @@
 
 namespace App\Services\Billing\Autopay;
 
+use App\Models\ClientAgreement;
 use App\Models\ClientAutopayConsent;
 use App\Models\ClientCompany;
 use App\Models\ClientInvoice;
@@ -9,6 +10,8 @@ use App\Models\InvoiceAutopayAttempt;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Activity\ClientActivityRecorder;
+use App\Services\Billing\BillingMaintenance;
+use App\Services\Billing\DeclinedCardPayments;
 use App\Services\Billing\StripeGateway;
 use App\Services\Payments\StripeAccess;
 use App\Services\Payments\StripeConnectionHealth;
@@ -22,6 +25,8 @@ use App\Support\Billing\Autopay\AutopayConnectionRefusal;
 use App\Support\Billing\Autopay\AutopayVerdict;
 use App\Support\Billing\InvoicePaymentStatus;
 use App\Support\Billing\InvoiceStatus;
+use App\Support\Billing\MoneyInFlight;
+use App\Support\Concurrency\Locks;
 use App\Support\Payments\StripeHealthRefusal;
 use App\Support\WorkspaceClock;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -41,23 +46,35 @@ use Throwable;
  *
  * One attempt per invoice, ever:
  *
- * 1. **Claim.** An `invoice_autopay_attempts` row is inserted, committed on its
- *    own. `(workspace, invoice)` is unique, so of any number of concurrent or
- *    repeated runs exactly one gets the row and the rest stop.
- * 2. **Last word.** The facts are read again with the claim in place. If the
- *    invoice moved since the first read - a payment, a void, a removed method -
- *    the claim is released and nothing was sent.
- * 3. **Charge.** One off-session PaymentIntent, outside every transaction, with
+ * 1. **Last word and claim, together.** In one short transaction the invoice
+ *    row is locked and the facts are read again. If the invoice moved since the
+ *    first read - a payment, a void, a removed method, a card form opened -
+ *    nothing is claimed and nothing is sent. Otherwise an
+ *    `invoice_autopay_attempts` row is inserted and the invoice's revision
+ *    advances. `(workspace, invoice)` is unique, so of any number of concurrent
+ *    or repeated runs exactly one gets the row and the rest stop. The
+ *    transaction commits before Stripe is called: no row lock is held over the
+ *    network.
+ * 2. **Charge.** One off-session PaymentIntent, outside every transaction, with
  *    a Stripe idempotency key derived from the attempt, so even a replayed call
  *    cannot charge twice.
- * 4. **Record.** The outcome is written onto the attempt, and a pending payment
+ * 3. **Record.** The outcome is written onto the attempt, and a pending payment
  *    carrying the PaymentIntent id joins the ordinary ledger; Stripe's webhook
  *    settles it exactly as it settles a portal payment. No second bookkeeping.
  *
- * A crash, or an answer we cannot read, between 2 and 4 leaves the attempt
+ * From the claim until the charge is settled the invoice has money in flight
+ * ({@see MoneyInFlight}): voiding, reopening and correcting it, recording a
+ * payment by hand, opening the card form and handing it to Square each lock
+ * the invoice, see the claim and refuse. They either commit before the claim's
+ * transaction takes the lock, and its last word sees what they did, or come
+ * after it and find the claim; a writer whose own snapshot predates the claim
+ * is refused on the invoice's revision.
+ *
+ * A crash, or an answer we cannot read, between 1 and 3 leaves the attempt
  * `claimed` with no PaymentIntent. That is reported for review and never
  * retried: whether Stripe charged is a question for a person and the Stripe
- * dashboard, not for a loop.
+ * dashboard, not for a loop. Until a person closes it out the invoice stays
+ * in flight.
  *
  * **Consent whose giver has gone** (docs/provider-identity.md, gap 2). Before
  * any of that, with provider identity enforcement on, the consent in force is
@@ -90,6 +107,7 @@ final class AutopayChargeService
         private readonly StripeConnectionHealth $health,
         private readonly ClientActivityRecorder $activities,
         private readonly ProviderIdentityLiveness $identities,
+        private readonly DeclinedCardPayments $declined,
         private readonly WorkspaceClock $clock = new WorkspaceClock,
     ) {}
 
@@ -122,6 +140,14 @@ final class AutopayChargeService
             }
             $context = $this->reader->context($workspace, $invoice);
             $verdict = $this->reader->verdict($context);
+            // A card form the client's card was declined on can still be
+            // completed, so it has to be closed at Stripe before autopay
+            // charges. Decide first as if it were: when autopay would not
+            // charge the invoice either way, the client keeps the form.
+            $closeDeclinedFirst = $apply && $verdict === AutopayVerdict::PaymentInFlight && $context->onlyDeclinedCardsInFlight;
+            if ($closeDeclinedFirst) {
+                $verdict = $this->reader->verdictOnceDeclinedCardsClose($context);
+            }
             if (! $verdict->charges() || $context->method === null) {
                 continue;
             }
@@ -146,6 +172,15 @@ final class AutopayChargeService
                     : $this->outcome($workspace, $invoice, AutopayChargeResult::HeldForConsent, $verdict, $context->facts->balance, 'Would hold for review: '.self::CONSENT_HOLD_REASON);
 
                 continue;
+            }
+            if ($closeDeclinedFirst) {
+                // One Stripe would not close keeps the invoice waiting.
+                $this->declined->release($invoice, $workspace);
+                $context = $this->reader->context($workspace, $invoice);
+                $verdict = $this->reader->verdict($context);
+                if (! $verdict->charges()) {
+                    continue;
+                }
             }
             $attempted++;
             $outcomes[] = $apply
@@ -229,30 +264,47 @@ final class AutopayChargeService
         }
         $label = $this->reader->methodLabel($method);
 
-        $attempt = $this->claim($workspace, $context, $amount, $label, $consent);
-        if ($attempt === null) {
-            return $this->outcome($workspace, $invoice, AutopayChargeResult::AlreadyClaimed, AutopayVerdict::AlreadyAttempted);
-        }
-
-        try {
-            $fresh = ClientInvoice::query()->where('workspace_id', $workspace->id)->whereKey($invoice->id)->first();
-            $again = $fresh === null ? null : $this->reader->context($workspace, $fresh, null, $attempt->id);
-            $stillCharges = $again !== null
-                && $this->reader->verdict($again)->charges()
+        // Lock, read again, claim, commit - and only then call Stripe.
+        $attempt = DB::transaction(function () use ($workspace, $invoice, $method, $amount, $label, $consent): InvoiceAutopayAttempt|AutopayChargeResult {
+            BillingMaintenance::share($workspace->id);
+            // The agreement first, in registry order and shared: marking it
+            // billed in Square holds it exclusively while it looks for claims.
+            if ($invoice->client_agreement_id !== null) {
+                ClientAgreement::query()->where('workspace_id', $workspace->id)->whereKey($invoice->client_agreement_id)->tap(Locks::forShare())->first();
+            }
+            $fresh = ClientInvoice::query()->where('workspace_id', $workspace->id)->whereKey($invoice->id)->tap(Locks::forUpdate())->first();
+            if ($fresh === null) {
+                return AutopayChargeResult::Released;
+            }
+            // This transaction's first ordinary reads, made with the invoice
+            // locked: what every writer that locks it has committed is in them.
+            $again = $this->reader->context($workspace, $fresh);
+            if ($again->attempt !== null) {
+                return AutopayChargeResult::AlreadyClaimed;
+            }
+            $stillCharges = $this->reader->verdict($again)->charges()
                 && $again->facts->balance === $amount
                 && $again->method?->stripe_payment_method_id === $method->stripe_payment_method_id
                 // The consent whose giver was checked is still the one in force.
                 && $this->consentInForce($workspace, $again->company)?->id === $consent?->id;
-        } catch (Throwable $failure) {
-            // Nothing has been sent: leaving the claim would consume the one
-            // attempt on a failure that charged no one.
-            $this->release($workspace, $attempt);
-            throw $failure;
-        }
-        if (! $stillCharges) {
-            $this->release($workspace, $attempt);
+            if (! $stillCharges) {
+                return AutopayChargeResult::Released;
+            }
+            $claim = $this->claim($workspace, $again, $amount, $label, $consent);
+            if ($claim === null) {
+                return AutopayChargeResult::AlreadyClaimed;
+            }
+            // The claim is a change to the invoice: a writer that read it
+            // before, or whose snapshot predates this, is refused as stale.
+            $fresh->advanceAgentRevision();
 
-            return $this->outcome($workspace, $invoice, AutopayChargeResult::Released, null, $amount, 'The invoice or its autopay consent changed after it was claimed; nothing was sent.');
+            return $claim;
+        });
+        if ($attempt === AutopayChargeResult::AlreadyClaimed) {
+            return $this->outcome($workspace, $invoice, AutopayChargeResult::AlreadyClaimed, AutopayVerdict::AlreadyAttempted);
+        }
+        if (! $attempt instanceof InvoiceAutopayAttempt) {
+            return $this->outcome($workspace, $invoice, AutopayChargeResult::Released, null, $amount, 'The invoice or its autopay consent changed before it was claimed; nothing was sent.');
         }
 
         return $this->submit($workspace, $invoice, $context->company, $method->stripe_payment_method_id, $method->customer?->stripe_customer_id, $attempt, $amount);

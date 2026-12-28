@@ -12,6 +12,7 @@ use App\Services\Billing\Autopay\AutopayChargeService;
 use App\Services\Billing\Autopay\AutopayConsentService;
 use App\Services\Billing\Autopay\AutopayReader;
 use App\Services\Billing\Autopay\AutopayResolutionService;
+use App\Services\Billing\InvoiceLifecycleService;
 use App\Support\Auth\ProviderIdentityLiveness;
 use App\Support\Billing\Autopay\AutopayActorRole;
 use App\Support\Billing\Autopay\AutopayAttemptState;
@@ -159,6 +160,27 @@ final class AutopayConsentIdentityTest extends TestCase
         $this->takeProviderOffline(false);
         $this->assertSame(AutopayChargeResult::Submitted, app(AutopayChargeService::class)->run(50, true)[0]->result);
         $this->assertCount(1, $this->autopayCharges());
+    }
+
+    public function test_a_declined_card_form_stays_open_while_the_consent_cannot_be_relied_on(): void
+    {
+        $this->fakeProviderIdentity();
+        [$workspace, , $invoice] = $this->dueInvoiceOnContactConsent('autopay-contact-form');
+        $invoices = app(InvoiceLifecycleService::class);
+        $form = $invoices->applyPayment($invoice, [
+            'amount' => 375_000, 'currency' => 'USD', 'method' => 'stripe', 'status' => 'pending',
+            'provider' => 'stripe', 'provider_payment_identifier' => 'pi_synthetic_form',
+        ], $workspace);
+        $invoices->setPaymentStatus($form, 'failed', $workspace);
+        $this->fakeAutopayStripe();
+
+        $this->takeProviderOffline();
+        $this->assertSame(AutopayChargeResult::ConsentCheckUnavailable, app(AutopayChargeService::class)->run(50, true)[0]->result);
+        $this->takeProviderOffline(false);
+        $this->disableProviderIdentity('autopay-contact-form');
+        $this->assertSame(AutopayChargeResult::HeldForConsent, app(AutopayChargeService::class)->run(50, true)[0]->result);
+
+        $this->assertSame([[], 'failed'], [$this->autopayStripeCalls, $form->fresh()->status]);
     }
 
     public function test_consent_a_manager_recorded_with_the_clients_attestation_is_charged_without_asking(): void

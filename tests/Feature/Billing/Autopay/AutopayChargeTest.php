@@ -305,20 +305,24 @@ final class AutopayChargeTest extends TestCase
         $this->assertSame(1, InvoiceAutopayAttempt::query()->where('client_invoice_id', $invoice->id)->count());
     }
 
-    public function test_an_invoice_that_changes_after_the_claim_releases_it_and_sends_nothing(): void
+    public function test_an_invoice_that_changes_before_the_claim_is_not_claimed_and_sends_nothing(): void
     {
         [$workspace, , $invoice] = $this->dueInvoice();
         $this->fakeAutopayStripe();
-        InvoiceAutopayAttempt::created(function (InvoiceAutopayAttempt $claim) use ($invoice): void {
-            // A payment lands by hand between the claim and the charge.
-            ClientInvoice::query()->whereKey($invoice->id)->update(['balance_amount' => 100_000]);
+        // A payment lands by hand after this run's first read of the invoice (its payments) and before its claim.
+        $changed = false;
+        DB::listen(function ($query) use (&$changed, $invoice): void {
+            if (! $changed && preg_match('/from [`"]client_invoice_payments[`"]/', $query->sql) === 1) {
+                $changed = true;
+                ClientInvoice::query()->whereKey($invoice->id)->update(['balance_amount' => 100_000]);
+            }
         });
 
         $outcomes = app(AutopayChargeService::class)->run(50, true);
 
         $this->assertSame(AutopayChargeResult::Released, $outcomes[0]->result);
         $this->assertSame([], $this->autopayCharges());
-        $this->assertSame(0, InvoiceAutopayAttempt::query()->count(), 'The claim was given back: nothing was sent for it.');
+        $this->assertSame(0, InvoiceAutopayAttempt::query()->count(), 'Nothing was claimed: the invoice is read again, locked, before the claim.');
         $this->assertSame($workspace->id, $invoice->workspace_id);
     }
 

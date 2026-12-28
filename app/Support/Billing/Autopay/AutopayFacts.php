@@ -50,4 +50,26 @@ final readonly class AutopayFacts
             $this->stripeCanCharge,
         );
     }
+
+    /** The same facts as they will stand once every payment in flight is closed. */
+    public function withNothingInFlight(): self
+    {
+        return new self(
+            $this->invoiceStatus,
+            $this->balance,
+            $this->invoiceCurrency,
+            $this->limitCurrency,
+            $this->visibleToClient,
+            $this->dueOn,
+            $this->today,
+            $this->autopayEnabledOn,
+            $this->autopayOn,
+            $this->limit,
+            $this->hasDefaultMethod,
+            $this->priorAttempt,
+            false,
+            $this->squareCollects,
+            $this->stripeCanCharge,
+        );
+    }
 }
