@@ -222,8 +222,8 @@ importers:
         specifier: ^6.4.0
         version: 6.4.0(@rolldown/plugin-babel@0.3.2(@babel/core@8.1.9)(@babel/runtime@8.1.8)(rolldown@1.6.0)(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0)))(babel-plugin-react-compiler@1.0.0)(vite@8.4.6(@types/node@26.6.12)(jiti@2.7.0))
       bwh-auth:
-        specifier: 0.12.0
-        version: 0.12.0(lucide-react@1.96.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.13.0
+        version: 0.13.0(lucide-react@1.96.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -1644,8 +1644,8 @@ packages:
     engines: {node: ^6 || ^7 || ^8 || ^9 || ^10 || ^11 || ^12 || >=13.7}
     hasBin: true
 
-  bwh-auth@0.12.0:
-    resolution: {integrity: sha512-XCt7ZbK4QMI47SOASahpBSqp9kl2lC157y0TEfn3STg4oPKXBmXZtoLES8rx6YjKasPO5CyxnpeEj/5/WJRcxQ==}
+  bwh-auth@0.13.0:
+    resolution: {integrity: sha512-IE3R5GAvpONgjhkdM9vCY8rf3XxZEIpVLUX60/00NpyI2COg/A7KsLkf5SxqB4CLJGTVDpQ4oDgCHP0Uqm7RhQ==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     peerDependencies:
       lucide-react: '>=0.468.0 <2.0.0'
@@ -4610,7 +4610,7 @@ snapshots:
       node-releases: 2.0.70
       update-browserslist-db: 1.4.0(browserslist@4.30.0)
 
-  bwh-auth@0.12.0(lucide-react@1.96.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  bwh-auth@0.13.0(lucide-react@1.96.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       lucide-react: 1.96.0(@types/react@19.3.4)(react@19.3.1)
       react: 19.3.1
