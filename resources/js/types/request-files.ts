@@ -24,6 +24,15 @@ export interface RequestFileItem {
     preview: RequestFilePreview | null;
     /** ISO 8601, when the upload completed. */
     uploaded_at: string | null;
+    /** GET answers a {@link RequestVideoStatus}; null when the file has no streaming version to offer. */
+    video_url: string | null;
+}
+
+/** Whether a video's streaming version can be played yet. */
+export interface RequestVideoStatus {
+    state: 'processing' | 'ready' | 'failed';
+    /** Its first playlist, on this origin; only when `ready`. */
+    playlist_url: string | null;
 }
 
 export interface RequestFilesPanelProps {

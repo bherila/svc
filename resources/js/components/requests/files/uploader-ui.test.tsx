@@ -369,6 +369,7 @@ describe('comment attachments', () => {
                         media_type: 'application/pdf',
                         preview: 'pdf',
                         uploaded_at: '2026-12-15T12:00:00Z',
+                        video_url: null,
                     },
                 ]}
             />,

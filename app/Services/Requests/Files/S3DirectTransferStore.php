@@ -6,8 +6,6 @@ use Aws\S3\Exception\S3Exception;
 use Aws\S3\S3Client;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
-use Illuminate\Filesystem\AwsS3V3Adapter;
-use Illuminate\Support\Facades\Storage;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -40,28 +38,12 @@ final class S3DirectTransferStore implements DirectTransferStore
         private readonly string $bucket,
     ) {}
 
-    /**
-     * From the configured disk. Everything the bucket needs must be set here: with
-     * no key, the SDK would go looking for some other credentials on the machine.
-     */
+    /** From the configured disk, refused unless it is a fully configured bucket. */
     public static function fromConfig(): self
     {
-        $name = config()->string('svc.request_files.disk', 'svc_request_files');
-        $settings = config()->array("filesystems.disks.{$name}", []);
-        if (($settings['driver'] ?? null) !== 's3') {
-            throw new RuntimeException("The request files disk [{$name}] does not use the s3 driver.");
-        }
-        foreach (['key', 'secret', 'region', 'bucket', 'endpoint'] as $required) {
-            if (! is_string($settings[$required] ?? null) || $settings[$required] === '') {
-                throw new RuntimeException("The request files disk [{$name}] has no {$required}.");
-            }
-        }
-        $disk = Storage::disk($name);
-        if (! $disk instanceof AwsS3V3Adapter) {
-            throw new RuntimeException("The request files disk [{$name}] does not use the s3 driver.");
-        }
+        $bucket = RequestFileBucket::fromDisk(config()->string('svc.request_files.disk', 'svc_request_files'));
 
-        return new self($disk->getClient(), $settings['bucket']);
+        return new self($bucket->client, $bucket->name);
     }
 
     public function presignPut(string $key, string $mediaType, int $bytes, CarbonImmutable $expires): SignedTransfer

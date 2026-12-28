@@ -2,13 +2,16 @@
 
 namespace App\Services\Requests\Files;
 
+use App\Services\Requests\Files\Videos\RequestVideoFeature;
+
 /**
  * The origins a browser talks to directly for request files, for the
  * Content-Security-Policy (App\Http\Middleware\SecurityHeaders): none for the
  * local store, whose signed routes are SVC's own origin; the bucket's origin
  * for an S3-compatible store, where the browser PUTs uploads, fetches signed
  * URLs and plays or shows previews (connect-src, img-src, media-src). Nothing
- * while request files are off.
+ * while request files are off. {@see self::video()} answers the same for the
+ * bucket streaming video plays from.
  *
  * The origin is derived from the disk's endpoint, as the SDK addresses the
  * bucket: path-style (Garage) is the endpoint itself; virtual-hosted (R2's
@@ -23,11 +26,30 @@ final class RequestFileBrowserOrigins
             return [];
         }
         $store = config('svc.request_files.store', 'local');
-        $disk = config('filesystems.disks.'.config('svc.request_files.disk', 'svc_request_files'));
+
+        return self::ofDisk(is_string($store) ? $store : '', config('filesystems.disks.'.config('svc.request_files.disk', 'svc_request_files')));
+    }
+
+    /**
+     * Where a video player fetches segments (connect-src, and media-src for a
+     * browser that plays HLS itself). Nothing while video is off.
+     *
+     * @return list<string>
+     */
+    public static function video(): array
+    {
+        return RequestVideoFeature::enabled()
+            ? self::ofDisk('s3', config('filesystems.disks.'.config('svc.request_videos.disk', 'svc_request_videos')))
+            : [];
+    }
+
+    /** @return list<string> */
+    private static function ofDisk(string $store, mixed $disk): array
+    {
         $disk = is_array($disk) ? $disk : [];
 
         return self::for(
-            is_string($store) ? $store : '',
+            $store,
             is_string($disk['endpoint'] ?? null) ? $disk['endpoint'] : null,
             is_string($disk['bucket'] ?? null) ? $disk['bucket'] : null,
             (bool) ($disk['use_path_style_endpoint'] ?? false),

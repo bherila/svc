@@ -148,7 +148,7 @@ final class SharedRequests
         /** @var list<array{id: string, author_name: string, author_side: string, author_workspace_name: string|null, body: string, created_at: string}> $comments */
         $comments = $request['comments'];
         unset($request['comments'], $request['files']);
-        $attachments = $this->files->commentAttachments($user, $door->request, $door->audience, array_column($comments, 'id'));
+        $attachments = $this->files->commentAttachments($user, $door->request, $door->audience, array_column($comments, 'id'), $share);
         $path = ['workspace' => $share->viewerWorkspace->public_id, 'project' => $share->project->public_id, 'request' => $door->request->public_id];
 
         return [

@@ -128,6 +128,12 @@ minutes (`svc.request_files.url_minutes`), and is never stored or logged by SVC.
   wrong one. Until an upload's signed `PUT` expires, its holder can also write that object again,
   after completion included.
 
+While streaming video is on (docs/runbooks/request-file-video.md), the same holds for the signed URL
+of each segment, in the transcoder's bucket. SVC also trusts what s3-hls-transcoder writes there: it
+checks that a record names the file's own key, size and entity tag, and cannot check that the
+rendition it points to was made from that file. The transcoder shares one rendition between files
+only when their bytes are identical, and nothing else may be able to write to that bucket.
+
 ## Trust assumption: every stored instant is UTC, in the app and in the database session
 
 The app writes UTC (`config/app.php` sets `timezone` to `UTC`, and `WorkspaceClock::instant()`

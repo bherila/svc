@@ -1,6 +1,7 @@
 import { DownloadIcon, ExternalLinkIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { formatFileBytes } from '@/components/requests/files/file-tree';
+import { StreamingVideo } from '@/components/requests/files/streaming-video';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -25,8 +26,8 @@ const TEXT_PREVIEW_MAX_CHARACTERS = TEXT_PREVIEW_MAX_BYTES;
 type Disposition = RequestFileSignedUrl['disposition'];
 
 type Preview =
-    | { key: string; state: 'ready'; url: string; text: string | null }
-    | { key: string; state: 'failed'; message: string };
+    | { state: 'ready'; url: string; text: string | null }
+    | { state: 'failed'; message: string };
 
 /** Ask the server for one signed URL. URLs are minted per click and never kept. */
 async function signedUrl(
@@ -64,7 +65,8 @@ function showsInline(file: RequestFileItem): boolean {
 
 /**
  * A file of a request, opened. Images, video, audio and small text files are
- * shown here from a signed URL fetched when the dialog opens; a PDF opens in a
+ * shown here from a signed URL fetched when the dialog opens; a video with a
+ * streaming version plays that instead ({@link StreamingVideo}); a PDF opens in a
  * tab of its own (the app's content policy embeds no documents); anything
  * else offers Download. The server decides which is which (`preview`) and
  * serves every inline view under a forced, safe content type.
@@ -83,72 +85,8 @@ export function RequestFileViewer({
     /** Where a download goes; the browser keeps the page, as the response is an attachment. */
     navigate?: (url: string) => void;
 }) {
-    const key = open && file !== null ? file.id : null;
-    const [preview, setPreview] = useState<Preview | null>(null);
     const [downloading, setDownloading] = useState(false);
     const [downloadError, setDownloadError] = useState<string | null>(null);
-
-    useEffect(() => {
-        if (key === null || file === null || !showsInline(file)) {
-            return;
-        }
-
-        let cancelled = false;
-
-        void (async () => {
-            const signed = await signedUrl(downloadUrlsUrl, file, 'inline');
-
-            if (!signed.ok) {
-                if (!cancelled) {
-                    setPreview({
-                        key,
-                        state: 'failed',
-                        message: signed.message,
-                    });
-                }
-
-                return;
-            }
-
-            let text: string | null = null;
-
-            if (file.preview === 'text') {
-                try {
-                    const response = await fetch(signed.url, {
-                        credentials: 'omit',
-                    });
-
-                    if (!response.ok) {
-                        throw new Error('unreadable');
-                    }
-
-                    text = (await response.text()).slice(
-                        0,
-                        TEXT_PREVIEW_MAX_CHARACTERS,
-                    );
-                } catch {
-                    if (!cancelled) {
-                        setPreview({
-                            key,
-                            state: 'failed',
-                            message:
-                                'This file could not be read. Download it instead.',
-                        });
-                    }
-
-                    return;
-                }
-            }
-
-            if (!cancelled) {
-                setPreview({ key, state: 'ready', url: signed.url, text });
-            }
-        })();
-
-        return () => {
-            cancelled = true;
-        };
-    }, [key, file, downloadUrlsUrl]);
 
     async function download() {
         if (file === null) {
@@ -167,7 +105,6 @@ export function RequestFileViewer({
         }
     }
 
-    const current = preview !== null && preview.key === key ? preview : null;
     const folder =
         file === null
             ? ''
@@ -195,7 +132,11 @@ export function RequestFileViewer({
                         </DialogHeader>
 
                         <div className="grid min-w-0 grid-cols-1">
-                            <PreviewBody file={file} preview={current} />
+                            <FilePreview
+                                key={file.id}
+                                file={file}
+                                downloadUrlsUrl={downloadUrlsUrl}
+                            />
                         </div>
 
                         {downloadError !== null && (
@@ -222,6 +163,100 @@ export function RequestFileViewer({
             </DialogContent>
         </Dialog>
     );
+}
+
+function FilePreview({
+    file,
+    downloadUrlsUrl,
+}: {
+    file: RequestFileItem;
+    downloadUrlsUrl: string;
+}) {
+    const original = (
+        <OriginalPreview file={file} downloadUrlsUrl={downloadUrlsUrl} />
+    );
+
+    return file.video_url === null ? (
+        original
+    ) : (
+        <StreamingVideo
+            videoUrl={file.video_url}
+            original={showsInline(file) ? original : null}
+        />
+    );
+}
+
+/** The file as it was uploaded, from a signed URL asked for when this mounts. */
+function OriginalPreview({
+    file,
+    downloadUrlsUrl,
+}: {
+    file: RequestFileItem;
+    downloadUrlsUrl: string;
+}) {
+    const [preview, setPreview] = useState<Preview | null>(null);
+
+    useEffect(() => {
+        if (!showsInline(file)) {
+            return;
+        }
+
+        let cancelled = false;
+
+        void (async () => {
+            const signed = await signedUrl(downloadUrlsUrl, file, 'inline');
+
+            if (!signed.ok) {
+                if (!cancelled) {
+                    setPreview({
+                        state: 'failed',
+                        message: signed.message,
+                    });
+                }
+
+                return;
+            }
+
+            let text: string | null = null;
+
+            if (file.preview === 'text') {
+                try {
+                    const response = await fetch(signed.url, {
+                        credentials: 'omit',
+                    });
+
+                    if (!response.ok) {
+                        throw new Error('unreadable');
+                    }
+
+                    text = (await response.text()).slice(
+                        0,
+                        TEXT_PREVIEW_MAX_CHARACTERS,
+                    );
+                } catch {
+                    if (!cancelled) {
+                        setPreview({
+                            state: 'failed',
+                            message:
+                                'This file could not be read. Download it instead.',
+                        });
+                    }
+
+                    return;
+                }
+            }
+
+            if (!cancelled) {
+                setPreview({ state: 'ready', url: signed.url, text });
+            }
+        })();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [file, downloadUrlsUrl]);
+
+    return <PreviewBody file={file} preview={preview} />;
 }
 
 function PreviewBody({

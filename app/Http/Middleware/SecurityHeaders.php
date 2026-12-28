@@ -79,6 +79,8 @@ final class SecurityHeaders
      *  - The Vite dev server (script, style, font, image and websocket) only while `public/hot` exists.
      *  - Request files on an S3-compatible bucket ({@see RequestFileBrowserOrigins}): its origin for
      *    connections, images and media, only while request files are on that store.
+     *  - Streaming video of those files: its bucket's origin for connections and media, and `blob:`
+     *    media, which is how a player hands the browser the segments it fetched.
      *  - Square is reached by redirect to its hosted page and by server-side calls only: no Square
      *    script, frame or connection is needed in the browser.
      *
@@ -97,6 +99,8 @@ final class SecurityHeaders
         $dev = $this->devServerOrigins();
         // Request files on an S3-compatible bucket: the browser uploads to, downloads from and previews the bucket directly.
         $files = RequestFileBrowserOrigins::fromConfig();
+        $video = RequestFileBrowserOrigins::video();
+        $media = array_values(array_unique([...$files, ...$video]));
 
         $directives = [
             'default-src' => ["'self'"],
@@ -104,14 +108,10 @@ final class SecurityHeaders
             'style-src' => ["'self'", "'unsafe-inline'", ...$dev['http']],
             'img-src' => ["'self'", 'data:', 'blob:', 'https://*.stripe.com', ...$files, ...$dev['http']],
             'font-src' => ["'self'", 'data:', ...$dev['http']],
-            'connect-src' => ["'self'", 'https://api.stripe.com', ...$files, ...$dev['http'], ...$dev['ws']],
+            'connect-src' => ["'self'", 'https://api.stripe.com', ...$media, ...$dev['http'], ...$dev['ws']],
             'frame-src' => ['https://js.stripe.com', 'https://*.js.stripe.com', 'https://hooks.stripe.com'],
             'object-src' => ["'none'"],
-            ...($files === [] ? [] : ['media-src' => [
-                "'self'",
-                /** @infection-ignore-all Equivalent: RequestFileBrowserOrigins::for() answers no origin or exactly one, so spreading the list and spreading only its first item write the same directive. Not spreading it at all nests an array, which SecurityHeadersTest's exact media-src text refuses. */
-                ...$files,
-            ]]),
+            ...($media === [] ? [] : ['media-src' => ["'self'", ...($video === [] ? [] : ['blob:']), ...$media]]),
             'base-uri' => ["'self'"],
             'form-action' => ["'self'"],
         ];

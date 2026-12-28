@@ -42,6 +42,9 @@ final class RateLimits
         // per address; the signature (15 minutes, bound to one key, size and type) is the
         // credential. A folder upload sends one PUT per file or part.
         'request-transfers' => 600,
+        // A request video's playlists and the redirect to each of its segments, per person. Playing
+        // asks for one every few seconds; seeking and changing quality ask for a burst.
+        'request-video' => 600,
     ];
 
     /**

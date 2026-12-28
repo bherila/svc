@@ -37,6 +37,7 @@ function item(overrides: Partial<RequestFileItem>): RequestFileItem {
         media_type: 'image/png',
         preview: 'image',
         uploaded_at: null,
+        video_url: null,
         ...overrides,
     };
 }

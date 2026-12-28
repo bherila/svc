@@ -19,7 +19,7 @@ use LogicException;
  * through signed URLs, and this row records what was declared and what arrived
  * (docs/client-requests.md, "Files").
  *
- * `object_key` is opaque (`workspaces/{ws}/requests/{request}/{uuid}`) and never
+ * `object_key` is opaque (`workspaces/{ws}/requests/{request}/{uuid}`, and a fixed extension for a video) and never
  * contains a client path or name; those are `relative_path` and `display_name`,
  * encrypted, and display data only.
  *
@@ -42,6 +42,9 @@ use LogicException;
  * @property int|null $uploaded_by_user_id
  * @property int|null $uploader_workspace_id the subcontractor's workspace it was uploaded from; null for the host's team and the client
  * @property CarbonImmutable|null $completed_at
+ * @property string|null $hls_root where a video's streaming rendition starts in the transcoder's bucket
+ * @property CarbonImmutable|null $hls_failed_at when the transcoder was last found to have failed on it
+ * @property CarbonImmutable|null $hls_checked_at when the transcoder's bucket was last asked
  * @property int $lock_version
  * @property CarbonImmutable|null $created_at
  */
@@ -63,10 +66,14 @@ use LogicException;
     'uploaded_by_user_id',
     'uploader_workspace_id',
     'completed_at',
+    'hls_root',
+    'hls_failed_at',
+    'hls_checked_at',
 ])]
 #[Hidden([
     'id', 'workspace_id', 'client_request_id', 'client_request_comment_id', 'upload_batch_id',
     'object_key', 'multipart_upload_id', 'uploaded_by_user_id', 'uploader_workspace_id',
+    'hls_root', 'hls_failed_at', 'hls_checked_at',
 ])]
 class ClientRequestFile extends Model implements WorkspaceOwned
 {
@@ -124,6 +131,8 @@ class ClientRequestFile extends Model implements WorkspaceOwned
             'bytes' => 'integer',
             'part_size' => 'integer',
             'completed_at' => 'immutable_datetime',
+            'hls_failed_at' => 'immutable_datetime',
+            'hls_checked_at' => 'immutable_datetime',
         ];
     }
 

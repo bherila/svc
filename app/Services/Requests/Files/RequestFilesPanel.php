@@ -6,9 +6,12 @@ use App\Models\ClientRequest;
 use App\Models\ClientRequestComment;
 use App\Models\ClientRequestFile;
 use App\Models\User;
+use App\Services\Requests\Files\Videos\RequestVideoFeature;
+use App\Services\Requests\Files\Videos\RequestVideoSources;
 use App\Services\SharedProjects\SharedProjectContext;
 use App\Support\Http\RateLimits;
 use App\Support\WorkspaceClock;
+use Closure;
 
 /**
  * The `files` prop of a request's detail page (resources/js/types/request-files.ts,
@@ -37,14 +40,14 @@ final class RequestFilesPanel
     public const int MAX_ATTACHMENTS_LISTED = 500;
 
     /**
-     * @return array{files: list<array{id: string, relative_path: string, name: string, bytes: int, media_type: string, preview: string|null, uploaded_at: string|null}>, file_count: int, total_bytes: int, unlisted_count: int, download_urls_url: string, url_minutes: int, upload: array<string, int|string|null>|null}|null
+     * @return array{files: list<array{id: string, relative_path: string, name: string, bytes: int, media_type: string, preview: string|null, uploaded_at: string|null, video_url: string|null}>, file_count: int, total_bytes: int, unlisted_count: int, download_urls_url: string, url_minutes: int, upload: array<string, int|string|null>|null}|null
      */
     public function present(User $viewer, ClientRequest $request, RequestFileAudience $audience, ?SharedProjectContext $share = null): ?array
     {
-        $manifest = $this->manifest($viewer, $request, $audience);
+        $listing = $this->listing($viewer, $request, $audience, static fn (ClientRequestFile $file): array => self::pageItem($file, $request, $audience, $share));
 
-        return $manifest === null ? null : [
-            ...$manifest,
+        return $listing === null ? null : [
+            ...$listing,
             'download_urls_url' => RequestFileRoutes::downloadUrls($request, $audience, $share),
             'url_minutes' => RequestFileLimits::fromConfig()->urlMinutes,
             'upload' => $this->access->canUpload($viewer, $request, $audience) && $this->access->acceptsFiles($request, $audience) ? [
@@ -133,9 +136,9 @@ final class RequestFilesPanel
      * timeline. Empty while request files are off.
      *
      * @param  list<string>  $commentPublicIds
-     * @return array<string, list<array{id: string, relative_path: string, name: string, bytes: int, media_type: string, preview: string|null, uploaded_at: string|null}>>
+     * @return array<string, list<array{id: string, relative_path: string, name: string, bytes: int, media_type: string, preview: string|null, uploaded_at: string|null, video_url: string|null}>>
      */
-    public function commentAttachments(User $viewer, ClientRequest $request, RequestFileAudience $audience, array $commentPublicIds): array
+    public function commentAttachments(User $viewer, ClientRequest $request, RequestFileAudience $audience, array $commentPublicIds, ?SharedProjectContext $share = null): array
     {
         if ($commentPublicIds === [] || ! RequestFilesFeature::enabled() || ! $this->access->canView($viewer, $request, $audience)) {
             return [];
@@ -159,7 +162,7 @@ final class RequestFilesPanel
         foreach ($files as $file) {
             $comment = $comments->get((int) $file->client_request_comment_id);
             if (is_string($comment)) {
-                $attached[$comment][] = self::item($file);
+                $attached[$comment][] = self::pageItem($file, $request, $audience, $share);
             }
         }
 
@@ -167,12 +170,23 @@ final class RequestFilesPanel
     }
 
     /**
-     * The files alone, with no URL: what a page lists and what the API's
-     * `requests.get` returns as the request's `files`.
+     * The files alone, with no URL: what the API's `requests.get` returns as the
+     * request's `files`.
      *
      * @return array{files: list<array{id: string, relative_path: string, name: string, bytes: int, media_type: string, preview: string|null, uploaded_at: string|null}>, file_count: int, total_bytes: int, unlisted_count: int}|null
      */
     public function manifest(User $viewer, ClientRequest $request, RequestFileAudience $audience): ?array
+    {
+        return $this->listing($viewer, $request, $audience, self::item(...));
+    }
+
+    /**
+     * @template TItem of array{relative_path: string, ...}
+     *
+     * @param  Closure(ClientRequestFile): TItem  $item
+     * @return array{files: list<TItem>, file_count: int, total_bytes: int, unlisted_count: int}|null
+     */
+    private function listing(User $viewer, ClientRequest $request, RequestFileAudience $audience, Closure $item): ?array
     {
         if (! RequestFilesFeature::enabled() || ! $this->access->canView($viewer, $request, $audience)) {
             return null;
@@ -181,9 +195,10 @@ final class RequestFilesPanel
         $available = $this->access->visibleFiles($request, $audience)->where('client_request_files.state', ClientRequestFile::STATE_AVAILABLE);
         $count = (clone $available)->count();
         $total = (int) (clone $available)->sum('client_request_files.bytes');
-        $files = (clone $available)->orderBy('client_request_files.id')->limit(self::MAX_LISTED)->get();
-
-        $listed = $files->map(static fn (ClientRequestFile $file): array => self::item($file))->all();
+        $listed = [];
+        foreach ((clone $available)->orderBy('client_request_files.id')->limit(self::MAX_LISTED)->get() as $file) {
+            $listed[] = $item($file);
+        }
         usort($listed, static fn (array $a, array $b): int => strnatcasecmp($a['relative_path'], $b['relative_path']));
 
         return [
@@ -191,6 +206,22 @@ final class RequestFilesPanel
             'file_count' => $count,
             'total_bytes' => $total,
             'unlisted_count' => max(0, $count - count($listed)),
+        ];
+    }
+
+    /**
+     * A page's file: what the API lists, and where the page asks for a video's
+     * streaming rendition (null for a file that has none to offer).
+     *
+     * @return array{id: string, relative_path: string, name: string, bytes: int, media_type: string, preview: string|null, uploaded_at: string|null, video_url: string|null}
+     */
+    private static function pageItem(ClientRequestFile $file, ClientRequest $request, RequestFileAudience $audience, ?SharedProjectContext $share): array
+    {
+        return [
+            ...self::item($file),
+            'video_url' => RequestVideoFeature::enabled() && RequestVideoSources::isSource($file->object_key)
+                ? RequestFileRoutes::video($request, $audience, $file->public_id, $share)
+                : null,
         ];
     }
 

@@ -47,13 +47,35 @@ final class RequestFileRoutes
         return self::url('uploads.'.$action, $request, $audience, $share, ['file' => $file]);
     }
 
+    /**
+     * A video's streaming rendition: whether it is ready or, given a path in it, a
+     * playlist or segment. Pages of their own beside the request's, not agent API
+     * operations: a player asks for one every few seconds.
+     */
+    public static function video(ClientRequest $request, RequestFileAudience $audience, string $file, ?SharedProjectContext $share = null, ?string $path = null): string
+    {
+        $request->loadMissing(['workspace', 'clientCompany']);
+        $to = ['clientRequest' => $request->public_id, 'file' => $file, ...($path === null ? [] : ['path' => $path])];
+
+        return match ($audience) {
+            RequestFileAudience::Operator => route('requests.files.video', ['workspace' => $request->workspace, 'clientCompany' => $request->clientCompany, ...$to], absolute: false),
+            RequestFileAudience::Portal => route('portal.requests.files.video', ['clientCompany' => $request->clientCompany, ...$to], absolute: false),
+            RequestFileAudience::Subcontractor => route('shared-projects.requests.files.video', [
+                'workspace' => self::shared($share)->viewerWorkspace->public_id, 'sharedProject' => self::shared($share)->project->public_id, ...$to,
+            ], absolute: false),
+        };
+    }
+
+    private static function shared(?SharedProjectContext $share): SharedProjectContext
+    {
+        return $share ?? throw new LogicException('A subcontractor reaches a request\'s files through the shared project.');
+    }
+
     /** @param  array<string, string>  $extra */
     private static function url(string $step, ClientRequest $request, RequestFileAudience $audience, ?SharedProjectContext $share, array $extra = []): string
     {
         if ($audience === RequestFileAudience::Subcontractor) {
-            if ($share === null) {
-                throw new LogicException('A subcontractor reaches a request\'s files through the shared project.');
-            }
+            $share = self::shared($share);
 
             return route('agent-api.v1.shared-projects.requests.'.$step, [
                 'workspace' => $share->viewerWorkspace->public_id,
