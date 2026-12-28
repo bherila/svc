@@ -52,6 +52,8 @@ final class SquareCollectionSitesTest extends TestCase
         // A card form left unpaid: read, and handed back only by createLocked(), after its guard.
         'App\Services\Billing\StripePaymentIntentService::formIntent' => '->paymentIntents retrieve of an existing intent; only createLocked() returns it to the client, after the guard',
         'App\Services\Billing\StripePaymentIntentService::cancelForm' => '->paymentIntents cancel of an unfinished intent, abandoned or for an amount no longer owed; collects nothing',
+        // A declined payment can still be confirmed by whoever holds its card form, so it is closed before the invoice changes.
+        'App\Services\Billing\DeclinedCardPayments::release' => '->paymentIntents retrieve and cancel of a declined intent; collects nothing',
         'App\Services\Billing\InvoiceLifecycleService::issue' => 'schedules automatic delivery unless the guard says Square collects',
         'App\Services\Billing\InvoiceCorrectionService::setHold' => 'puts a held delivery back on the schedule, after the guard',
         // Autopay (#636) decides on AutopayReader::context(), which asks the guard, and
@@ -78,6 +80,28 @@ final class SquareCollectionSitesTest extends TestCase
         sort($known);
 
         $this->assertSame($known, $found, 'A method reaches a client collection primitive without being accounted for. Guard it with SquareCollectionGuard and list it in SquareCollectionGuard::SITES.');
+    }
+
+    /** An entry excused from the guard because it "collects nothing" may only read an intent or cancel it. */
+    public function test_a_method_said_to_collect_nothing_only_reads_or_cancels_an_intent(): void
+    {
+        $excused = array_keys(array_filter(self::PRIMITIVES, static fn (string $why): bool => str_ends_with($why, 'collects nothing')));
+        $this->assertContains('App\Services\Billing\DeclinedCardPayments::release', $excused);
+
+        $methods = $this->methods();
+        foreach ($excused as $name) {
+            $finder = new NodeFinder;
+            $body = $methods[$name]->stmts ?? [];
+            $isIntents = static fn (Node $node): bool => $node instanceof PropertyFetch && $node->name instanceof Identifier && $node->name->toString() === 'paymentIntents';
+            $calls = $finder->find($body, static fn (Node $node): bool => $node instanceof MethodCall && $isIntents($node->var));
+            // Every use is a direct call, so none is handed on to be called elsewhere.
+            $this->assertCount(count($finder->find($body, $isIntents)), $calls, $name);
+            foreach ($calls as $call) {
+                $this->assertInstanceOf(MethodCall::class, $call);
+                $this->assertInstanceOf(Identifier::class, $call->name, $name);
+                $this->assertContains($call->name->toString(), ['retrieve', 'cancel'], $name);
+            }
+        }
     }
 
     public function test_every_listed_site_asks_the_guard(): void
