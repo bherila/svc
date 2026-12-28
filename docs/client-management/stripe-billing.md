@@ -59,6 +59,8 @@ Opening the card form creates a PaymentIntent and a `pending` payment that reser
 | waiting in the same way, for more than is now owed | a new intent, once Stripe has canceled the old one |
 | processing, succeeded, waiting for bank micro-deposits, an autopay charge, or not readable with the workspace's key | "A pending payment already reserves the remaining invoice balance." |
 
+The request carries only the browser's idempotency key, never a payment method: the client chooses one in Stripe's form. The browser's key is kept on the payment row, where a retry is looked up; Stripe receives one derived from it and the invoice, so it shares nothing with the keys SVC makes for customers, setup intents and autopay. Only a contact the portal shows the invoice to may start a payment; a manager previewing the portal may not, and is not offered the form.
+
 Until the client pays or the payment is canceled it stays `pending`, so autopay skips that invoice and it cannot be voided. `svc:billing:cancel-abandoned-card-forms --apply` runs hourly and cancels a form nobody has opened for 24 hours, at Stripe first and then here. It cancels only what the first two rows of the table describe, so a payment on its way is never touched. Without `--apply` it lists them and changes nothing.
 
 An invoice in dispute offers no online payment on purpose: a dispute pauses collection. The invoice page says so.

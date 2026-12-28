@@ -3,7 +3,9 @@
 namespace App\Services\Billing;
 
 use App\Models\ClientInvoice;
+use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Authorization\PortalInvoiceQuery;
 use App\Services\Payments\PaymentConnectionResolver;
 use App\Services\Square\Mirror\SquareInvoicePage;
 use App\Services\Square\SquareCollectionGuard;
@@ -15,7 +17,9 @@ use App\Support\Billing\InvoicePaymentOptions;
  * Reads the facts behind {@see InvoicePaymentOptions} for one invoice of one
  * workspace: the workspace's own Stripe connection, Square's hosted page for a
  * linked invoice, and whether Square collects it. Every read names the
- * workspace the invoice belongs to.
+ * workspace the invoice belongs to. The intent route admits only a client the
+ * portal grants the invoice to, so a manager previewing the portal is not
+ * offered it.
  */
 final class InvoicePaymentOptionsReader
 {
@@ -24,12 +28,13 @@ final class InvoicePaymentOptionsReader
         private readonly PaymentConnectionResolver $connections,
         private readonly SquareInvoicePage $square,
         private readonly SquareCollectionGuard $collection,
+        private readonly PortalInvoiceQuery $portalInvoices,
     ) {}
 
     /**
      * @return array{stripe: array{intent_href: string, publishable_key: string}|null, square: array{href: string}|null}
      */
-    public function for(Workspace $workspace, ClientInvoice $invoice): array
+    public function for(Workspace $workspace, ClientInvoice $invoice, ?User $viewer): array
     {
         $payable = (int) $invoice->workspace_id === (int) $workspace->id
             && InvoiceDocumentNotices::offersPayLink(
@@ -50,7 +55,7 @@ final class InvoicePaymentOptionsReader
             true,
             $this->square->forInvoice($workspace, $invoice)['url'] ?? null,
             $this->collection->isSquareCollected($invoice),
-            $this->stripe->access($workspace) !== null,
+            $this->portalInvoices->grants($invoice, $viewer) && $this->stripe->access($workspace) !== null,
             $publishableKey !== null,
             $publishableKey,
             route('svc.billing.invoices.stripe-payment-intent', [$workspace, $invoice], absolute: false),

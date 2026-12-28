@@ -88,7 +88,7 @@ final class PortalOverviewQuery
         return [
             'balance' => $facts,
             'last_payment' => $this->lastPayment($company, $viewer),
-            'pay' => $this->pay($company, $open, $facts['first']['id'] ?? null),
+            'pay' => $this->pay($company, $viewer, $open, $facts['first']['id'] ?? null),
             'this_period' => $this->thisPeriod($company, $viewer, $today, $recent->first()),
             'recent_invoices' => array_values($recent->map(fn (ClientInvoice $invoice): array => InvoiceSummary::fromInvoice(
                 $invoice, route('portal.invoice', [$company, $invoice], absolute: false),
@@ -175,7 +175,7 @@ final class PortalOverviewQuery
      * @param  Collection<int, ClientInvoice>  $open
      * @return array{href: string|null, invoice_href: string|null}
      */
-    private function pay(ClientCompany $company, Collection $open, ?string $firstPublicId): array
+    private function pay(ClientCompany $company, User $viewer, Collection $open, ?string $firstPublicId): array
     {
         $first = $firstPublicId === null ? null : $open->firstWhere('public_id', $firstPublicId);
         if (! $first instanceof ClientInvoice) {
@@ -185,7 +185,7 @@ final class PortalOverviewQuery
         $invoiceHref = route('portal.invoice', [$company, $first], absolute: false);
 
         return [
-            'href' => PortalPayTarget::href($this->payments->for($company->workspace, $first), $invoiceHref),
+            'href' => PortalPayTarget::href($this->payments->for($company->workspace, $first, $viewer), $invoiceHref),
             'invoice_href' => $invoiceHref,
         ];
     }

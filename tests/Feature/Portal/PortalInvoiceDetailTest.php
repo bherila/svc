@@ -7,6 +7,7 @@ use App\Models\ClientCompany;
 use App\Models\ClientCompanyMembership;
 use App\Models\ClientInvoice;
 use App\Models\ClientInvoiceLine;
+use App\Models\ClientInvoicePayment;
 use App\Models\ClientProject;
 use App\Models\User;
 use App\Models\Workspace;
@@ -14,6 +15,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Concerns\AssertsSurfaceIsolation;
+use Tests\Concerns\FakesStripeKeys;
 use Tests\TestCase;
 
 /**
@@ -30,6 +32,7 @@ use Tests\TestCase;
 final class PortalInvoiceDetailTest extends TestCase
 {
     use AssertsSurfaceIsolation;
+    use FakesStripeKeys;
     use RefreshDatabase;
 
     private Workspace $workspace;
@@ -372,6 +375,66 @@ final class PortalInvoiceDetailTest extends TestCase
                 ['idempotency_key' => 'synthetic-outsider'],
             )
             ->assertNotFound();
+    }
+
+    /**
+     * A contact limited to some projects pays what the portal shows them, and
+     * an invoice it withholds is not found, exactly as when they open it.
+     */
+    public function test_a_project_scoped_contact_starts_a_payment_only_on_an_invoice_the_portal_shows(): void
+    {
+        config(['services.stripe.secret_key' => 'sk_test_synthetic_scoped']);
+        $this->fakeStripeKeys(self::stripeAnswers());
+        [$mine, $theirs] = [$this->project('Mine'), $this->project('Theirs')];
+        $shown = $this->invoice('SCOPED-PAY-1', ['is_visible_to_client' => true, 'status' => 'issued']);
+        $this->line($shown, 'Synthetic mine line', $mine);
+        $withheld = $this->invoice('SCOPED-PAY-2', ['is_visible_to_client' => true, 'status' => 'issued']);
+        $this->line($withheld, 'Synthetic theirs line', $theirs);
+        $mixed = $this->invoice('SCOPED-PAY-3', ['is_visible_to_client' => true, 'status' => 'issued']);
+        $this->line($mixed, 'Synthetic mine line', $mine);
+        $this->line($mixed, 'Synthetic theirs line', $theirs);
+        $client = $this->portalUser(ClientCompanyMembership::SCOPE_PROJECTS);
+        $this->grant($client, $mine);
+        $url = fn (ClientInvoice $invoice, string $page): string => "/workspaces/{$this->workspace->public_id}/invoices/{$invoice->public_id}/{$page}";
+
+        try {
+            foreach ([$withheld, $mixed] as $invoice) {
+                $this->actingAs($client)->get($url($invoice, 'pdf'))->assertNotFound();
+                $this->actingAs($client)->postJson($url($invoice, 'stripe-payment-intent'), ['idempotency_key' => 'synthetic-scoped'])->assertNotFound();
+            }
+            // A manager's own access to the invoice does not widen what they
+            // may pay as the client.
+            $this->workspace->memberships()->create(['user_id' => $client->id, 'role' => 'admin']);
+            $this->actingAs($client)->postJson($url($withheld, 'stripe-payment-intent'), ['idempotency_key' => 'synthetic-scoped'])->assertNotFound();
+            $this->assertSame([0, []], [ClientInvoicePayment::query()->count(), $this->keyedStripeCalls]);
+
+            $this->actingAs($client)->postJson($url($shown, 'stripe-payment-intent'), ['idempotency_key' => 'synthetic-scoped'])->assertCreated();
+            $this->assertSame([$shown->id], ClientInvoicePayment::query()->pluck('client_invoice_id')->all());
+        } finally {
+            $this->restoreStripeKeys();
+        }
+    }
+
+    /** The client chooses how to pay in Stripe's own form, so the request does not. */
+    public function test_a_payment_method_in_the_request_is_not_passed_on(): void
+    {
+        config(['services.stripe.secret_key' => 'sk_test_synthetic_method']);
+        $this->fakeStripeKeys(self::stripeAnswers());
+        $invoice = $this->invoice('PAYABLE-4', ['is_visible_to_client' => true, 'status' => 'issued']);
+
+        try {
+            $this->actingAs($this->portalUser())
+                ->postJson(
+                    "/workspaces/{$this->workspace->public_id}/invoices/{$invoice->public_id}/stripe-payment-intent",
+                    ['idempotency_key' => 'synthetic-method', 'payment_method_id' => 'pm_synthetic_any'],
+                )
+                ->assertCreated();
+        } finally {
+            $this->restoreStripeKeys();
+        }
+
+        $this->assertCount(1, $this->keyedStripeCalls);
+        $this->assertArrayNotHasKey('payment_method', $this->keyedStripeCalls[0]['params']);
     }
 
     /**
