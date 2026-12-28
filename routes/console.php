@@ -111,3 +111,6 @@ Schedule::command('svc:finance:sync-processor-movements --provider=square --appl
 
 // Keep refresh-token reuse evidence until every token in its family has expired.
 Schedule::command('bherila-auth:prune-refresh-token-families')->daily()->withoutOverlapping();
+
+// Moves accounts here when two accounts of one person are merged at the identity provider.
+Schedule::command('bherila-auth:consume-identity-merges')->everyFiveMinutes()->withoutOverlapping(30)->runInBackground();
