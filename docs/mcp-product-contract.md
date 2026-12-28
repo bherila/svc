@@ -292,9 +292,10 @@ supported.
 ## Safety and observability
 
 Mutation retries are keyed by workspace, authenticated OAuth client, user, operation, and idempotency key. An
-identical retry returns its original result; key reuse with another request body is a
-409 conflict. Receipt reservation, business writes, receipt completion, and success
-audit commit atomically. Failed mutations roll back the receipt and business writes,
+identical retry writes nothing more and, unless an operation says it keeps its original
+result, returns the records it wrote as they stand now, which someone may have changed
+since; key reuse with another request body is a 409 conflict. Receipt reservation,
+business writes, receipt completion, and success audit commit atomically. Failed mutations roll back the receipt and business writes,
 then record a metadata-only failure audit. Audit events record actor, OAuth client,
 workspace, operation, affected public IDs, outcome/error category, request ID, and
 timestamp only. Request/response bodies, free text, tokens, filenames, blob data,
