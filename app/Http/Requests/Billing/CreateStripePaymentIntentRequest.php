@@ -14,6 +14,6 @@ class CreateStripePaymentIntentRequest extends FormRequest
     /** @return array<string, mixed> */
     public function rules(): array
     {
-        return ['payment_method_id' => ['nullable', 'string', 'max:255'], 'idempotency_key' => ['nullable', 'string', 'max:255']];
+        return ['idempotency_key' => ['nullable', 'string', 'max:255']];
     }
 }

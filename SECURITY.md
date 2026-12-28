@@ -105,6 +105,15 @@ only from the configured proxies (Cloudflare's published ranges by default, chec
 `cloudflare-ranges.yml`). A proxy in front of SVC that is not in that list makes every guest
 behind it one bucket.
 
+## Accepted risk: a public package's request ceiling is shared by its visitors
+
+The public request form (docs/service-packages.md, PUB-5) takes at most 30 submissions an hour
+for one package, whoever sends them, because each accepted one mails the workspace's owners and
+admins. One client address may use at most 10 of the 30. Visitors on several addresses can still
+reach the ceiling together, and the form then refuses everyone until the hour is over. SVC accepts
+that over unbounded mail. A stricter control, such as a challenge or a limit at the CDN, belongs
+in front of SVC.
+
 ## Security assumption: signed URLs are bearer tokens and `APP_KEY` stays secret
 
 `signed:relative` routes, such as an expense receipt's content, accept any URL signed with

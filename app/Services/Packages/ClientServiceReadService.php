@@ -261,7 +261,7 @@ final class ClientServiceReadService
             // The sign-up invoice's own portal page and the pay flow it already
             // has, for a company contact while something is owed on it.
             'pay_url' => $acting && $open && $collecting ? $payment['signup_invoice']['url'] : null,
-            'payment_options' => $acting && $open && $collecting ? $this->paymentOptions->for($workspace, $invoice)['stripe'] : null,
+            'payment_options' => $acting && $open && $collecting ? $this->paymentOptions->for($workspace, $invoice, $viewer)['stripe'] : null,
             'card_setup' => $acting && $open && $limit !== null && $management->mayAdd() && $publishableKey !== null ? [
                 'setup_url' => route('portal.payment-methods.setup', $company, absolute: false),
                 'confirm_url' => route('portal.payment-methods.confirm', $company, absolute: false),

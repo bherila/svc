@@ -142,6 +142,41 @@ class UnfinishedCardPaymentTest extends TestCase
         $this->assertSame(1, ClientInvoicePayment::query()->count());
     }
 
+    public function test_stripe_receives_a_key_derived_from_the_invoice_and_ours_keeps_the_callers(): void
+    {
+        [$one, $two] = [$this->owing(), $this->owing()];
+        $callers = 'synthetic-visit';
+
+        $first = $this->open($one, $callers);
+        $this->open($two, $callers.'-2');
+        $sent = array_column($this->keyedStripeCalls, 'idempotency_key');
+
+        $this->assertSame([
+            'svc-invoice-intent-'.hash('sha256', $one->public_id.'|'.$callers),
+            'svc-invoice-intent-'.hash('sha256', $two->public_id.'|'.$callers.'-2'),
+        ], $sent);
+        $this->assertSame($callers, $first['payment']->idempotency_key);
+
+        // A retry is answered from our own row, without another Stripe call.
+        $retry = $this->open($one, $callers);
+        $this->assertSame([$first['payment_intent_id'], null], [$retry['payment_intent_id'], $retry['client_secret']]);
+        $this->assertCount(2, $this->keyedStripeCalls);
+    }
+
+    public function test_a_retry_whose_first_answer_was_never_recorded_sends_stripe_the_same_key(): void
+    {
+        $invoice = $this->owing();
+        $lost = $this->open($invoice, 'same-visit');
+        // Stripe made the intent, and the row that records it did not commit.
+        ClientInvoicePayment::query()->whereKey($lost['payment']->id)->delete();
+
+        $this->open($invoice, 'same-visit');
+
+        [$first, $second] = array_column($this->keyedStripeCalls, 'idempotency_key');
+        $this->assertNotNull($first);
+        $this->assertSame($first, $second);
+    }
+
     /** @return array<string, array{0: string, 1: string|null}> */
     public static function notWaitingForThisForm(): array
     {

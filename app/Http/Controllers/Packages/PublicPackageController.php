@@ -41,6 +41,9 @@ final class PublicPackageController extends Controller
 
     public const PER_ADDRESS_PER_MINUTE = 5;
 
+    /** For one package, well under its ceiling, so one address cannot fill the package's hour. */
+    public const PER_ADDRESS_AND_PACKAGE_PER_HOUR = 10;
+
     public const PER_PACKAGE_PER_HOUR = 30;
 
     public function __construct(
@@ -102,6 +105,7 @@ final class PublicPackageController extends Controller
         $refused = $this->filledHoneypot($request)
             || $note === null
             || ! $this->withinRate("package-requests|{$address}", self::PER_ADDRESS_PER_MINUTE, 60)
+            || ! $this->withinRate("package-requests|{$address}|package:{$package->id}", self::PER_ADDRESS_AND_PACKAGE_PER_HOUR, 3600)
             || ! $this->withinRate("package-requests|package:{$package->id}", self::PER_PACKAGE_PER_HOUR, 3600);
         if ($refused) {
             throw ServicePackageRefused::because(PackageRefusal::RequestRefused);

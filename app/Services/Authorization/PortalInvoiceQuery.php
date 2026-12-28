@@ -42,6 +42,19 @@ final class PortalInvoiceQuery
     }
 
     /**
+     * Whether the portal grants this one invoice to the viewer as a client: the
+     * same decision the portal's own pages read through, except that a
+     * manager's preview is not a grant. It is the rule for acting as the
+     * client, such as paying.
+     */
+    public function grants(ClientInvoice $invoice, ?User $viewer): bool
+    {
+        return $this->visible($invoice->workspace_id, $viewer?->id, false)
+            ->whereKey($invoice->id)
+            ->exists();
+    }
+
+    /**
      * Correlate an outer recipient users query with this invoice's strict
      * portal grants. Composed with whereExists, this checks every recipient in
      * one query and never admits a workspace manager through preview access.

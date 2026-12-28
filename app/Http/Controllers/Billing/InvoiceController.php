@@ -97,7 +97,9 @@ class InvoiceController extends Controller
         $result = $service->create(
             $clientInvoice,
             $workspace,
-            $data['payment_method_id'] ?? null,
+            // The client chooses how to pay in Stripe's own form, so this
+            // route takes no payment method from the request.
+            null,
             $idempotencyKey,
         );
 
@@ -159,10 +161,10 @@ class InvoiceController extends Controller
      * conflating them let anyone who could open an invoice reserve its balance
      * with an intent nobody asked for.
      *
-     * So: a portal user of the company, admitted by the same visibility and
-     * status rules the portal itself applies. Internal staff are refused -
-     * an operator recording a payment has other routes, and none of them
-     * should be a side effect of being able to look.
+     * So: a portal user of the company, admitted by the same visibility,
+     * status and project rules the portal itself applies. Internal staff are
+     * refused - an operator recording a payment has other routes, and none of
+     * them should be a side effect of being able to look.
      */
     private function authorizeInvoicePayment(Request $request, Workspace $workspace, ClientInvoice $invoice): void
     {
@@ -177,6 +179,9 @@ class InvoiceController extends Controller
                 && $invoice->clientCompany?->portalUsers()->whereKey($user->id)->exists() === true,
             403,
         );
+        // An invoice the portal withholds from this contact is not found here
+        // either, as it is when they open it.
+        abort_unless($this->portalInvoices->grants($invoice, $user), 404);
     }
 
     /**

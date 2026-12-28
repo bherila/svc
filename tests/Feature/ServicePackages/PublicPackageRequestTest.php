@@ -128,6 +128,39 @@ final class PublicPackageRequestTest extends TestCase
         $this->assertSame(PublicPackageController::PER_ADDRESS_PER_MINUTE, ServicePackageRequest::query()->count());
     }
 
+    /** One address has an hourly share of a package's ceiling, and the rest stays for other visitors. */
+    #[Requirement('PUB-5')]
+    public function test_one_address_uses_only_its_share_of_a_packages_hour(): void
+    {
+        $generic = ['message' => PackageRefusal::RequestRefused->message(), 'code' => PackageRefusal::RequestRefused->value];
+        $token = $this->formToken();
+        $send = fn (string $address, string $visitor) => $this->withServerVariables(['REMOTE_ADDR' => $address])
+            ->postJson($this->url, $this->form($token, ['email' => "{$visitor}@example.com"]));
+
+        for ($i = 0; $i < PublicPackageController::PER_ADDRESS_AND_PACKAGE_PER_HOUR; $i++) {
+            // One a minute, so the limit by the minute never applies.
+            $this->travel(1)->minutes();
+            $send('192.0.2.10', "visitor{$i}")->assertCreated();
+        }
+        $this->travel(1)->minutes();
+        for ($i = 0; $i < 4; $i++) {
+            $send('192.0.2.10', "over{$i}")->assertStatus(422)->assertExactJson($generic);
+        }
+
+        // Refused attempts took nothing from the package: what is left of its
+        // ceiling is still there for other addresses, each with its own share.
+        $left = PublicPackageController::PER_PACKAGE_PER_HOUR - PublicPackageController::PER_ADDRESS_AND_PACKAGE_PER_HOUR;
+        for ($i = 0; $i < $left; $i++) {
+            $send('198.51.100.'.($i + 1), "other{$i}")->assertCreated();
+        }
+        $send('203.0.113.1', 'past.the.ceiling')->assertStatus(422)->assertExactJson($generic);
+        $this->assertSame(PublicPackageController::PER_PACKAGE_PER_HOUR, ServicePackageRequest::query()->count());
+
+        // The hour ends and the first address may write again.
+        $this->travel(1)->hours();
+        $send('192.0.2.10', 'an.hour.later')->assertCreated();
+    }
+
     /**
      * A version published while the visitor fills the form: a question added
      * since, or one removed, is never put to them as a field error they cannot

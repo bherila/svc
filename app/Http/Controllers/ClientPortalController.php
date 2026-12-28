@@ -148,7 +148,7 @@ class ClientPortalController extends Controller
             // finished values or null (Stripe's intent route, Square's hosted
             // page). A linked invoice is collected in Square (#438): its page
             // address comes only from Square's data.
-            'payment' => $payments->for($workspace, $invoice),
+            'payment' => $payments->for($workspace, $invoice, $this->viewer($request)),
             // Autopay (#636), as the client reads it: what will happen, what
             // did, and where to manage it. Null when autopay plays no part.
             'autopay' => $this->autopayFor($workspace, $clientCompany, $invoice),

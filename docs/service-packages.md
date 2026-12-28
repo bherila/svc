@@ -189,8 +189,9 @@ company with `access_scope = company`.
 - **PUB-4** Submitting the request form writes one request row and nothing
   else: no company, user, invitation, agreement or invoice.
 - **PUB-5** The form refuses a filled honeypot or a submission faster than
-  the minimum fill time, without saying which. It is throttled per IP and per
-  package, and capped at a set number of open requests per email address.
+  the minimum fill time, without saying which. It is throttled per IP (5 a
+  minute, and 10 an hour for one package) and per package (30 an hour), and
+  capped at a set number of open requests per email address.
 - **PUB-6** Visitor-supplied text is stored as written, rendered escaped, and
   marked untrusted wherever an agent can read it.
 - **PUB-7** Public pages load no third-party script, font or image, and the

@@ -149,6 +149,24 @@ class InvoicePaymentOptionsTest extends TestCase
         }
     }
 
+    /** The intent route refuses staff, so a manager's preview offers no card form. */
+    public function test_a_manager_previewing_the_portal_is_not_offered_the_intent_route(): void
+    {
+        $this->stripe('environment');
+        $url = $this->owing();
+        $owner = User::factory()->create();
+        $this->workspace->memberships()->create(['user_id' => $owner->id, 'role' => 'owner']);
+        $home = route('portal.show', $this->company, absolute: false);
+
+        $this->actingAs($owner)->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page->where('payment', ['stripe' => null, 'square' => null]));
+        $this->actingAs($owner)->get($home)->assertOk()->assertInertia(fn (Assert $page) => $page->where('pay', ['href' => null, 'invoice_href' => $url]));
+
+        // The same manager who is also this client's contact pays as the client.
+        $this->company->portalUsers()->attach($owner->id, ['workspace_id' => $this->workspace->id]);
+        $this->actingAs($owner)->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page->where('payment.stripe.publishable_key', 'pk_test_synthetic'));
+        $this->actingAs($owner)->get($home)->assertOk()->assertInertia(fn (Assert $page) => $page->where('pay.href', $url.'#pay'));
+    }
+
     public function test_a_client_page_carries_no_workspace_internal_field(): void
     {
         $this->stripe('environment');
