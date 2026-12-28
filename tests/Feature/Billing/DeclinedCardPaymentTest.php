@@ -17,6 +17,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Response;
 use Tests\Concerns\BuildsGoldenInvoices;
 use Tests\Concerns\FakesStripeKeys;
@@ -173,6 +174,41 @@ final class DeclinedCardPaymentTest extends TestCase
 
         $this->assertSame([], $this->stripeCalls());
         $this->assertSame(['failed', 'requires_payment_method'], [$payment->fresh()->status, $this->intents[$intent]['status']]);
+    }
+
+    /** @param array<string, mixed> $change */
+    #[DataProvider('requestsThatAreRefused')]
+    public function test_a_request_that_is_refused_leaves_the_clients_card_form_open(string $act, array $change, int $status): void
+    {
+        [$invoice, $payment, $intent] = $this->declined();
+        $this->actingAsMcp($this->member, self::SCOPES);
+        $this->keyedStripeCalls = [];
+        $base = "/api/v1/workspaces/{$this->workspace->public_id}";
+        $sent = ['expected_version' => AgentApiVersion::for($invoice), 'confirm' => true];
+        $sent += $act === 'payments'
+            ? ['invoice_id' => $invoice->public_id, 'amount' => 10_000, 'currency' => 'USD', 'method' => 'bank_transfer']
+            : ['reason' => 'Synthetic reason.'];
+
+        $this->postJson($act === 'payments' ? "{$base}/payments" : "{$base}/invoices/{$invoice->public_id}/{$act}", [...$sent, ...$change], ['Idempotency-Key' => 'synthetic-refused'])
+            ->assertStatus($status);
+
+        $this->assertSame([], $this->stripeCalls());
+        $this->assertSame(['failed', 'requires_payment_method'], [$payment->fresh()->status, $this->intents[$intent]['status']]);
+        $this->assertSame('issued', $invoice->fresh()->status);
+    }
+
+    /** @return iterable<string, array{0: string, 1: array<string, mixed>, 2: int}> */
+    public static function requestsThatAreRefused(): iterable
+    {
+        foreach (['void', 'reopen', 'payments'] as $act) {
+            yield "{$act}, unconfirmed" => [$act, ['confirm' => false], 422];
+            yield "{$act}, out of date" => [$act, ['expected_version' => str_repeat('0', 64)], 409];
+        }
+        yield 'void, no reason' => ['void', ['reason' => ''], 422];
+        yield 'reopen, no reason' => ['reopen', ['reason' => ''], 422];
+        yield 'payments, no method' => ['payments', ['method' => ''], 422];
+        yield 'payments, another currency' => ['payments', ['currency' => 'EUR'], 422];
+        yield 'payments, more than is owed' => ['payments', ['amount' => 10_001], 422];
     }
 
     public function test_a_reopen_closes_the_declined_payment_first_or_refuses(): void

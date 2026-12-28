@@ -183,7 +183,8 @@ claim or a payment is answered 409 and reads again.
 - **A declined card payment** is closed first. Void, reopen, `payments.record`, a new
   card form and an autopay run each ask Stripe to cancel the declined PaymentIntent
   (before their own transaction; never under a row lock), then record the payment as
-  `canceled` and carry on. They refuse only when Stripe says the payment is being
+  `canceled` and carry on. A void, reopen or `payments.record` that is unconfirmed,
+  malformed or out of date closes nothing. They refuse only when Stripe says the payment is being
   collected, will not cancel it, or cannot be reached; the refusal says to try again in
   a few minutes and, failing that, to cancel the PaymentIntent in the Stripe dashboard.
   A client who still has the old form open and submits it after that sees Stripe's
