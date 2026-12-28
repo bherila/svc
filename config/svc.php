@@ -103,7 +103,7 @@ return [
     // signed URLs; SVC only signs and records. Off by default, and unreachable while
     // `client_requests.enabled` is off as well. `store` picks the DirectTransferStore:
     // `local` serves signed URLs from SVC itself (local development, CI); `s3` presigns
-    // against an S3-compatible bucket (R2, Garage) and needs league/flysystem-aws-s3-v3.
+    // against an S3-compatible bucket (R2, Garage): docs/runbooks/request-file-storage.md.
     'request_files' => [
         'enabled' => (bool) env('SVC_REQUEST_FILES_ENABLED', false),
         'disk' => env('SVC_REQUEST_FILES_DISK', 'svc_request_files'),

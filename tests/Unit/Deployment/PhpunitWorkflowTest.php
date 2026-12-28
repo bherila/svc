@@ -34,7 +34,7 @@ final class PhpunitWorkflowTest extends TestCase
     public function test_existing_required_check_names_gate_all_their_dependencies(): void
     {
         $jobs = $this->jobs();
-        $this->assertSame(['checks', 'sqlite', 'mariadb', 'mcp-smoke', 'layout-gate', 'clean-install', 'dependency-audit'], $jobs['ci']['needs']);
+        $this->assertSame(['checks', 'sqlite', 'mariadb', 'object-storage', 'mcp-smoke', 'layout-gate', 'clean-install', 'dependency-audit'], $jobs['ci']['needs']);
         $this->assertSame('Tests on MariaDB', $jobs['mariadb']['name']);
         $this->assertSame(['mariadb-tests'], $jobs['mariadb']['needs']);
         foreach (['ci', 'mariadb'] as $gate) {
@@ -45,6 +45,22 @@ final class PhpunitWorkflowTest extends TestCase
         }
         $this->assertContains('ci', $jobs['deploy']['needs']);
         $this->assertStringContainsString("needs.ci.result == 'success'", $jobs['deploy']['if']);
+    }
+
+    public function test_the_object_storage_suite_runs_only_against_the_disposable_server(): void
+    {
+        $job = $this->jobs()['object-storage'];
+        $this->assertSame([], $job['needs'] ?? []);
+        $this->assertArrayNotHasKey('if', $job);
+        $this->assertArrayNotHasKey('continue-on-error', $job);
+        $this->assertStringNotContainsString('secrets.', json_encode($job, JSON_THROW_ON_ERROR));
+        $steps = array_column($job['steps'], null, 'name');
+        $this->assertMatchesRegularExpression('/\Adxflrs\/garage:v[0-9.]+@sha256:[0-9a-f]{64}\z/', $steps['Start a disposable Garage']['env']['GARAGE_IMAGE']);
+        $this->assertStringContainsString('--configuration=phpunit.object-storage.xml --fail-on-skipped', $steps['Run the object storage suite']['run']);
+
+        $root = dirname(__DIR__, 3);
+        $this->assertStringNotContainsString('ObjectStorage', (string) file_get_contents($root.'/phpunit.xml'));
+        $this->assertStringContainsString('<directory>tests/ObjectStorage</directory>', (string) file_get_contents($root.'/phpunit.object-storage.xml'));
     }
 
     public function test_universal_gates_do_not_require_pull_request_only_jobs(): void

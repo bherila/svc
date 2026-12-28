@@ -673,6 +673,46 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+  # Request files straight to an S3-compatible bucket: the same store contract the local
+  # store meets in the suite, and the upload protocol end to end, against a disposable
+  # Garage in this runner. Its keys are made here and die with it; no real bucket is reached.
+  object-storage:
+    name: Request files on S3-compatible storage
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: '8.5'
+          tools: composer:v2
+          coverage: none
+
+      - name: Cache Composer downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('composer.lock') }}
+
+      - name: Install Composer dependencies
+        run: |
+          composer install --no-interaction
+          test -f .env || cp .env.example .env
+
+      - name: Start a disposable Garage
+        env:
+          GARAGE_IMAGE: dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013
+        run: bash scripts/ci/start-garage.sh
+
+      - name: Run the object storage suite
+        run: php -d memory_limit=1G artisan test --configuration=phpunit.object-storage.xml --fail-on-skipped
+
   mcp-smoke:
     name: MCP SDK streamable HTTP smoke
     runs-on: ubuntu-24.04-arm
@@ -927,7 +967,7 @@ jobs:
         run: bash scripts/ci/require-success.sh
 
   ci:
-    needs: [checks, sqlite, mariadb, mcp-smoke, layout-gate, clean-install, dependency-audit]
+    needs: [checks, sqlite, mariadb, object-storage, mcp-smoke, layout-gate, clean-install, dependency-audit]
     if: ${{ always() }}
     runs-on: ubuntu-24.04-arm
     steps:
