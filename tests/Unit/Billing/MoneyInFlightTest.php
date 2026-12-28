@@ -69,18 +69,32 @@ final class MoneyInFlightTest extends TestCase
     {
         $payments = [
             (object) ['public_id' => 'a', 'status' => 'pending', 'provider' => null, 'provider_payment_identifier' => null],
+            (object) ['public_id' => 'a2', 'status' => 'pending', 'provider' => 'square', 'provider_payment_identifier' => 'sq_synthetic_pending'],
             (object) ['public_id' => 'b', 'status' => 'failed', 'provider' => 'stripe', 'provider_payment_identifier' => 'pi_synthetic_declined'],
             (object) ['public_id' => 'c', 'status' => 'failed', 'provider' => 'square', 'provider_payment_identifier' => 'sq_synthetic'],
             (object) ['public_id' => 'd', 'status' => 'Pending', 'provider' => null, 'provider_payment_identifier' => null],
+            (object) ['public_id' => 'd2', 'status' => 'settled', 'provider' => null, 'provider_payment_identifier' => null],
             (object) ['public_id' => 'e', 'status' => 'succeeded', 'provider' => 'stripe', 'provider_payment_identifier' => 'pi_synthetic_autopay'],
         ];
 
         $inFlight = MoneyInFlight::from($payments, AutopayAttemptState::Submitted, false, 'pi_synthetic_autopay');
 
-        $this->assertSame([false, 1, 1, 1, 3, true], [$inFlight->autopayCharge, $inFlight->pendingPayments, $inFlight->retryableStripePayments, $inFlight->unreadablePayments, $inFlight->payments(), $inFlight->any()]);
+        $this->assertSame([false, 2, 1, 2, 5, true], [$inFlight->autopayCharge, $inFlight->pendingPayments, $inFlight->retryableStripePayments, $inFlight->unreadablePayments, $inFlight->payments(), $inFlight->any()]);
         $this->assertSame(['public_id' => 'd', 'status' => 'Pending'], $inFlight->unreadablePayment);
         $this->assertTrue(MoneyInFlight::from($payments, AutopayAttemptState::Submitted, false, 'pi_synthetic_other')->autopayCharge);
         $this->assertFalse(MoneyInFlight::from([], null, false, null)->any());
+    }
+
+    public function test_only_stripes_own_payment_settles_the_attempt(): void
+    {
+        $elsewhere = (object) ['public_id' => 'a', 'status' => 'succeeded', 'provider' => 'square', 'provider_payment_identifier' => 'pi_synthetic_autopay'];
+
+        $this->assertTrue(MoneyInFlight::from([$elsewhere], AutopayAttemptState::Submitted, false, 'pi_synthetic_autopay')->autopayCharge);
+    }
+
+    public function test_an_unreadable_payment_is_named_in_text_whatever_its_columns_hold(): void
+    {
+        $this->assertSame(['public_id' => '7', 'status' => ''], MoneyInFlight::from([(object) ['public_id' => 7, 'status' => null]], null, false, null)->unreadablePayment);
     }
 
     public function test_a_refusal_says_what_is_stopped_and_what_to_do_next(): void
@@ -90,6 +104,11 @@ final class MoneyInFlightTest extends TestCase
             .'If autopay shows the charge as held for review, check the Stripe dashboard and close it out (invoices.autopay.resolve) first.',
             MoneyInFlight::autopayRefusal('INV-1', 'it cannot be voided yet'),
         );
-        $this->assertStringContainsString('cancel that PaymentIntent in the Stripe dashboard, then retry', MoneyInFlight::retryableRefusal('INV-1', 'it cannot be voided yet'));
+        $this->assertSame(
+            'A declined card payment on invoice INV-1 is still open at Stripe and could not be closed, so it cannot be voided yet: '
+            .'Stripe says it may still complete, or could not be reached. Try again in a few minutes. '
+            .'If it keeps being refused, cancel that PaymentIntent in the Stripe dashboard, then retry.',
+            MoneyInFlight::retryableRefusal('INV-1', 'it cannot be voided yet'),
+        );
     }
 }
