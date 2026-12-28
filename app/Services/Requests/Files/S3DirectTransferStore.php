@@ -159,6 +159,7 @@ final class S3DirectTransferStore implements DirectTransferStore
             // Storage answers a page of at most 1,000, in ascending part order.
             foreach ($this->client->getPaginator('ListParts', ['Bucket' => $this->bucket, 'Key' => $key, 'UploadId' => $uploadId]) as $page) {
                 foreach ($page['Parts'] ?? [] as $part) {
+                    // @infection-ignore-all Equivalent: UploadedPart's typed constructor makes the same conversions; the casts tell static analysis.
                     $parts[] = new UploadedPart((int) $part['PartNumber'], (string) $part['ETag'], (int) $part['Size']);
                 }
             }
@@ -228,8 +229,10 @@ final class S3DirectTransferStore implements DirectTransferStore
             throw $missing;
         }
         $etag = $object['ETag'] ?? null;
+        // @infection-ignore-all Equivalent: ObjectFacts' typed constructor makes the same conversion; the cast tells static analysis.
+        $bytes = (int) $object['ContentLength'];
 
-        return new ObjectFacts((int) $object['ContentLength'], is_string($etag) && $etag !== '' ? $etag : null);
+        return new ObjectFacts($bytes, is_string($etag) && $etag !== '' ? $etag : null);
     }
 
     public function delete(string $key): void
@@ -244,6 +247,7 @@ final class S3DirectTransferStore implements DirectTransferStore
     {
         $command = $this->client->getCommand($operation, ['Bucket' => $this->bucket, ...$parameters]);
 
+        // @infection-ignore-all Equivalent: the string return type converts the URI all the same.
         return (string) $this->client->createPresignedRequest($command, $expires)->getUri();
     }
 
