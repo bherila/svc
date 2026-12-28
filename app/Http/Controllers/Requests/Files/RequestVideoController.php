@@ -7,7 +7,6 @@ use App\Models\ClientRequest;
 use App\Models\ClientRequestFile;
 use App\Models\User;
 use App\Models\Workspace;
-use App\Services\Requests\ClientRequestVisibility;
 use App\Services\Requests\Files\RequestFileAccess;
 use App\Services\Requests\Files\RequestFileAudience;
 use App\Services\Requests\Files\RequestFileDoor;
@@ -35,24 +34,17 @@ final class RequestVideoController
 
     public function __construct(
         private readonly RequestFileAccess $access,
-        private readonly ClientRequestVisibility $visibility,
         private readonly SharedRequests $shared,
     ) {}
 
     public function operator(Request $http, Workspace $workspace, ClientCompany $clientCompany, ClientRequest $clientRequest, string $file, ?string $path = null): Response
     {
-        $user = $this->viewer($http);
-        abort_unless($this->visibility->operates($user, $workspace, $clientCompany), 404);
-
-        return $this->answer($user, new RequestFileDoor($clientRequest, RequestFileAudience::Operator), $file, $path);
+        return $this->answer($this->viewer($http), new RequestFileDoor($clientRequest, RequestFileAudience::Operator), $file, $path);
     }
 
     public function portal(Request $http, ClientCompany $clientCompany, ClientRequest $clientRequest, string $file, ?string $path = null): Response
     {
-        $user = $this->viewer($http);
-        abort_unless($this->visibility->portalMembership($user, $clientCompany) !== null, 404);
-
-        return $this->answer($user, new RequestFileDoor($clientRequest, RequestFileAudience::Portal), $file, $path);
+        return $this->answer($this->viewer($http), new RequestFileDoor($clientRequest, RequestFileAudience::Portal), $file, $path);
     }
 
     public function subcontractor(Request $http, Workspace $workspace, string $sharedProject, string $clientRequest, string $file, ?string $path = null): Response
@@ -75,7 +67,8 @@ final class RequestVideoController
 
     private function answer(User $user, RequestFileDoor $door, string $fileId, ?string $path): Response
     {
-        // The request itself, whichever door named it: the file query below is scoped to the request alone.
+        // The one decision about the person, on their relationship to the client. The binding has only tied
+        // the workspace, client and request in the address together, and the file query is scoped to the request.
         $this->access->assertCanView($user, $door->request, $door->audience);
         $file = $this->access->visibleFiles($door->request, $door->audience)
             ->where('client_request_files.state', ClientRequestFile::STATE_AVAILABLE)

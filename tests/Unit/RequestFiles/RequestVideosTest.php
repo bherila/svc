@@ -5,6 +5,7 @@ namespace Tests\Unit\RequestFiles;
 use App\Console\Commands\Requests\CheckVideosCommand;
 use App\Http\Controllers\Requests\Files\RequestVideoController;
 use App\Models\ClientCompany;
+use App\Models\ClientProject;
 use App\Models\ClientRequest;
 use App\Models\ClientRequestComment;
 use App\Models\ClientRequestFile;
@@ -299,6 +300,26 @@ final class RequestVideosTest extends TestCase
         }
         // An identifier reads the same in either case.
         $this->visit($this->contact, str_replace($this->video->public_id, strtoupper($this->video->public_id), $this->url()))->assertJsonPath('data.state', 'ready');
+    }
+
+    public function test_belonging_to_the_workspace_or_the_client_is_not_enough_without_the_request(): void
+    {
+        $this->mapVideo($this->video);
+        app(RequestVideos::class)->state($this->video);
+        $project = ClientProject::query()->where('client_company_id', $this->company->id)->sole();
+        $without = $this->requestMember($this->workspace, null, suffix: 'without');
+        $on = $this->requestMember($this->workspace, $project, suffix: 'on');
+        $narrowed = $this->requestContact($this->company, 'narrowed', $project);
+
+        foreach ([null, 'master.m3u8', '360p/seg_a_00000.m4s'] as $path) {
+            // A member of the team who does not work for this client, and one who does.
+            $this->visit($without, $this->url($path, RequestFileAudience::Operator))->assertNotFound();
+            self::assertContains($this->visit($on, $this->url($path, RequestFileAudience::Operator))->status(), [200, 302]);
+            // A contact who sees one project only, which this request is not on.
+            $this->visit($narrowed, $this->url($path))->assertNotFound();
+            // The team's owner, at the client's address.
+            $this->visit($this->owner, $this->url($path))->assertNotFound();
+        }
     }
 
     public function test_a_signed_out_visitor_is_sent_to_sign_in(): void
