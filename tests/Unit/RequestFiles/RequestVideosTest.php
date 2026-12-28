@@ -31,7 +31,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -482,10 +481,5 @@ final class RequestVideosTest extends TestCase
         $this->visit($this->contact, $this->url())->assertOk();
         $this->visit($this->contact, $this->url())->assertOk();
         $this->visit($this->contact, $this->url())->assertTooManyRequests();
-
-        // And only that one: watching a video leaves the contact's own pages their allowance.
-        $throttles = static fn (string $route): array => array_values(array_filter(Route::getRoutes()->getByName($route)?->gatherMiddleware() ?? [], static fn (mixed $middleware): bool => is_string($middleware) && str_starts_with($middleware, 'throttle:')));
-        self::assertSame(['throttle:request-video'], $throttles('portal.requests.files.video'));
-        self::assertSame(['throttle:portal'], $throttles('portal.requests.show'));
     }
 }

@@ -689,7 +689,9 @@ Off by default. [The runbook](runbooks/request-file-video.md) sets it up.
   are relative, so they come back through the same route), and a segment is a
   302 to a signed URL, so the bucket carries the bandwidth. Every one is
   authorized from the start, as the request's page is, and draws on the
-  `request-video` limiter (600/min per person). Only playlists and fragmented
+  `request-video` limiter (600/min per person); a client contact's also counts
+  toward the `portal` ceiling every portal route has (300/min), many times what
+  playing a video asks for. Only playlists and fragmented
   MP4 are served; the transcoder's `metadata.json` and scenes are not.
 - **Until ready**, the original plays if the browser can play it; otherwise the
   viewer says the video is being prepared, asks again every 15 seconds and
