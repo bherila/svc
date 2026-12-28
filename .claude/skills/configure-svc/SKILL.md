@@ -39,7 +39,9 @@ grep -oE '^SVC_[A-Z0-9_]*=' .env | sort
   it. The running release has its own `.env`. A change takes effect at the next deploy; to apply it
   now, make the same edit in both files and rebuild the running release's configuration cache with
   the deployment's PHP: `php artisan config:cache`. Changing only the release's `.env` is undone by
-  the next deploy. Keep the file's mode at 0600, or the next deploy refuses it.
+  the next deploy. Keep the file's mode at 0600, or the next deploy refuses it. Do not edit while a
+  deploy is running: it may already have copied the old file, and its release would then go live with
+  the old value. Wait for it, and check the setting on the release that serves the site afterwards.
 - `AGENT_API_OAUTH_SERVER_ENABLED` must stay in `deployment.env` exactly once and on, or deploys are
   refused.
 - Nothing runs a queue worker, and none is needed. The scheduler (`schedule:run`, every minute) must
@@ -102,8 +104,21 @@ curl -s -o /dev/null -D - -X OPTIONS "$ENDPOINT/$BUCKET/probe" \
 ```
 
 It must answer 200 or 204 and allow that origin, the method and `content-type`. For the output
-bucket ask for `GET` and `range`. With another origin it must be refused. Then open
-`$ENDPOINT/$BUCKET/` with no credentials: anything but a refusal means the bucket is public.
+bucket ask for `GET` and `range`. With another origin it must be refused.
+
+Then check that both buckets are private. A bucket that refuses to list its files can still hand one
+to anybody who has its address, so ask for a real object. Have the user put a disposable file in the
+bucket, then ask for it, and for the list, with no credentials:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' "$ENDPOINT/$BUCKET/privacy-check.txt"
+curl -s -o /dev/null -w '%{http_code}\n' "$ENDPOINT/$BUCKET/"
+```
+
+Both must be refused (401 or 403; a 404 proves nothing, because the file may be missing). Also have
+the user confirm in the provider's own settings that the bucket has no public address, custom domain
+or website: those are separate from `$ENDPOINT` and this request does not see them. Do not switch
+files or video on until all of this holds, and have the user delete the file afterwards.
 
 ### When something is wrong
 
