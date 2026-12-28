@@ -221,14 +221,14 @@ actually matters, the client, never appears in it.
 Approval belongs to whoever **pays** for the time. Review belongs to whoever
 the payer asks to vouch for it.
 
-### Worked example: vetvet
+### Worked example: Acme
 
-- **Herila (the fCTO)** has an agreement with vetvet: a monthly retainer with
-  carry-forward. Vetvet pays Herila, so **vetvet approves Herila's hours**.
-- **Other Eng** is a separate business with **its own agreement with vetvet**,
-  at its own rate. Herila introduced them. Vetvet pays Other Eng directly, and
+- **Herila (the fCTO)** has an agreement with Acme: a monthly retainer with
+  carry-forward. Acme pays Herila, so **Acme approves Herila's hours**.
+- **Other Eng** is a separate business with **its own agreement with Acme**,
+  at its own rate. Herila introduced them. Acme pays Other Eng directly, and
   before it does, it asks Herila to check Other Eng's hours. So **Herila
-  reviews and vetvet approves**.
+  reviews and Acme approves**.
 - Herila and Other Eng work in **one project**: they share tasks, hand work to
   each other, and comment in the same threads.
 - Every person signs in through the same identity provider (configured per
@@ -237,9 +237,9 @@ the payer asks to vouch for it.
 
 | Time | Stored in | Reviewed by | Approved by | Billed by |
 | --- | --- | --- | --- | --- |
-| Herila's own | Herila's workspace | (none) | vetvet, in the portal or by paying | Herila's invoice |
-| A sub Herila pays and re-bills (`FlatHourly`, `Retainer`) | Herila's workspace | (none) | Herila, then vetvet through Herila's invoice | Herila's invoice |
-| Other Eng's | Other Eng's workspace | Herila, through a reviewer grant | vetvet, in the portal | Other Eng, outside SVC or in its own SVC workspace |
+| Herila's own | Herila's workspace | (none) | Acme, in the portal or by paying | Herila's invoice |
+| A sub Herila pays and re-bills (`FlatHourly`, `Retainer`) | Herila's workspace | (none) | Herila, then Acme through Herila's invoice | Herila's invoice |
+| Other Eng's | Other Eng's workspace | Herila, through a reviewer grant | Acme, in the portal | Other Eng, outside SVC or in its own SVC workspace |
 
 ### 7a. Workspaces own money, and shared projects hold the collaboration
 
@@ -265,7 +265,7 @@ A **shared project** is the collaboration space: tasks, comments, files.
   rates. A time entry can name a shared task, but the host can never read the
   entry's rate or amount.
 - Every client is still a `ClientCompany` in each workspace that bills it.
-  "vetvet" exists once in Herila's workspace and once in Other Eng's. Nothing
+  "Acme" exists once in Herila's workspace and once in Other Eng's. Nothing
   links the two rows. The person is the link (7c).
 
 The UI keeps the word **workspace**. It means "your business". A shared project
@@ -301,7 +301,7 @@ is where several workspaces meet.
   `disputed`. A disputed entry on an issued invoice goes through the existing
   correction flow. It never edits the issued document.
 
-Approval and invoicing are independent: Herila bills on schedule, and vetvet
+Approval and invoicing are independent: Herila bills on schedule, and Acme
 approves whenever it gets to it. Mappings over `InvoiceStatus` and the new
 states are exhaustive `match` expressions. A person can never review or approve
 their own entry. The server refuses it whatever their role.
@@ -573,11 +573,11 @@ Not built yet, for a follow-up:
    and issuing a draft that still charges one is refused.
 2. Settle: the migration, the service, REST, MCP, the screens, help and docs.
 
-### 7c. Vetvet's "To approve" (hours and expenses)
+### 7c. Acme's "To approve" (hours and expenses)
 
 One queue in the portal for each client contact. It is built from **that
 user's** portal memberships across every workspace, so it covers both Herila's
-and Other Eng's hours without any link between the two vetvet records.
+and Other Eng's hours without any link between the two Acme records.
 
     Hours to approve, October 2026
 
@@ -593,7 +593,7 @@ and Other Eng's hours without any link between the two vetvet records.
   granted per contact. Not every contact who can see invoices can approve
   hours.
 - Rates and amounts for Other Eng never appear here unless Other Eng invoices
-  through SVC. Vetvet approves hours.
+  through SVC. Acme approves hours.
 
 ### 7d. Herila's reviewer view
 
