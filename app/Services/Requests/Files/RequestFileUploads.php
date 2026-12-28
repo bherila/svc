@@ -8,6 +8,8 @@ use App\Models\ClientRequestFile;
 use App\Models\ClientRequestUploadBatch;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Requests\Files\Videos\RequestVideoFeature;
+use App\Services\Requests\Files\Videos\RequestVideoSources;
 use App\Services\SharedProjects\SharedProjectContext;
 use App\Support\Concurrency\Locks;
 use App\Support\WorkspaceClock;
@@ -117,7 +119,7 @@ final class RequestFileUploads
                     'display_name' => RelativePathNormalizer::basename($paths[$index]),
                     'media_type' => $declared->mediaType,
                     'bytes' => $declared->bytes,
-                    'object_key' => RequestFileKeys::mint($workspace->public_id, $locked->public_id),
+                    'object_key' => RequestFileKeys::mint($workspace->public_id, $locked->public_id, RequestVideoFeature::enabled() ? RequestVideoSources::extensionFor($declared->mediaType) : null),
                     'sha256' => $declared->sha256,
                     'state' => ClientRequestFile::STATE_PENDING,
                     'uploaded_by_user_id' => $actor->id,

@@ -28,6 +28,8 @@ use App\Services\Mcp\Context\McpPrincipalResolverInterface;
 use App\Services\Payments\WorkspacePaymentConnections;
 use App\Services\Requests\Files\DirectTransferStore;
 use App\Services\Requests\Files\RequestFileStores;
+use App\Services\Requests\Files\Videos\S3VideoRenditionStore;
+use App\Services\Requests\Files\Videos\VideoRenditionStore;
 use App\Support\AgentApi\AgentApiScopePresentation;
 use App\Support\AgentApi\AgentApiScopes;
 use App\Support\AgentApi\InternalApiDispatch;
@@ -86,6 +88,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(WorkspacePaymentConnections::class);
         // Where request files live: the local signed-URL store or an S3-compatible bucket (svc.request_files.store).
         $this->app->bind(DirectTransferStore::class, static fn (): DirectTransferStore => RequestFileStores::fromConfig());
+        // Where s3-hls-transcoder puts the streaming renditions of request videos.
+        $this->app->bind(VideoRenditionStore::class, static fn (): VideoRenditionStore => S3VideoRenditionStore::fromConfig());
         // Whether any workspace has its own Square connection is a database
         // question, so it is bound here and asked by the flags only when bound.
         $this->app->bind(AgentDeploymentFlags::SQUARE_CONNECTIONS_PROBE, fn ($app): Closure => static fn (): bool => $app->make(WorkspacePaymentConnections::class)->anyActive(PaymentProcessor::Square));

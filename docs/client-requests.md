@@ -493,8 +493,8 @@ uploaded HTML or SVG never renders on the bucket's origin.
 and checks it. In short:
 
 - **CORS** on the bucket for the app origin: `PUT`, `GET`, `HEAD`; allow
-  `Content-Type`; **expose `ETag`** (the browser needs it to complete a
-  multipart upload).
+  `content-type`, in lowercase; **expose `ETag`** (the browser needs it to
+  complete a multipart upload).
 - **Abort incomplete multipart uploads** after 7 days with a bucket lifecycle
   rule. SVC's own repair command aborts them either way.
 - Credentials scoped to the one bucket, read/write, no admin.
@@ -663,39 +663,56 @@ audio, and any `text/*` forced to `text/plain`. Everything else is a download.
 A browser-playable video plays straight from the bucket with HTTP ranges, so a
 3 GB MP4 seeks without SVC carrying a byte.
 
-**Optional: adaptive video through s3-hls-transcoder.** When configured
-(`SVC_REQUEST_VIDEO_HLS_ENABLED` plus a destination bucket), videos also get an
-HLS rendition, which plays smoothly on slow connections and covers what
-browsers cannot play directly (`.mov` from a phone, `.mkv`, `.avi`). The
-transcoder only reads the source bucket and writes its own destination
-bucket, so SVC integrates the same way Vora does (Vora's
-`docs/media/s3-hls-integration.md`):
+**Optional: streaming video through s3-hls-transcoder.** With
+`SVC_REQUEST_VIDEO_HLS_ENABLED` on, videos also get an HLS rendition, which
+plays smoothly on slow connections and covers what browsers cannot play
+directly (`.mov` from a phone, `.mkv`, `.avi`). The transcoder reads the
+request files bucket and writes its own; the two sides share only object names.
+Off by default. [The runbook](runbooks/request-file-video.md) sets it up.
 
-- **Source.** The transcoder's `SOURCE_PREFIX` is the request-files prefix.
-  It only picks up keys ending in a video extension, so a video's object key
-  gets a fixed extension derived from its validated media type
-  (`…/{file_uuid}.mp4`) — never from the client's filename.
-- **State.** Read `mappings/<key>.json` (ready) or `errors/<key>.json`
-  (failed) from the destination bucket; neither ⇒ processing. SVC caches the
-  `contentId` on the file row when it first sees a mapping. With no queue
-  worker, the read happens when the request page asks for a stream, plus a
-  scheduled sweep for files still processing.
-- **Playback stays private.** A proxy route authorizes like any file read,
-  returns playlists with every child URI rewritten back through itself, and
-  302-redirects segments to presigned destination-bucket URLs, so the bucket
-  carries the bandwidth and the bytes are never public. Throttled with its own
-  limiter; unlike Vora, no audit row per segment.
-- **Until ready**, the original plays directly if the browser can, otherwise
-  the viewer shows "Preparing video…" with a download link.
-- **Withdrawal.** Deleting a request file deletes its source object; the
-  transcoder's cleanup pass removes the output.
+- **Source.** The transcoder takes keys ending in a video extension, so while
+  video is on a video's key gets one from a fixed table of media types
+  (`RequestVideoSources`: `…/{uuid}.mov`), never from the client's filename.
+  `video/mp2t` is not in the table: browsers report it for every `.ts` file. A
+  video uploaded before the switch has no extension and stays as it is.
+- **State.** `RequestVideos` reads `mappings/<key>.json` (ready), then
+  `errors/<key>.json` (failed) from the output bucket; neither means processing.
+  A record counts only when its key, size and entity tag are the file's
+  (`TranscoderRecord`). The answer is kept on the row (`hls_root`,
+  `hls_failed_at`, `hls_checked_at`) without changing its version. There is no
+  queue worker: opening the video asks, at most every 15 seconds, and
+  `svc:requests:check-videos --apply` asks every ten minutes about videos up to
+  seven days old. An outage is reported and leaves the last answer.
+- **Playback stays private.** Each door has
+  `…/requests/{request}/files/{file}/video/{path?}`: with no path it answers
+  `{state, playlist_url}`, a playlist is served as it was written (its entries
+  are relative, so they come back through the same route), and a segment is a
+  302 to a signed URL, so the bucket carries the bandwidth. Every one is
+  authorized from the start, as the request's page is, and draws on the
+  `request-video` limiter (600/min per person); a client contact's also counts
+  toward the `portal` ceiling every portal route has (300/min), many times what
+  playing a video asks for. Only playlists and fragmented
+  MP4 are served; the transcoder's `metadata.json` and scenes are not.
+- **Until ready**, the original plays if the browser can play it; otherwise the
+  viewer says the video is being prepared, asks again every 15 seconds and
+  starts it by itself, unless the browser refuses to play without a click. An
+  original that will not play after all (a codec the browser lacks) waits the
+  same way. If SVC has not answered in a few seconds, the original plays. If it
+  failed or will not play, the original or the
+  download is what is left.
+- **Withdrawal.** Once a file is deleted, SVC refuses every further playlist and
+  segment. What a player has buffered, and a segment URL already signed (15
+  minutes), still play. The transcoder's cleanup removes the rendition after its
+  source is gone.
+- **The API does not list it.** `video_url` is on the pages' files only. An
+  agent downloads the original.
 
-**Player.** Reuse Vora's `HlsVideoPlayer` (hls.js, native HLS on Safari)
-rather than writing another. It is small and depends on React and hls.js plus
-one URL-safety helper, so it can move to a public package that both apps
-install. Vora's mapping and playlist-rewriting proxy (`HlsMappingService`,
-`streamHls`) could become a Laravel package beside `bherila/auth-laravel` the
-same way.
+**Player.** `HlsVideo`, after Vora's `HlsVideoPlayer`: hls.js (its light build,
+fetched when a stream opens, with no worker because the content policy refuses
+`blob:` scripts), and Safari's own HLS where there is no media source support.
+The content policy gains the output bucket's origin and `blob:` media while
+video is on, and is unchanged while it is off. A package both apps install is
+still open.
 
 ## Web UI
 
@@ -862,7 +879,7 @@ and fetching it lists the `requests` toolset (docs/mcp.md, "Client requests").
 - **Throttles** (`RouteThrottleCensusTest`): every request and request-file
   operation, browser or agent, is on the agent API and takes
   `RateLimits::AGENT_API_THROTTLE`; the local adapter's byte transfers keep
-  `request-transfers`. The writes that email people take `request-mail`
+  `request-transfers`, and streaming video takes `request-video`. The writes that email people take `request-mail`
   (`RateLimits::COSTLY`, 20/min per person) as well; an MCP tool runs the same
   route, so it draws on the same bucket.
 - **Bounds** (`ValidationBoundsCensusTest`): every array has `max:`;

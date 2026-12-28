@@ -1,6 +1,7 @@
 <?php
 
 use App\Services\Requests\Files\RequestFilesFeature;
+use App\Services\Requests\Files\Videos\RequestVideoFeature;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -84,6 +85,10 @@ Schedule::command('svc:agreements:terminate-scheduled --apply --page=200')->hour
 // nothing; then storage's stale staging is swept. Only while request files are on. In
 // process; no queue worker.
 Schedule::command('svc:requests:repair-uploads --apply --limit=500')->hourly()->when(static fn (): bool => RequestFilesFeature::enabled())->withoutOverlapping(30);
+// Request videos whose streaming rendition is not known yet: ask the transcoder's bucket
+// (docs/client-requests.md, "Previews and video"). Opening a video asks as well; this
+// finds them ready before anyone waits. Only while video is on. In process; no queue worker.
+Schedule::command('svc:requests:check-videos --apply --limit=200')->everyTenMinutes()->when(static fn (): bool => RequestVideoFeature::enabled())->withoutOverlapping(30);
 // Is each workspace's Stripe webhook endpoint subscribed to every event SVC needs?
 // One read of Stripe per connection, recorded for the Payments page; it changes
 // nothing at Stripe (the fix is a button an owner or admin presses). No queue.

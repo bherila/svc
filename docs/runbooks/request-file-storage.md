@@ -28,14 +28,16 @@ Replace the origin with SVC's own address:
     {
         "AllowedOrigins": ["https://svc.example.test"],
         "AllowedMethods": ["GET", "HEAD", "PUT"],
-        "AllowedHeaders": ["Content-Type"],
-        "ExposeHeaders": ["ETag"],
+        "AllowedHeaders": ["content-type"],
+        "ExposeHeaders": ["ETag", "Retry-After"],
         "MaxAgeSeconds": 3600
     }
 ]
 ```
 
-`ETag` must be exposed: the browser needs it to finish a large upload. On R2, paste this in the
+`ETag` must be exposed: the browser needs it to finish a large upload. Keep `content-type` in
+lowercase: Garage compares header names exactly, browsers send them in lowercase, and it refuses
+every upload otherwise. On R2, paste this in the
 bucket's CORS policy. On Garage, send the same rules with `aws s3api put-bucket-cors`, wrapped as
 `{"CORSRules": [...]}`.
 

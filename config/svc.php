@@ -120,6 +120,14 @@ return [
         'url_minutes' => 15,
     ],
 
+    // Streaming renditions of request videos, made by s3-hls-transcoder from the request
+    // files bucket into a bucket of its own (docs/runbooks/request-file-video.md). Off by
+    // default, and unreachable while request files are off. SVC only reads that bucket.
+    'request_videos' => [
+        'enabled' => (bool) env('SVC_REQUEST_VIDEO_HLS_ENABLED', false),
+        'disk' => 'svc_request_videos',
+    ],
+
     // Attempts per minute for the named limiters in App\Support\Http\RateLimits.
     // Unset (or not a positive number) keeps the generous default.
     'rate_limits' => [
@@ -131,6 +139,7 @@ return [
         'credentials' => env('SVC_RATE_LIMIT_CREDENTIALS'),
         'web-writes' => env('SVC_RATE_LIMIT_WEB_WRITES'),
         'request-transfers' => env('SVC_RATE_LIMIT_REQUEST_TRANSFERS'),
+        'request-video' => env('SVC_RATE_LIMIT_REQUEST_VIDEO'),
         'csp-reports' => env('SVC_RATE_LIMIT_CSP_REPORTS'),
         'payment-keys' => env('SVC_RATE_LIMIT_PAYMENT_KEYS'),
         'documents' => env('SVC_RATE_LIMIT_DOCUMENTS'),

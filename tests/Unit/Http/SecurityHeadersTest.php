@@ -202,6 +202,31 @@ final class SecurityHeadersTest extends TestCase
         $this->assertStringNotContainsString('media-src', (new SecurityHeaders)->contentSecurityPolicy('N0nce'));
     }
 
+    public function test_streaming_video_adds_its_bucket_and_blob_media_and_only_while_it_is_on(): void
+    {
+        $disk = ['driver' => 's3', 'endpoint' => 'https://account.r2.example.test', 'use_path_style_endpoint' => false];
+        config([
+            'svc.client_requests.enabled' => true, 'svc.request_files.enabled' => true, 'svc.request_files.store' => 's3', 'svc.request_files.disk' => 'svc_request_files',
+            'svc.request_videos' => ['enabled' => true, 'disk' => 'svc_request_videos'],
+            'filesystems.disks.svc_request_files' => [...$disk, 'bucket' => 'synthetic-files'],
+            'filesystems.disks.svc_request_videos' => [...$disk, 'bucket' => 'synthetic-videos'],
+        ]);
+        $files = 'https://synthetic-files.account.r2.example.test';
+        $videos = 'https://synthetic-videos.account.r2.example.test';
+
+        $policy = (new SecurityHeaders)->contentSecurityPolicy('N0nce');
+        $this->assertStringContainsString("; connect-src 'self' https://api.stripe.com {$files} {$videos}; ", $policy);
+        $this->assertStringContainsString("; media-src 'self' blob: {$files} {$videos}; ", $policy);
+        $this->assertStringContainsString("https://*.stripe.com {$files}; ", $policy, 'Pictures come from the files bucket alone.');
+
+        // One address for both buckets is listed once.
+        config(['filesystems.disks.svc_request_files.use_path_style_endpoint' => true, 'filesystems.disks.svc_request_videos.use_path_style_endpoint' => true]);
+        $this->assertStringContainsString("; media-src 'self' blob: https://account.r2.example.test; ", (new SecurityHeaders)->contentSecurityPolicy('N0nce'));
+
+        config(['svc.request_videos.enabled' => false]);
+        $this->assertStringContainsString("; media-src 'self' https://account.r2.example.test; ", (new SecurityHeaders)->contentSecurityPolicy('N0nce'));
+    }
+
     public function test_the_identity_provider_is_never_a_form_target(): void
     {
         foreach (['', 'not a url', 'ftp://identity.example.test', '//identity.example.test', 'https:///path'] as $bad) {

@@ -15,6 +15,7 @@ function file(relativePath: string, bytes: number): RequestFileItem {
         media_type: 'application/octet-stream',
         preview: null,
         uploaded_at: null,
+        video_url: null,
     };
 }
 

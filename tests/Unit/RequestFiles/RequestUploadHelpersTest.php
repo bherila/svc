@@ -73,7 +73,8 @@ final class RequestUploadHelpersTest extends TestCase
         yield 'virtual host' => ['s3', 'https://account.r2.example.test', 'synthetic-files', false, ['https://synthetic-files.account.r2.example.test']];
         yield 'plain http' => ['s3', 'http://storage.example.test', 'files', true, []];
         yield 'not a url' => ['s3', 'storage', 'files', true, []];
-        yield 'bucket with dots' => ['s3', 'https://storage.example.test', 'a.b', false, []];
+        yield 'bucket with dots, which the SDK addresses by path' => ['s3', 'https://storage.example.test', 'synthetic.videos', false, ['https://storage.example.test']];
+        yield 'bucket starting with a dot' => ['s3', 'https://storage.example.test', '.synthetic', false, []];
         yield 'bucket upper case' => ['s3', 'https://storage.example.test', 'Files', false, []];
         yield 'bucket too short' => ['s3', 'https://storage.example.test', 'ab', false, []];
         yield 'shortest bucket' => ['s3', 'https://storage.example.test', 'abc', false, ['https://abc.storage.example.test']];

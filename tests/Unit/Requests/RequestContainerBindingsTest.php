@@ -6,6 +6,8 @@ use App\Models\ClientRequest;
 use App\Policies\ClientRequestPolicy;
 use App\Services\Requests\Files\DirectTransferStore;
 use App\Services\Requests\Files\LocalDirectTransferStore;
+use App\Services\Requests\Files\Videos\S3VideoRenditionStore;
+use App\Services\Requests\Files\Videos\VideoRenditionStore;
 use Illuminate\Support\Facades\Gate;
 use RuntimeException;
 use Tests\TestCase;
@@ -26,6 +28,16 @@ final class RequestContainerBindingsTest extends TestCase
         $this->expectExceptionMessage('The request files disk [svc_request_files] does not use the s3 driver.');
 
         $this->app->make(DirectTransferStore::class);
+    }
+
+    public function test_the_video_rendition_store_resolves_from_its_disk(): void
+    {
+        config(['filesystems.disks.svc_request_videos' => [
+            'driver' => 's3', 'key' => 'test-key', 'secret' => 'test-secret', 'region' => 'auto',
+            'bucket' => 'request-videos', 'endpoint' => 'https://storage.example.test',
+        ]]);
+
+        $this->assertInstanceOf(S3VideoRenditionStore::class, $this->app->make(VideoRenditionStore::class));
     }
 
     public function test_the_request_policy_is_registered_explicitly(): void

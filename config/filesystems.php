@@ -79,6 +79,25 @@ return [
             'report' => true,
         ],
 
+        // The bucket s3-hls-transcoder writes request videos to, which SVC only reads
+        // (docs/runbooks/request-file-video.md). Where it is defaults to where request files
+        // are; its key never does, because it needs no more than reading this one bucket.
+        'svc_request_videos' => [
+            'driver' => 's3',
+            'key' => env('SVC_REQUEST_VIDEO_KEY'),
+            'secret' => env('SVC_REQUEST_VIDEO_SECRET'),
+            'region' => env('SVC_REQUEST_VIDEO_REGION') ?: env('SVC_REQUEST_FILES_REGION', 'auto'),
+            'bucket' => env('SVC_REQUEST_VIDEO_BUCKET'),
+            'endpoint' => env('SVC_REQUEST_VIDEO_ENDPOINT') ?: env('SVC_REQUEST_FILES_ENDPOINT'),
+            'use_path_style_endpoint' => (bool) env('SVC_REQUEST_VIDEO_PATH_STYLE', env('SVC_REQUEST_FILES_PATH_STYLE', false)),
+            'request_checksum_calculation' => 'when_required',
+            'response_checksum_validation' => 'when_required',
+            // Read while a player waits, so an unreachable bucket fails fast.
+            'http' => ['connect_timeout' => 5, 'timeout' => 15],
+            'throw' => true,
+            'report' => true,
+        ],
+
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),
