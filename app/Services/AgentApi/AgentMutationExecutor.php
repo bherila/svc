@@ -26,6 +26,18 @@ final class AgentMutationExecutor
     public function __construct(private readonly WorkspaceClock $clock = new WorkspaceClock) {}
 
     /**
+     * Whether this key already has a receipt, so {@see self::run()} will only
+     * replay it or refuse it. For work that cannot be undone and has to
+     * happen before the mutation's transaction: a refused mutation leaves no
+     * receipt, so a request that was turned down is new again.
+     */
+    public function hasReceipt(User $user, Workspace $workspace, string $clientId, string $operation, string $key): bool
+    {
+        return AgentMutationReceipt::query()->where('workspace_id', $workspace->id)->where('user_id', $user->id)
+            ->where('oauth_client_id', $clientId)->where('operation', $operation)->where('idempotency_key', $key)->exists();
+    }
+
+    /**
      * @param  array<string, mixed>  $payload
      * @param  callable(): list<string>  $callback
      * @param  (callable(list<string>): void)|null  $replayGuard

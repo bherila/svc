@@ -13,6 +13,7 @@ use App\Support\Billing\InvoiceChangedWhileWaiting;
 use App\Support\Billing\MoneyInFlight;
 use App\Support\Concurrency\LockResource;
 use App\Support\Concurrency\Locks;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Reads {@see MoneyInFlight} for one invoice: its payments and its autopay
@@ -75,23 +76,36 @@ final class InvoiceMoneyInFlight
     }
 
     /**
-     * The number of an invoice of this agreement that autopay has claimed and
-     * not settled, or null. Read under a share lock, after the agreement the
-     * caller holds exclusively: autopay claims under a share lock on the
-     * agreement, so a claim either committed before the caller's lock and is
-     * seen here, or starts after the caller commits and sees what it wrote.
+     * The number of an invoice of this agreement whose autopay charge is not
+     * settled, or null: claimed, or answered by Stripe with its payment not in
+     * the ledger yet, as {@see MoneyInFlight::autopayInFlight()} has it. Read
+     * under a share lock, after the agreement the caller holds exclusively:
+     * autopay claims under a share lock on the agreement, so a claim either
+     * committed before the caller's lock and is seen here, or starts after the
+     * caller commits and sees what it wrote.
+     *
+     * Ask after the agreement's Stripe payments, which rank first. A payment
+     * entered between the two reads is not in the ledger as this transaction
+     * sees it, so its attempt still refuses here.
      */
     public function autopayChargeForAgreement(ClientAgreement $agreement): ?string
     {
         $invoiceId = InvoiceAutopayAttempt::query()
             ->where('workspace_id', $agreement->workspace_id)
-            ->where('state', AutopayAttemptState::Claimed->value)
-            ->where(static function ($claims): void {
-                $claims->whereNull('failure_code')->orWhere('failure_code', '!=', AutopayChargeService::CONSENT_HOLD_CODE);
-            })
-            ->whereIn('client_invoice_id', ClientInvoice::query()->select('id')
-                ->where('workspace_id', $agreement->workspace_id)
-                ->where('client_agreement_id', $agreement->id))
+            ->where(static fn (Builder $unsettled): Builder => $unsettled
+                ->where(static fn (Builder $claimed): Builder => $claimed
+                    ->where('state', AutopayAttemptState::Claimed->value)
+                    ->where(static fn (Builder $sent): Builder => $sent
+                        ->whereNull('failure_code')->orWhere('failure_code', '!=', AutopayChargeService::CONSENT_HOLD_CODE)))
+                ->orWhere(static fn (Builder $submitted): Builder => $submitted
+                    ->where('state', AutopayAttemptState::Submitted->value)
+                    ->whereNotNull('payment_intent_id')
+                    ->whereNotExists(ClientInvoicePayment::query()->select('id')
+                        ->where('workspace_id', $agreement->workspace_id)
+                        ->where('provider', MoneyInFlight::STRIPE)
+                        ->whereColumn('client_invoice_payments.client_invoice_id', 'invoice_autopay_attempts.client_invoice_id')
+                        ->whereColumn('client_invoice_payments.provider_payment_identifier', 'invoice_autopay_attempts.payment_intent_id'))))
+            ->tap(AgreementInvoiceRows::of($agreement))
             ->orderBy('id')
             ->tap(Locks::forShare())
             ->value('client_invoice_id');

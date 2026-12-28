@@ -160,6 +160,25 @@ final class PaymentCollectionGuard
     }
 
     /**
+     * Whether a payment would be refused whatever became of the invoice's
+     * declined card payments. Closing one at Stripe cannot be undone, so it is
+     * asked before that, without a lock; {@see self::assertMayRecord()} asks
+     * everything again under the invoice's.
+     */
+    public function isRefusedBesideDeclinedCards(ClientInvoice $invoice, PaymentRecordingPolicy $policy): bool
+    {
+        $inFlight = $this->moneyInFlight->of($invoice);
+        if ($inFlight->autopayCharge || $inFlight->pendingPayments > 0 || $inFlight->unreadablePayments > 0) {
+            return true;
+        }
+
+        return match ($policy) {
+            PaymentRecordingPolicy::Agent => $this->square->isSquareCollected($invoice),
+            PaymentRecordingPolicy::OperatorBookkeeping => false,
+        };
+    }
+
+    /**
      * What `invoices.get` reports for an owner/admin.
      *
      * @return array{pending_payments: int, collection_owner: string}

@@ -47,8 +47,13 @@ final class StripePaymentIntentService
         }
 
         // A form the client's card was declined on can still be completed, so
-        // it is closed at Stripe before another is opened beside it.
-        ($this->declined ?? app(DeclinedCardPayments::class))->release($invoice, $workspace);
+        // it is closed at Stripe before another is opened beside it. A request
+        // made again under its own key opens nothing, so it closes nothing.
+        $repeated = ClientInvoicePayment::query()->where('workspace_id', $invoice->workspace_id)->where('client_invoice_id', $invoice->id)
+            ->where('idempotency_key', $idempotencyKey)->where('provider', 'stripe')->whereNotNull('provider_payment_identifier')->exists();
+        if (! $repeated) {
+            ($this->declined ?? app(DeclinedCardPayments::class))->release($invoice, $workspace);
+        }
         $this->cancelOutdatedAttempt($invoice, $workspace);
 
         $result = DB::transaction(function () use ($invoice, $workspace, $paymentMethodId, $idempotencyKey): array {

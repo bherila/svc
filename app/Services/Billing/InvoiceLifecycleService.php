@@ -1489,47 +1489,7 @@ final class InvoiceLifecycleService
             // this transaction's snapshot, so an older one is refused first.
             $this->moneyInFlight->refuseOlderSnapshot($locked);
             $this->assertNoMoneyOrDeliveryInFlight($locked, 'reopened', 'reopening');
-            if ($locked->status !== InvoiceStatus::Issued->value) {
-                throw new DomainException(sprintf(
-                    'Only an issued invoice can be reopened; invoice %s is %s.',
-                    (string) $locked->invoice_number,
-                    $locked->status,
-                ));
-            }
-            // A billing schedule's invoice is composed from its line template, not
-            // by the retainer generator, and is not of the kind that generator
-            // owns even though it carries the cadence kind and an agreement.
-            if ($locked->client_billing_schedule_id !== null) {
-                throw new DomainException(sprintf(
-                    'Invoice %s was billed from a billing schedule, which cannot be regenerated, so it cannot be reopened. '
-                    .'Correct it in place or void it instead.',
-                    (string) $locked->invoice_number,
-                ));
-            }
-            if ($locked->invoiceKindValue() !== InvoiceKind::CadencePeriod->value || $locked->client_agreement_id === null) {
-                throw new DomainException(sprintf(
-                    'Only an issued cadence invoice generated for an agreement can be reopened, because only '
-                    .'those can be regenerated; invoice %s is not one. Correct it in place or void it instead.',
-                    (string) $locked->invoice_number,
-                ));
-            }
-            if (ClientInvoiceCorrection::query()
-                ->where('workspace_id', $locked->workspace_id)
-                ->where('client_invoice_id', $locked->id)
-                ->exists()) {
-                throw new DomainException(sprintf(
-                    'Invoice %s has been corrected in place, and reopening it would rebuild the lines those '
-                    .'corrections changed. It cannot be reopened; void it instead if it must be replaced.',
-                    (string) $locked->invoice_number,
-                ));
-            }
-            if ($this->squareCollection()->isSquareCollected($locked)) {
-                throw new DomainException(
-                    app(SquareLinkRepository::class)->activeLink($locked) !== null
-                        ? sprintf('Invoice %s is linked to a Square invoice, which collects it, so it cannot be reopened. Unlink it from Square first (invoices.square_unlink), then reopen it.', (string) $locked->invoice_number)
-                        : sprintf('Invoice %s belongs to an agreement billed in Square, which collects it, so it cannot be reopened. Clear the agreement\'s Square marker first, then reopen it.', (string) $locked->invoice_number)
-                );
-            }
+            $this->assertReopenable($locked);
             $this->assertLockedAgreementIsTheInvoices($invoice, $locked);
 
             // Read from the tenant, as issue() does, rather than through the
@@ -1659,6 +1619,78 @@ final class InvoiceLifecycleService
     }
 
     /**
+     * Whether a void, or a reopen, would be refused whatever became of the
+     * invoice's declined card payments. Closing one at Stripe cannot be
+     * undone, so it is asked before that, outside the act's transaction, and
+     * holds nothing; the act asks everything again under its own locks.
+     */
+    public function isRefusedBesideDeclinedCards(ClientInvoice $invoice, bool $reopening): bool
+    {
+        try {
+            $this->assertNoOtherMoneyOrDeliveryInFlight($invoice, 'changed', 'changing');
+            if ($reopening) {
+                $this->assertReopenable($invoice);
+            } elseif ($invoice->status !== InvoiceStatus::Void->value && $invoice->status !== InvoiceStatus::Draft->value) {
+                $this->draftCatchUpDependencies->assertVoidable($invoice);
+            }
+        } catch (DomainException) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * What an invoice must be to be reopened, whatever money is in flight.
+     *
+     * @throws DomainException
+     */
+    private function assertReopenable(ClientInvoice $locked): void
+    {
+        if ($locked->status !== InvoiceStatus::Issued->value) {
+            throw new DomainException(sprintf(
+                'Only an issued invoice can be reopened; invoice %s is %s.',
+                (string) $locked->invoice_number,
+                $locked->status,
+            ));
+        }
+        // A billing schedule's invoice is composed from its line template, not
+        // by the retainer generator, and is not of the kind that generator
+        // owns even though it carries the cadence kind and an agreement.
+        if ($locked->client_billing_schedule_id !== null) {
+            throw new DomainException(sprintf(
+                'Invoice %s was billed from a billing schedule, which cannot be regenerated, so it cannot be reopened. '
+                .'Correct it in place or void it instead.',
+                (string) $locked->invoice_number,
+            ));
+        }
+        if ($locked->invoiceKindValue() !== InvoiceKind::CadencePeriod->value || $locked->client_agreement_id === null) {
+            throw new DomainException(sprintf(
+                'Only an issued cadence invoice generated for an agreement can be reopened, because only '
+                .'those can be regenerated; invoice %s is not one. Correct it in place or void it instead.',
+                (string) $locked->invoice_number,
+            ));
+        }
+        if (ClientInvoiceCorrection::query()
+            ->where('workspace_id', $locked->workspace_id)
+            ->where('client_invoice_id', $locked->id)
+            ->exists()) {
+            throw new DomainException(sprintf(
+                'Invoice %s has been corrected in place, and reopening it would rebuild the lines those '
+                .'corrections changed. It cannot be reopened; void it instead if it must be replaced.',
+                (string) $locked->invoice_number,
+            ));
+        }
+        if ($this->squareCollection()->isSquareCollected($locked)) {
+            throw new DomainException(
+                app(SquareLinkRepository::class)->activeLink($locked) !== null
+                    ? sprintf('Invoice %s is linked to a Square invoice, which collects it, so it cannot be reopened. Unlink it from Square first (invoices.square_unlink), then reopen it.', (string) $locked->invoice_number)
+                    : sprintf('Invoice %s belongs to an agreement billed in Square, which collects it, so it cannot be reopened. Clear the agreement\'s Square marker first, then reopen it.', (string) $locked->invoice_number)
+            );
+        }
+    }
+
+    /**
      * The guards a void and a reopen share: money taken, a client delivery in
      * flight, and a payment that may still be in flight. The verbs are the
      * caller's so each refusal reads as the action being refused.
@@ -1666,6 +1698,19 @@ final class InvoiceLifecycleService
      * Called on the locked invoice, under the agreement lock.
      */
     private function assertNoMoneyOrDeliveryInFlight(ClientInvoice $locked, string $past, string $gerund): void
+    {
+        $inFlight = $this->assertNoOtherMoneyOrDeliveryInFlight($locked, $past, $gerund);
+
+        // A declined card payment the client can still complete. The caller
+        // asks Stripe to cancel these before it gets here
+        // ({@see DeclinedCardPayments}); one that is left could not be.
+        if ($inFlight->retryableStripePayments > 0) {
+            throw new DomainException(MoneyInFlight::retryableRefusal((string) $locked->invoice_number, 'it cannot be '.$past.' yet'));
+        }
+    }
+
+    /** All of those guards but the declined card payments, which the caller may still have closed. */
+    private function assertNoOtherMoneyOrDeliveryInFlight(ClientInvoice $locked, string $past, string $gerund): MoneyInFlight
     {
         if ($locked->paid_amount > 0 || $locked->status === 'paid') {
             throw new DomainException('A paid invoice cannot be '.$past.'.');
@@ -1711,12 +1756,8 @@ final class InvoiceLifecycleService
         if ($inFlight->autopayCharge) {
             throw new DomainException(MoneyInFlight::autopayRefusal((string) $locked->invoice_number, 'it cannot be '.$past.' yet'));
         }
-        // A declined card payment the client can still complete. The caller
-        // asks Stripe to cancel these before it gets here
-        // ({@see DeclinedCardPayments}); one that is left could not be.
-        if ($inFlight->retryableStripePayments > 0) {
-            throw new DomainException(MoneyInFlight::retryableRefusal((string) $locked->invoice_number, 'it cannot be '.$past.' yet'));
-        }
+
+        return $inFlight;
     }
 
     /**
@@ -2855,8 +2896,9 @@ final class InvoiceLifecycleService
             $this->overpaymentCreditService->account($company, $invoice->currency, true);
         }
         $paid = min($paid, (int) $invoice->total_amount);
-        $balance = max(0, $face - $paid);
         $status = InvoiceStatus::from($invoice->status)->withPayments($paid, $face, $hasDispute)->value;
+        // Nothing is owed on a void invoice, whatever part of it was collected.
+        $balance = $status === InvoiceStatus::Void->value ? 0 : max(0, $face - $paid);
 
         $invoice->forceFill([
             'paid_amount' => $paid,

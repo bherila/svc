@@ -2,15 +2,19 @@
 
 namespace Tests\Feature\Billing;
 
+use App\Models\AgentMutationReceipt;
+use App\Models\ClientAgreement;
 use App\Models\ClientCompanyActivity;
 use App\Models\ClientInvoice;
 use App\Models\ClientInvoicePayment;
 use App\Models\ClientStripeEvent;
 use App\Models\User;
+use App\Services\Billing\ClientInvoicingService;
 use App\Services\Billing\DeclinedCardPayments;
 use App\Services\Billing\InvoiceLifecycleService;
 use App\Services\Billing\StripePaymentIntentService;
 use App\Support\AgentApi\AgentApiVersion;
+use Carbon\Carbon;
 use DomainException;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -100,10 +104,53 @@ final class DeclinedCardPaymentTest extends TestCase
     {
         $invoice = $this->goldenInvoice(['subtotal_amount' => $amount, 'total_amount' => $amount, 'balance_amount' => $amount]);
         $this->goldenLine($invoice, ['unit_amount' => $amount, 'total_amount' => $amount]);
-        $form = app(StripePaymentIntentService::class)->create($invoice, $this->workspace, null, 'synthetic-first-form');
+
+        return $this->declineOn($invoice, 'synthetic-first-form');
+    }
+
+    /** @return array{0: ClientInvoice, 1: ClientInvoicePayment, 2: string} */
+    private function declineOn(ClientInvoice $invoice, string $key): array
+    {
+        $form = app(StripePaymentIntentService::class)->create($invoice, $this->workspace, null, $key);
         $payment = app(InvoiceLifecycleService::class)->setPaymentStatus($form['payment'], 'failed', $this->workspace);
 
         return [$invoice->refresh(), $payment, $form['payment_intent_id']];
+    }
+
+    /** An issued cadence invoice, which is the only kind that can be reopened. */
+    private function reopenable(): ClientInvoice
+    {
+        $agreement = ClientAgreement::query()->create([
+            'workspace_id' => $this->workspace->id, 'client_company_id' => $this->company->id, 'title' => 'Synthetic retainer',
+            'status' => 'active', 'currency' => 'USD', 'starts_on' => '2026-01-01', 'retainer_minutes' => 600, 'retainer_amount' => 150000,
+            'catch_up_threshold_minutes' => 60, 'hourly_rate_amount' => 15000, 'billing_cadence' => 'monthly', 'rollover_months' => 1,
+        ]);
+        $this->goldenEntry('2026-01-12', 510);
+        $draft = app(ClientInvoicingService::class)->generateInvoice($this->company, Carbon::parse('2026-01-01'), Carbon::parse('2026-01-31'), $agreement);
+
+        return app(InvoiceLifecycleService::class)->issue($draft, $this->workspace);
+    }
+
+    /**
+     * @param  array<string, mixed>  $change
+     * @return TestResponse<Response>
+     */
+    private function act(string $act, ClientInvoice $invoice, string $key, array $change = []): TestResponse
+    {
+        $base = "/api/v1/workspaces/{$this->workspace->public_id}";
+        $sent = ['expected_version' => AgentApiVersion::for($invoice->refresh()), 'confirm' => true];
+        $sent += $act === 'payments'
+            ? ['invoice_id' => $invoice->public_id, 'amount' => 10_000, 'currency' => 'USD', 'method' => 'bank_transfer']
+            : ['reason' => 'Synthetic reason.'];
+
+        return $this->postJson($act === 'payments' ? "{$base}/payments" : "{$base}/invoices/{$invoice->public_id}/{$act}", [...$sent, ...$change], ['Idempotency-Key' => $key]);
+    }
+
+    private function assertFormStillOpen(ClientInvoicePayment $payment, string $intent): void
+    {
+        $this->assertSame([], $this->stripeCalls());
+        $this->assertSame(['failed', 'requires_payment_method'], [$payment->fresh()->status, $this->intents[$intent]['status']]);
+        $this->assertSame('issued', $payment->invoice()->firstOrFail()->status);
     }
 
     /** @return TestResponse<Response> */
@@ -183,18 +230,10 @@ final class DeclinedCardPaymentTest extends TestCase
         [$invoice, $payment, $intent] = $this->declined();
         $this->actingAsMcp($this->member, self::SCOPES);
         $this->keyedStripeCalls = [];
-        $base = "/api/v1/workspaces/{$this->workspace->public_id}";
-        $sent = ['expected_version' => AgentApiVersion::for($invoice), 'confirm' => true];
-        $sent += $act === 'payments'
-            ? ['invoice_id' => $invoice->public_id, 'amount' => 10_000, 'currency' => 'USD', 'method' => 'bank_transfer']
-            : ['reason' => 'Synthetic reason.'];
 
-        $this->postJson($act === 'payments' ? "{$base}/payments" : "{$base}/invoices/{$invoice->public_id}/{$act}", [...$sent, ...$change], ['Idempotency-Key' => 'synthetic-refused'])
-            ->assertStatus($status);
+        $this->act($act, $invoice, 'synthetic-refused', $change)->assertStatus($status);
 
-        $this->assertSame([], $this->stripeCalls());
-        $this->assertSame(['failed', 'requires_payment_method'], [$payment->fresh()->status, $this->intents[$intent]['status']]);
-        $this->assertSame('issued', $invoice->fresh()->status);
+        $this->assertFormStillOpen($payment, $intent);
     }
 
     /** @return iterable<string, array{0: string, 1: array<string, mixed>, 2: int}> */
@@ -205,36 +244,109 @@ final class DeclinedCardPaymentTest extends TestCase
             yield "{$act}, out of date" => [$act, ['expected_version' => str_repeat('0', 64)], 409];
         }
         yield 'void, no reason' => ['void', ['reason' => ''], 422];
+        yield 'reopen, not an invoice that can be reopened' => ['reopen', [], 422];
         yield 'reopen, no reason' => ['reopen', ['reason' => ''], 422];
         yield 'payments, no method' => ['payments', ['method' => ''], 422];
         yield 'payments, another currency' => ['payments', ['currency' => 'EUR'], 422];
         yield 'payments, more than is owed' => ['payments', ['amount' => 10_001], 422];
     }
 
+    #[DataProvider('acts')]
+    public function test_an_invoice_that_would_refuse_anyway_leaves_the_clients_card_form_open(string $act): void
+    {
+        $lifecycle = app(InvoiceLifecycleService::class);
+        [$invoice, $payment, $intent] = $this->declineOn($this->reopenable(), 'synthetic-first-form');
+        $other = $lifecycle->applyPayment($invoice, ['amount' => 5_000, 'currency' => 'USD', 'method' => 'bank_transfer', 'status' => 'pending'], $this->workspace);
+        $this->actingAsMcp($this->member, self::SCOPES);
+        $this->keyedStripeCalls = [];
+
+        $this->act($act, $invoice, 'synthetic-beside-pending')->assertStatus(422);
+        $this->assertFormStillOpen($payment, $intent);
+
+        // With nothing else in the way, the same request closes it and goes through.
+        $lifecycle->setPaymentStatus($other, 'canceled', $this->workspace);
+        $this->act($act, $invoice, 'synthetic-beside-pending')->assertSuccessful();
+        $this->assertSame(['canceled', 'canceled'], [$payment->fresh()->status, $this->intents[$intent]['status']]);
+    }
+
+    public function test_an_invoice_square_collects_leaves_the_clients_card_form_open(): void
+    {
+        [$invoice, $payment, $intent] = $this->declineOn($this->reopenable(), 'synthetic-first-form');
+        ClientAgreement::query()->whereKey($invoice->client_agreement_id)->firstOrFail()
+            ->forceFill(['square_series_key' => 'SYN001', 'square_location_id' => 'L_SYNTHETIC'])->save();
+        $this->actingAsMcp($this->member, self::SCOPES);
+        $this->keyedStripeCalls = [];
+
+        foreach (['payments', 'reopen'] as $act) {
+            $this->act($act, $invoice, 'synthetic-square-'.$act)->assertStatus(422);
+            $this->assertFormStillOpen($payment, $intent);
+        }
+    }
+
+    #[DataProvider('acts')]
+    public function test_a_key_already_used_for_another_request_leaves_the_clients_card_form_open(string $act): void
+    {
+        [$invoice, $payment, $intent] = $this->declineOn($this->reopenable(), 'synthetic-first-form');
+        $this->actingAsMcp($this->member, self::SCOPES);
+        $this->act('void', $this->goldenInvoice(), 'synthetic-used-key')->assertOk();
+        AgentMutationReceipt::query()->where('workspace_id', $this->workspace->id)->where('operation', 'invoices.void')->firstOrFail()
+            ->forceFill(['operation' => $act === 'payments' ? 'payments.record' : 'invoices.'.$act])->save();
+        $this->keyedStripeCalls = [];
+
+        $this->act($act, $invoice, 'synthetic-used-key')->assertConflict();
+
+        $this->assertFormStillOpen($payment, $intent);
+    }
+
+    /** @return iterable<string, array{0: string}> */
+    public static function acts(): iterable
+    {
+        foreach (['void', 'reopen', 'payments'] as $act) {
+            yield $act => [$act];
+        }
+    }
+
     public function test_a_reopen_closes_the_declined_payment_first_or_refuses(): void
     {
-        [$invoice, $payment, $intent] = $this->declined();
+        [$invoice, $payment, $intent] = $this->declineOn($this->reopenable(), 'synthetic-first-form');
         $this->actingAsMcp($this->member, self::SCOPES);
-        $reopen = fn (string $key) => $this->postJson(
-            "/api/v1/workspaces/{$this->workspace->public_id}/invoices/{$invoice->public_id}/reopen",
-            ['expected_version' => AgentApiVersion::for($invoice->refresh()), 'reason' => 'Synthetic reason.', 'confirm' => true],
-            ['Idempotency-Key' => $key],
-        );
 
         $this->cancelRefused = true;
-        try {
-            app(InvoiceLifecycleService::class)->reopen($invoice->fresh(), 'Synthetic reason.', $this->workspace);
-            $this->fail('A reopen beside a payment that can still complete must be refused.');
-        } catch (DomainException $refusal) {
-            // Either this, or an earlier refusal of an invoice that is not reopenable at all.
-            $this->assertNotSame('', $refusal->getMessage());
-        }
-        $reopen('synthetic-reopen-refused')->assertStatus(422);
-        $this->assertSame('failed', $payment->fresh()->status);
+        $this->act('reopen', $invoice, 'synthetic-reopen-refused')->assertStatus(422)
+            ->assertJsonPath('message', fn (string $message): bool => str_contains($message, 'is still open at Stripe and could not be closed, so it cannot be reopened yet'));
+        $this->assertSame(['failed', 'issued'], [$payment->fresh()->status, $invoice->fresh()->status]);
         $this->cancelRefused = false;
 
-        $reopen('synthetic-reopen');
+        $this->act('reopen', $invoice, 'synthetic-reopen')->assertOk()->assertJsonPath('data.status', 'draft');
+
         $this->assertSame(['canceled', 'canceled'], [$payment->fresh()->status, $this->intents[$intent]['status']]);
+        $this->assertSame('draft', $invoice->fresh()->status);
+    }
+
+    public function test_repeating_the_request_that_opened_the_declined_form_leaves_it_open(): void
+    {
+        [$invoice, $payment, $intent] = $this->declined();
+        $this->keyedStripeCalls = [];
+
+        $again = app(StripePaymentIntentService::class)->create($invoice->fresh(), $this->workspace, null, 'synthetic-first-form');
+
+        $this->assertSame([$intent, $payment->id], [$again['payment_intent_id'], $again['payment']->id]);
+        $this->assertFormStillOpen($payment, $intent);
+    }
+
+    public function test_part_of_a_void_invoice_collected_late_leaves_nothing_owed(): void
+    {
+        $invoice = $this->goldenInvoice(['subtotal_amount' => 10_000, 'total_amount' => 10_000, 'balance_amount' => 10_000]);
+        $lifecycle = app(InvoiceLifecycleService::class);
+        $lifecycle->void($invoice, $this->workspace, 'Synthetic reason.');
+
+        $lifecycle->applyPayment($invoice->fresh(), [
+            'amount' => 4_000, 'currency' => 'USD', 'method' => 'stripe', 'status' => 'succeeded',
+            'provider' => 'stripe', 'provider_payment_identifier' => 'pi_synthetic_late',
+        ], $this->workspace, processorReceipt: true);
+
+        $after = $invoice->fresh();
+        $this->assertSame(['void', 4_000, 0], [$after->status, $after->paid_amount, $after->balance_amount]);
     }
 
     public function test_a_new_card_form_closes_the_declined_one_and_is_refused_when_it_cannot(): void

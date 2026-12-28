@@ -170,7 +170,9 @@ final class AgentInvoiceMutationController extends Controller
     {
         $context = $contexts->from($request);
         $rules = self::closingRules(ClientInvoice::VOID_REASON_MAX_LENGTH);
-        $this->closeDeclinedCardPayments($request, $rules, $workspace, $invoice, $access, $context->user);
+        if (! $mutations->hasReceipt($context->user, $workspace, $context->oauthClientId, 'invoices.void', $context->idempotencyKey)) {
+            $this->closeDeclinedCardPayments($request, $rules, $workspace, $invoice, $access, $context->user, $lifecycle, reopening: false);
+        }
         $ids = $mutations->run($context->user, $workspace, $context->oauthClientId, 'invoices.void', $context->idempotencyKey, ['invoice_id' => $invoice, 'body' => $request->all()], function () use ($request, $rules, $workspace, $invoice, $access, $context, $lifecycle): array {
             $record = $this->authorizedInvoice($workspace, $invoice, $access, $context->user);
             $data = $request->validate($rules);
@@ -195,7 +197,9 @@ final class AgentInvoiceMutationController extends Controller
     {
         $context = $contexts->from($request);
         $rules = self::closingRules(ClientInvoice::REOPEN_REASON_MAX_LENGTH);
-        $this->closeDeclinedCardPayments($request, $rules, $workspace, $invoice, $access, $context->user);
+        if (! $mutations->hasReceipt($context->user, $workspace, $context->oauthClientId, 'invoices.reopen', $context->idempotencyKey)) {
+            $this->closeDeclinedCardPayments($request, $rules, $workspace, $invoice, $access, $context->user, $lifecycle, reopening: true);
+        }
         $ids = $mutations->run($context->user, $workspace, $context->oauthClientId, 'invoices.reopen', $context->idempotencyKey, ['invoice_id' => $invoice, 'body' => $request->all()], function () use ($request, $rules, $workspace, $invoice, $access, $context, $lifecycle): array {
             $record = $this->authorizedInvoice($workspace, $invoice, $access, $context->user);
             $data = $request->validate($rules);
@@ -230,17 +234,19 @@ final class AgentInvoiceMutationController extends Controller
      * and silently otherwise - the mutation itself refuses and audits whoever
      * may not make it, and refuses on a payment Stripe would not close.
      * Canceling cannot be undone, so a request the mutation would refuse as
-     * unconfirmed, malformed or out of date closes nothing either.
+     * unconfirmed, malformed, out of date or not possible for this invoice
+     * closes nothing either, and nor does one whose key was already used.
      *
      * @param  array<string, list<mixed>>  $rules
      */
-    private function closeDeclinedCardPayments(Request $request, array $rules, Workspace $workspace, string $id, AgentAccess $access, User $user): void
+    private function closeDeclinedCardPayments(Request $request, array $rules, Workspace $workspace, string $id, AgentAccess $access, User $user, InvoiceLifecycleService $lifecycle, bool $reopening): void
     {
         if (! $access->isWorkspaceManager($user, $workspace) || Validator::make($request->all(), $rules)->fails()) {
             return;
         }
         $record = ClientInvoice::query()->where('workspace_id', $workspace->id)->where('public_id', $id)->first();
-        if ($record !== null && AgentApiVersion::matches($record, $request->string('expected_version')->toString())) {
+        if ($record !== null && AgentApiVersion::matches($record, $request->string('expected_version')->toString())
+            && ! $lifecycle->isRefusedBesideDeclinedCards($record, $reopening)) {
             app(DeclinedCardPayments::class)->release($record, $workspace);
         }
     }

@@ -169,7 +169,8 @@ final class AutopayInFlightTest extends TestCase
         $this->assertSame(0, ClientInvoicePayment::query()->count());
     }
 
-    public function test_marking_the_agreement_billed_in_square_is_refused_while_one_of_its_invoices_is_being_charged(): void
+    /** @return array{0: Workspace, 1: User, 2: ClientInvoice, 3: ClientAgreement} */
+    private function dueInvoiceOfAnAgreement(): array
     {
         [$workspace, $owner, $company, $invoice] = $this->dueInvoice();
         $agreement = ClientAgreement::query()->create([
@@ -177,16 +178,58 @@ final class AutopayInFlightTest extends TestCase
             'starts_on' => '2030-01-01', 'billing_cadence' => 'monthly', 'currency' => 'USD', 'hourly_rate_amount' => 10000,
         ]);
         $invoice->forceFill(['client_agreement_id' => $agreement->id])->save();
-        $this->claim($invoice);
 
+        return [$workspace, $owner, $invoice, $agreement];
+    }
+
+    private function handToSquare(Workspace $workspace, ClientAgreement $agreement, User $owner): string
+    {
         try {
-            app(SquareLinkService::class)->markAgreement($workspace, $agreement, $owner, AgentApiVersion::for($agreement->refresh()), 'synthetic-series', 'L_SYNTHETIC');
-            $this->fail('Square must not collect an invoice autopay is charging.');
+            app(SquareLinkService::class)->markAgreement($workspace, $agreement, $owner, AgentApiVersion::for($agreement->refresh()), 'SYN001', 'L_SYNTHETIC');
         } catch (HttpException $refusal) {
             $this->assertSame(409, $refusal->getStatusCode());
-            $this->assertStringStartsWith(self::NAMES_AUTOPAY, $refusal->getMessage());
+            $this->assertNull($agreement->fresh()->square_series_key);
+
+            return $refusal->getMessage();
         }
-        $this->assertNull($agreement->fresh()->square_series_key);
+        $this->assertSame('SYN001', $agreement->fresh()->square_series_key);
+
+        return 'marked';
+    }
+
+    public function test_marking_the_agreement_billed_in_square_is_refused_while_one_of_its_invoices_is_being_charged(): void
+    {
+        [$workspace, $owner, $invoice, $agreement] = $this->dueInvoiceOfAnAgreement();
+        $this->claim($invoice);
+
+        $this->assertStringStartsWith(self::NAMES_AUTOPAY, $this->handToSquare($workspace, $agreement, $owner));
+    }
+
+    public function test_marking_the_agreement_billed_in_square_waits_for_a_charge_stripe_answered_to_settle(): void
+    {
+        [$workspace, $owner, $invoice, $agreement] = $this->dueInvoiceOfAnAgreement();
+        $this->claim($invoice, ['state' => AutopayAttemptState::Submitted, 'payment_intent_id' => 'pi_synthetic_submitted']);
+
+        $this->assertStringStartsWith(self::NAMES_AUTOPAY, $this->handToSquare($workspace, $agreement, $owner), 'Its payment is not in the ledger yet.');
+
+        $lifecycle = app(InvoiceLifecycleService::class);
+        $payment = $lifecycle->applyPayment($invoice, [
+            'amount' => 375_000, 'currency' => 'USD', 'method' => 'stripe', 'status' => 'pending',
+            'provider' => 'stripe', 'provider_payment_identifier' => 'pi_synthetic_submitted',
+        ]);
+        $this->assertStringStartsWith('A Stripe payment on invoice INV-0142', $this->handToSquare($workspace, $agreement, $owner), 'From there the payment says it.');
+
+        $lifecycle->setPaymentStatus($payment, 'succeeded', $workspace);
+        $this->assertSame('marked', $this->handToSquare($workspace, $agreement, $owner));
+    }
+
+    public function test_marking_the_agreement_billed_in_square_is_not_stopped_by_a_consent_hold_or_another_agreements_charge(): void
+    {
+        [$workspace, $owner, $invoice, $agreement] = $this->dueInvoiceOfAnAgreement();
+        $this->claim($invoice, ['failure_code' => AutopayChargeService::CONSENT_HOLD_CODE, 'failure_reason' => AutopayChargeService::CONSENT_HOLD_REASON]);
+        $this->claim($this->autopayInvoice(ClientCompany::query()->findOrFail($invoice->client_company_id), 'INV-0143'));
+
+        $this->assertSame('marked', $this->handToSquare($workspace, $agreement, $owner));
     }
 
     public function test_a_charge_stripe_answered_stays_in_flight_until_its_payment_is_in_the_ledger(): void

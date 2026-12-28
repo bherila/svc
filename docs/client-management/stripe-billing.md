@@ -184,9 +184,10 @@ claim or a payment is answered 409 and reads again.
   card form and an autopay run each ask Stripe to cancel the declined PaymentIntent
   (before their own transaction; never under a row lock), then record the payment as
   `canceled` and carry on. A void, reopen or `payments.record` that is unconfirmed,
-  malformed or out of date closes nothing. They refuse only when Stripe says the payment is being
-  collected, will not cancel it, or cannot be reached; the refusal says to try again in
-  a few minutes and, failing that, to cancel the PaymentIntent in the Stripe dashboard.
+  malformed, out of date, sent under a key already used, or refused for another
+  reason closes nothing, and nor does repeating the request that opened the form.
+  They refuse only when Stripe says the payment is being collected, will not cancel it,
+  or cannot be reached; the refusal says to try again in a few minutes and, failing that, to cancel the PaymentIntent in the Stripe dashboard.
   A client who still has the old form open and submits it after that sees Stripe's
   error for a canceled payment and reloads to get a new form. One workspace's invoices
   are taken to Stripe this way at most 30 times a minute; past that the payment is left

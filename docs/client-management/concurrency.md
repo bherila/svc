@@ -58,7 +58,7 @@ the majority order won and the minority is named as an inversion below.
 | 5 | `payment_reconciliations` | Hangs off a payment already held |
 | 6 | `client_invoices` | Every generator has an agreement or a schedule before it has an invoice |
 | 7 | `client_invoice_lines` | Issued correction locks the invoice before preserving and changing its existing lines |
-| 7a | `invoice_autopay_attempts` | Marking an agreement billed in Square reads its invoices' unsettled autopay claims under a share lock, after the agreement and its Stripe payments. Every other writer holds the invoice, whose revision a claim advances, and reads the claim plainly |
+| 7a | `invoice_autopay_attempts` | Marking an agreement billed in Square reads its invoices' unsettled autopay claims under a share lock, after the agreement and its Stripe payments. A payment or claim whose invoice is newer than the transaction's snapshot counts as the agreement's, so the hand-off is refused rather than made without it. Every other writer holds the invoice, whose revision a claim advances, and reads the claim plainly |
 | 8 | `workspaces` | Serialises the number counter, which is reached only once there is an invoice to number; also the workspace-wide access lock every access mutation takes first (see *Workspace access mutations*) |
 | 9 | `workspace_invoice_counters` | Locked immediately after the workspace that serialises it |
 | 10 | `client_time_entries` | What an invoice is built out of, drawn after the invoice exists |

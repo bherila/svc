@@ -83,7 +83,10 @@ final class RecordPaymentAction
         }
         $reconciling = array_key_exists('finance_reconciliation', $payload);
 
-        $this->closeDeclinedCardPayments($user, $workspace, $payload, $reconciling, $allowsReconcileScope);
+        // A key already used only replays its payment, or is refused.
+        if (! $this->mutations->hasReceipt($user, $workspace, $clientId, 'payments.record', $key)) {
+            $this->closeDeclinedCardPayments($user, $workspace, $payload, $reconciling, $allowsReconcileScope, $policy);
+        }
 
         $ids = $this->mutations->run($user, $workspace, $clientId, 'payments.record', $key, $payload,
             function () use ($user, $workspace, $clientId, $key, $payload, $reconciling, $allowsReconcileScope, $policy): array {
@@ -176,11 +179,12 @@ final class RecordPaymentAction
      *
      * Canceling cannot be undone, so a request that is going to be refused
      * closes nothing: one from a caller who may not record, one that is
-     * unconfirmed, malformed or out of date, or one for more than is owed.
+     * unconfirmed, malformed or out of date, one for more than is owed, or
+     * one the invoice would refuse for another reason.
      *
      * @param  array<string, mixed>  $payload
      */
-    private function closeDeclinedCardPayments(User $user, Workspace $workspace, array $payload, bool $reconciling, bool $allowsReconcileScope): void
+    private function closeDeclinedCardPayments(User $user, Workspace $workspace, array $payload, bool $reconciling, bool $allowsReconcileScope, PaymentRecordingPolicy $policy): void
     {
         if (! AgentWriteCutover::payments() || ! $this->access->isWorkspaceManager($user, $workspace) || ($reconciling && ! $allowsReconcileScope)) {
             return;
@@ -192,7 +196,8 @@ final class RecordPaymentAction
         }
         $invoice = ClientInvoice::query()->where('workspace_id', $workspace->id)->where('public_id', $data['invoice_id'])->first();
         if ($invoice !== null && AgentApiVersion::matches($invoice, $data['expected_version'])
-            && $facts->currency === $invoice->currency && $facts->amount <= $invoice->balance_amount) {
+            && $facts->currency === $invoice->currency && $facts->amount <= $invoice->balance_amount
+            && ! $this->collection->isRefusedBesideDeclinedCards($invoice, $policy)) {
             $this->declined->release($invoice, $workspace);
         }
     }
