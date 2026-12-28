@@ -280,6 +280,10 @@ That symlinks everything under `.claude/skills/` into `~/.claude/skills/`, so a
 later `git pull` updates an installed skill without a second step. Set
 `CLAUDE_SKILLS_DIR` to install somewhere else.
 
+`configure-svc` takes an agent through setting up a deployment: where settings live, which feature
+needs which, file storage and streaming video. Agents that do not load skills are pointed to it by
+[AGENTS.md](AGENTS.md).
+
 `log-time` resolves the current repository to an SVC project, compares the
 signed-in author's shipped work with their existing time entries, and logs the
 result after confirming the destination and exact entries. It deliberately

@@ -28,6 +28,14 @@ SVC is a standalone Laravel 13 and React operations platform for independent ser
 - Prefer one reviewable PR with stacked commits for a coherent slice of work.
 - Keep `match` expressions over billing enums exhaustive: enumerate every case and never add a `default` arm. Adding an enum case must make every undecided billing path fail static analysis instead of silently inheriting fallback behavior.
 
+## Configuring a deployment
+
+To install SVC, change a setting or turn a feature on (file storage and streaming video included),
+follow [.claude/skills/configure-svc/SKILL.md](.claude/skills/configure-svc/SKILL.md), whichever
+agent you are. It says where settings live, the order features depend on each other, and how to
+check them without printing a secret. When you add or rename a setting or a switch, update
+`.env.example`, its runbook and that skill in the same pull request.
+
 ## Security invariants
 
 CI enforces these (ported from x-template). Each census prints the fix in its failure message, every allowlist entry needs a reason a reviewer can check, and an allowlist or baseline entry that no longer matches anything fails the census.
