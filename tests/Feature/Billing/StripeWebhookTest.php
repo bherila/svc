@@ -18,6 +18,7 @@ use App\Services\Payments\StripeEventRoute;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Billing\PaymentVersionChanged;
 use App\Support\Finance\ReconciliationReviewReason;
+use DomainException;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Response;
@@ -618,7 +619,14 @@ class StripeWebhookTest extends TestCase
 
         $this->assertSame('failed', $payment->fresh()->status);
         $this->assertSame(200, $payment->fresh()->provider_event_created_at);
-        $this->assertSame('void', $service->void($invoice->fresh(), $workspace)->status);
+        // Declined, not pending again: the void names a declined payment still
+        // open at Stripe, which only closing it there lifts.
+        try {
+            $service->void($invoice->fresh(), $workspace);
+            $this->fail('A declined payment still open at Stripe keeps the invoice from being voided.');
+        } catch (DomainException $refusal) {
+            $this->assertStringStartsWith('A declined card payment on invoice INV-FAILED-ORDERING is still open at Stripe', $refusal->getMessage());
+        }
     }
 
     public function test_payment_method_webhooks_sync_safe_metadata_and_native_lifecycle_events(): void
@@ -966,7 +974,7 @@ class StripeWebhookTest extends TestCase
         $this->assertSame(0, $invoice->fresh()->paid_amount);
     }
 
-    public function test_payment_succeeding_against_a_void_invoice_is_recorded_as_a_failed_event_not_absorbed(): void
+    public function test_payment_succeeding_against_a_void_invoice_is_recorded_for_review_and_the_invoice_stays_void(): void
     {
         [, $workspace, $company] = $this->tenant();
         $service = app(InvoiceLifecycleService::class);
@@ -978,21 +986,24 @@ class StripeWebhookTest extends TestCase
             'amount' => 1000, 'currency' => 'USD', 'method' => 'stripe', 'status' => 'pending',
             'provider' => 'stripe', 'provider_payment_identifier' => 'pi_synthetic_billing',
         ], $workspace);
-        // Voiding through the service is now blocked while payments are pending, so
-        // simulate the race where the invoice was voided out-of-band anyway.
+        // Voiding through the service is blocked while payments are pending, so
+        // simulate an invoice that was voided out-of-band anyway.
         $invoice->forceFill(['status' => 'void', 'voided_at' => now(), 'balance_amount' => 0])->save();
 
         $payload = $this->payload($invoice->public_id, $workspace->public_id);
-        $this->webhookPost($payload, $this->signature($payload))->assertStatus(409);
+        $this->webhookPost($payload, $this->signature($payload))->assertOk();
 
-        $this->assertDatabaseHas('client_stripe_events', ['stripe_event_id' => 'evt_synthetic_billing', 'status' => 'failed']);
+        // The money exists, so it is on record and named for a manager; the
+        // invoice is not revived by it.
+        $this->assertDatabaseHas('client_stripe_events', ['stripe_event_id' => 'evt_synthetic_billing', 'status' => 'processed']);
         $fresh = $invoice->fresh();
         $this->assertSame('void', $fresh->status);
-        $this->assertSame(0, $fresh->paid_amount);
-        $this->assertDatabaseHas('client_invoice_payments', [
-            'provider_payment_identifier' => 'pi_synthetic_billing',
-            'status' => 'pending',
-        ]);
+        $this->assertSame(0, $fresh->balance_amount);
+        $payment = ClientInvoicePayment::query()->where('provider_payment_identifier', 'pi_synthetic_billing')->sole();
+        $this->assertSame('succeeded', $payment->status);
+        $received = ClientCompanyActivity::query()->where('action', 'invoice.payment_received')->where('subject_public_id', $payment->public_id)->sole();
+        $this->assertSame(InvoiceLifecycleService::REVIEW_RECEIVED_ON_VOID_INVOICE, $received->payload['review']);
+        $this->assertSame(0, ClientCompanyActivity::query()->where('action', 'invoice.marked_paid')->count());
     }
 
     /**

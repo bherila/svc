@@ -8,6 +8,7 @@ use App\Models\PaymentReconciliation;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Authorization\AgentAccess;
+use App\Services\Billing\DeclinedCardPayments;
 use App\Services\Billing\RecordReceivedPayment;
 use App\Services\Finance\FinanceReconciliationOperations;
 use App\Services\Finance\PaymentReconciliationService;
@@ -58,6 +59,7 @@ final class RecordPaymentAction
         private readonly PaymentCollectionGuard $collection,
         private readonly PaymentReconciliationService $reconciliations,
         private readonly WorkspaceClock $clock,
+        private readonly DeclinedCardPayments $declined,
     ) {}
 
     /** @param array<string, mixed> $payload
@@ -79,6 +81,19 @@ final class RecordPaymentAction
             }
         }
         $reconciling = array_key_exists('finance_reconciliation', $payload);
+
+        // A card payment that was declined can still be completed, and would
+        // then land beside the one recorded here: it is canceled at Stripe
+        // first, ahead of the transaction, because Stripe is asked over the
+        // network. For a caller who may record at all; the guard under the
+        // invoice lock refuses on one Stripe would not close.
+        $invoiceId = $payload['invoice_id'] ?? null;
+        if (AgentWriteCutover::payments() && is_string($invoiceId) && $this->access->isWorkspaceManager($user, $workspace)) {
+            $declinedOn = ClientInvoice::query()->where('workspace_id', $workspace->id)->where('public_id', $invoiceId)->first();
+            if ($declinedOn !== null) {
+                $this->declined->release($declinedOn, $workspace);
+            }
+        }
 
         $ids = $this->mutations->run($user, $workspace, $clientId, 'payments.record', $key, $payload,
             function () use ($user, $workspace, $clientId, $key, $payload, $reconciling, $allowsReconcileScope, $policy): array {

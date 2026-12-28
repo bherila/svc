@@ -530,7 +530,14 @@ final class StripeWebhookService
                 }
             }
             if (! $this->isStalePaymentTransition($payment->status, $status)) {
-                $this->invoices->setPaymentStatus($payment, $status);
+                if ($status === InvoicePaymentStatus::Succeeded->value) {
+                    // Collected, whatever the invoice has become since the
+                    // charge began: recorded, and named for review where the
+                    // invoice is void or already paid, never left failed.
+                    $this->invoices->recordProcessorSuccess($payment);
+                } else {
+                    $this->invoices->setPaymentStatus($payment, $status);
+                }
                 $this->recordPaymentEvent($payment, $providerCreatedAt, (string) $event->id);
             }
             $ledger->workspace_id = $payment->workspace_id;
@@ -773,7 +780,9 @@ final class StripeWebhookService
             'status' => InvoicePaymentStatus::Succeeded->value,
             'provider' => 'stripe',
             'provider_payment_identifier' => (string) ($object['id'] ?? ''),
-        ]);
+            // Stripe has the money: recorded for review where the invoice was
+            // voided or paid another way while the charge was on its way.
+        ], processorReceipt: true);
         $this->recordPaymentEvent($payment, max(0, (int) ($event->created ?? 0)), (string) $event->id);
         $ledger->workspace_id = $payment->workspace_id;
     }

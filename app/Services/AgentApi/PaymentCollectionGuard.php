@@ -4,13 +4,13 @@ namespace App\Services\AgentApi;
 
 use App\Models\ClientAgreement;
 use App\Models\ClientInvoice;
-use App\Models\ClientInvoicePayment;
 use App\Services\Billing\BillingMaintenance;
 use App\Services\Billing\InvoiceLifecycleService;
+use App\Services\Billing\InvoiceMoneyInFlight;
 use App\Services\Square\SquareCollectionGuard;
 use App\Services\Square\SquareLinkRepository;
 use App\Support\AgentApi\AgentApiVersion;
-use App\Support\Billing\InvoicePaymentStatus;
+use App\Support\Billing\MoneyInFlight;
 use App\Support\Billing\PaymentRecordingPolicy;
 use App\Support\Concurrency\LockResource;
 use App\Support\Concurrency\Locks;
@@ -25,12 +25,12 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
  * already be, or be about to be, on the invoice by another route, and a
  * second record of it would double the receipt:
  *
- * - a payment still in flight ({@see self::inFlight()}): `pending` (an
- *   uncleared cheque recorded by hand, a Stripe bank debit still processing),
- *   a Stripe payment stored as `failed`, whose intent returns to
- *   `requires_payment_method` and can still be confirmed
- *   ({@see SquareLinkRepository::STRIPE_IN_FLIGHT}), or a status SVC cannot
- *   read, which cannot be shown not to be in flight;
+ * - money still in flight ({@see MoneyInFlight}, the answer every writer of
+ *   an invoice's collection shares): a `pending` payment (an uncleared cheque
+ *   recorded by hand, a Stripe bank debit still processing), a Stripe payment
+ *   stored as `failed`, whose intent returns to `requires_payment_method` and
+ *   can still be confirmed, a status SVC cannot read, which cannot be shown
+ *   not to be in flight, or an autopay charge that has not been settled;
  * - an invoice Square collects ({@see SquareCollectionGuard}), whose payments
  *   Square's own sync records.
  *
@@ -75,6 +75,7 @@ final class PaymentCollectionGuard
     public function __construct(
         private readonly SquareCollectionGuard $square,
         private readonly SquareLinkRepository $links,
+        private readonly InvoiceMoneyInFlight $moneyInFlight = new InvoiceMoneyInFlight,
     ) {}
 
     /**
@@ -123,10 +124,19 @@ final class PaymentCollectionGuard
         $lockedAgreement = $locked->client_agreement_id === null ? null : (int) $locked->client_agreement_id;
         abort_unless($lockedAgreement === $agreement['agreement_id'], 409, 'The invoice changed while this payment waited for it; read it and retry.');
 
-        $pending = $this->inFlightPayments($locked);
+        $inFlight = $this->moneyInFlight->of($locked);
+        // Autopay claims under the invoice lock and advances the invoice's
+        // revision, as a recorded payment does, so the check above covers it.
+        if ($inFlight->autopayCharge) {
+            throw new DomainException(MoneyInFlight::autopayRefusal(
+                (string) $locked->invoice_number,
+                'recording a payment by hand now could count the same money twice',
+            ));
+        }
+        $pending = $inFlight->payments();
         if ($pending > 0) {
             throw new DomainException(sprintf(
-                'Invoice %s has %d payment%s still in flight (pending, or a Stripe payment that can still be retried), so recording another could count the same money twice. Settle %s with payments.set_status, or let the processor finish, then record.',
+                'Invoice %s has %d payment%s still in flight (pending, or a Stripe payment that can still be retried), so recording another could count the same money twice. Settle %s with payments.set_status, or let the processor finish, then record. A declined Stripe payment is canceled at Stripe when this is asked; one still listed could not be, so try again in a few minutes or cancel its PaymentIntent in the Stripe dashboard.',
                 (string) $locked->invoice_number,
                 $pending,
                 $pending === 1 ? '' : 's',
@@ -156,8 +166,12 @@ final class PaymentCollectionGuard
      */
     public function summary(ClientInvoice $invoice): array
     {
+        $inFlight = $this->moneyInFlight->of($invoice);
+
         return [
-            'pending_payments' => $this->inFlightPayments($invoice),
+            // An unsettled autopay charge is a payment in flight that has no
+            // payment row yet, and refuses a record just as one does.
+            'pending_payments' => $inFlight->payments() + ($inFlight->autopayCharge ? 1 : 0),
             'collection_owner' => $this->square->isSquareCollected($invoice) ? self::OWNER_SQUARE : self::OWNER_SVC,
         ];
     }
@@ -171,46 +185,6 @@ final class PaymentCollectionGuard
      */
     public static function inFlight(mixed $status, mixed $provider): bool
     {
-        $parsed = is_string($status) ? InvoicePaymentStatus::tryFrom($status) : null;
-        if ($parsed === null) {
-            return true;
-        }
-        if ($provider === self::STRIPE && in_array($parsed->value, SquareLinkRepository::STRIPE_IN_FLIGHT, true)) {
-            return true;
-        }
-
-        return match ($parsed) {
-            InvoicePaymentStatus::Pending => true,
-            InvoicePaymentStatus::Succeeded, InvoicePaymentStatus::Failed, InvoicePaymentStatus::Refunded,
-            InvoicePaymentStatus::Disputed, InvoicePaymentStatus::Canceled => false,
-        };
-    }
-
-    /** The provider name Stripe payments are stored under, as {@see SquareLinkRepository} reads it. */
-    private const string STRIPE = 'stripe';
-
-    /**
-     * The invoice's payments that may still be in flight, counted from just
-     * their status and provider, streamed rather than hydrated: an invoice's
-     * whole payment history is never loaded as models. Not grouped in SQL,
-     * where a case-insensitive collation would fold `SUCCEEDED` into
-     * `succeeded` before PHP could tell them apart.
-     */
-    private function inFlightPayments(ClientInvoice $invoice): int
-    {
-        $count = 0;
-        foreach (ClientInvoicePayment::query()
-            ->where('workspace_id', $invoice->workspace_id)
-            ->where('client_invoice_id', $invoice->id)
-            ->toBase()
-            ->select(['status', 'provider'])
-            ->orderBy('id')
-            ->cursor() as $payment) {
-            if (self::inFlight($payment->status ?? null, $payment->provider ?? null)) {
-                $count++;
-            }
-        }
-
-        return $count;
+        return MoneyInFlight::paymentInFlight($status, $provider);
     }
 }

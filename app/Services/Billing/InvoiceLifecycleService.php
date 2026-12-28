@@ -35,6 +35,7 @@ use App\Support\Billing\InvoicePaymentStatus;
 use App\Support\Billing\InvoiceStatus;
 use App\Support\Billing\ManualPaymentChange;
 use App\Support\Billing\ManualPaymentOutcome;
+use App\Support\Billing\MoneyInFlight;
 use App\Support\Billing\PaymentCorrection;
 use App\Support\Billing\PaymentCorrectionOutcome;
 use App\Support\Billing\PaymentDateBounds;
@@ -68,6 +69,15 @@ final class InvoiceLifecycleService
      */
     private const AMBIGUOUS_DELIVERY_CLAIM_MINUTES = 60;
 
+    /** `review` on `invoice.payment_received`: a dispute was won after the invoice was voided. */
+    public const string REVIEW_RESTORED_ON_VOID_INVOICE = 'restored_on_void_invoice';
+
+    /** `review` on `invoice.payment_received`: the processor collected a payment for an invoice voided meanwhile. */
+    public const string REVIEW_RECEIVED_ON_VOID_INVOICE = 'received_on_void_invoice';
+
+    /** `review` on `invoice.payment_received`: the processor collected more than the invoice still owed. */
+    public const string REVIEW_RECEIVED_OVER_BALANCE = 'received_over_invoice_balance';
+
     public function __construct(
         private readonly WorkspaceAuthorization $workspaceAuthorization,
         private readonly ClientActivityRecorder $activities,
@@ -78,6 +88,7 @@ final class InvoiceLifecycleService
         private readonly PaymentRefundLedger $refunds = new PaymentRefundLedger,
         private readonly InvoiceDeferredWorkStatements $deferredWorkStatements = new InvoiceDeferredWorkStatements,
         private readonly InvoiceAccountingJournal $accounting = new InvoiceAccountingJournal,
+        private readonly InvoiceMoneyInFlight $moneyInFlight = new InvoiceMoneyInFlight,
     ) {}
 
     /**
@@ -1385,6 +1396,11 @@ final class InvoiceLifecycleService
                 return $locked;
             }
 
+            // The payments and the autopay claim below are read plainly, so
+            // from this transaction's snapshot. Both are written under the
+            // invoice lock and advance its revision; a snapshot that holds an
+            // older one than the locked row may not contain them.
+            $this->moneyInFlight->refuseOlderSnapshot($locked);
             $this->assertNoMoneyOrDeliveryInFlight($locked, 'voided', 'voiding');
 
             $this->assertLockedAgreementIsTheInvoices($invoice, $locked);
@@ -1469,6 +1485,9 @@ final class InvoiceLifecycleService
                 $assertLocked($locked);
             }
 
+            // As void does: the payments and the autopay claim are read from
+            // this transaction's snapshot, so an older one is refused first.
+            $this->moneyInFlight->refuseOlderSnapshot($locked);
             $this->assertNoMoneyOrDeliveryInFlight($locked, 'reopened', 'reopening');
             if ($locked->status !== InvoiceStatus::Issued->value) {
                 throw new DomainException(sprintf(
@@ -1683,25 +1702,46 @@ final class InvoiceLifecycleService
             );
         }
 
-        $hasPendingPayments = $locked->payments()
-            ->where('workspace_id', $locked->workspace_id)
-            ->where('status', InvoicePaymentStatus::Pending->value)
-            ->exists();
-        if ($hasPendingPayments) {
+        // One answer, shared with every other writer that would change who
+        // collects this invoice or what it owes ({@see MoneyInFlight}).
+        $inFlight = $this->moneyInFlight->of($locked);
+        if ($inFlight->pendingPayments > 0) {
             throw new DomainException('Cancel or resolve pending payments before '.$gerund.' this invoice.');
+        }
+        if ($inFlight->autopayCharge) {
+            throw new DomainException(MoneyInFlight::autopayRefusal((string) $locked->invoice_number, 'it cannot be '.$past.' yet'));
+        }
+        // A declined card payment the client can still complete. The caller
+        // asks Stripe to cancel these before it gets here
+        // ({@see DeclinedCardPayments}); one that is left could not be.
+        if ($inFlight->retryableStripePayments > 0) {
+            throw new DomainException(MoneyInFlight::retryableRefusal((string) $locked->invoice_number, 'it cannot be '.$past.' yet'));
         }
     }
 
     /**
+     * `$processorReceipt` is for a processor's own report that it has collected
+     * money - Stripe's `payment_intent.succeeded`, or a PaymentIntent a person
+     * read back from Stripe. That money exists whatever the invoice has become
+     * since the charge started, so a succeeded payment is recorded even where
+     * one entered by hand is refused: against a void invoice, which stays void,
+     * and beyond the balance, where the excess becomes the client's derived
+     * overpayment credit as any overpayment does. Either is named for review
+     * in the `invoice.payment_received` activity (`review`, and
+     * `overpaid_amount`), as a dispute won on a void invoice is
+     * ({@see self::writePaymentStatus()}). Nothing else about the payment is
+     * relaxed, and a payment in any other status is refused as before.
+     *
      * @param  array<string, mixed>  $data
      * @param  (callable(ClientInvoice): void)|null  $assertLocked
      */
-    public function applyPayment(ClientInvoice $invoice, array $data, ?Workspace $workspace = null, ?callable $assertLocked = null): ClientInvoicePayment
+    public function applyPayment(ClientInvoice $invoice, array $data, ?Workspace $workspace = null, ?callable $assertLocked = null, bool $processorReceipt = false): ClientInvoicePayment
     {
-        return DB::transaction(function () use ($invoice, $data, $workspace, $assertLocked): ClientInvoicePayment {
+        return DB::transaction(function () use ($invoice, $data, $workspace, $assertLocked, $processorReceipt): ClientInvoicePayment {
             BillingMaintenance::share($workspace->id ?? $invoice->workspace_id);
             $locked = $this->lockInvoice($invoice, $workspace);
-            if ($locked->status === 'void') {
+            $collected = $processorReceipt && $this->paymentStatus($data['status'] ?? null) === InvoicePaymentStatus::Succeeded;
+            if ($locked->status === 'void' && ! $collected) {
                 throw new DomainException('A payment cannot be applied to a void invoice.');
             }
             if ($locked->status === 'draft') {
@@ -1854,7 +1894,17 @@ final class InvoiceLifecycleService
             // the ordinary case rather than an edge one.
             $processorPurchase = $locked->invoice_kind === 'credit_purchase' && in_array($data['provider'] ?? null, ['stripe', 'square'], true)
                 && isset($data['provider_payment_identifier']);
-            if ($status === InvoicePaymentStatus::Succeeded && $amount > $locked->balance_amount && ! $processorPurchase) {
+            // Money a processor reports it has already collected is recorded
+            // where it does not fit, and named for a person to review.
+            $review = null;
+            $overpaid = null;
+            if ($collected && $locked->status === 'void') {
+                $review = self::REVIEW_RECEIVED_ON_VOID_INVOICE;
+            } elseif ($collected && $amount > $locked->balance_amount && ! $processorPurchase) {
+                $review = self::REVIEW_RECEIVED_OVER_BALANCE;
+                $overpaid = $amount - $locked->balance_amount;
+            }
+            if ($status === InvoicePaymentStatus::Succeeded && $amount > $locked->balance_amount && ! $processorPurchase && $review === null) {
                 throw new DomainException('Payment cannot exceed the invoice balance.');
             }
 
@@ -1883,7 +1933,8 @@ final class InvoiceLifecycleService
                 'idempotency_key' => $key,
             ]);
 
-            if ($processorPurchase && $status === InvoicePaymentStatus::Succeeded && $locked->purchase_cancelled > 0 && $amount > $locked->balance_amount) {
+            if ($processorPurchase && $status === InvoicePaymentStatus::Succeeded && $locked->purchase_cancelled > 0 && $amount > $locked->balance_amount
+                && $review !== self::REVIEW_RECEIVED_ON_VOID_INVOICE) {
                 app(CreditJournal::class)->append($locked, 'late_payment', 'payment:'.$payment->id, $amount - $locked->balance_amount, [
                     'payment' => $payment->public_id, 'provider' => $payment->provider,
                 ]);
@@ -1909,8 +1960,15 @@ final class InvoiceLifecycleService
             if ((int) $locked->lock_version === $revision) {
                 $locked->advanceAgentRevision();
             }
+            if ($overpaid !== null) {
+                // The excess is settled money the credit pool is derived from.
+                $this->advancePaymentRevision($locked);
+            }
             if ($status === InvoicePaymentStatus::Succeeded) {
-                $this->recordPaymentActivity($locked, $payment, 'invoice.payment_received');
+                $this->recordPaymentActivity($locked, $payment, 'invoice.payment_received', null, [
+                    ...($overpaid === null ? [] : ['overpaid_amount' => $overpaid]),
+                    ...($review === null ? [] : ['review' => $review]),
+                ]);
                 $this->recordMarkedPaid($locked, $previousInvoiceStatus, $payment->public_id);
                 $this->approveOnPaymentInFull($locked, $previousInvoiceStatus, $data);
             }
@@ -2014,6 +2072,25 @@ final class InvoiceLifecycleService
     public function setPaymentStatus(ClientInvoicePayment $payment, string $status, ?Workspace $workspace = null): ClientInvoicePayment
     {
         return $this->writePaymentStatus($payment, $this->paymentStatus($status), $workspace);
+    }
+
+    /**
+     * Record that the processor collected one of its payments.
+     *
+     * {@see self::setPaymentStatus()} with `succeeded`, for a report the
+     * processor itself makes of a charge that completed. The charge may have
+     * been started before the invoice was voided or paid another way; the
+     * money exists either way, so it is recorded rather than refused - against
+     * a void invoice, which stays void, or beyond what the invoice still owed,
+     * where the excess becomes the client's derived overpayment credit - and
+     * the `invoice.payment_received` activity names it for review
+     * ({@see self::REVIEW_RECEIVED_ON_VOID_INVOICE},
+     * {@see self::REVIEW_RECEIVED_OVER_BALANCE}). Refusing it would leave the
+     * processor's notification failed for good and the money on no record.
+     */
+    public function recordProcessorSuccess(ClientInvoicePayment $payment, ?Workspace $workspace = null): ClientInvoicePayment
+    {
+        return $this->writePaymentStatus($payment, InvoicePaymentStatus::Succeeded, $workspace, processorReceipt: true);
     }
 
     /**
@@ -2139,6 +2216,7 @@ final class InvoiceLifecycleService
      * @param  (callable(): array<string, string|null>)|null  $extra  more for the activity, read after the guard
      * @param  bool  $manual  a hand-recorded change: leaving `succeeded` must fit the reconciliations, and the invoice must be read current
      * @param  int|null  $disputedAmount  for `disputed`, the part of the payment a processor withholds; null is all of it
+     * @param  bool  $processorReceipt  the processor reports it collected this payment: recorded where it no longer fits, and named for review ({@see self::recordProcessorSuccess()})
      */
     private function writePaymentStatus(
         ClientInvoicePayment $payment,
@@ -2148,8 +2226,9 @@ final class InvoiceLifecycleService
         ?callable $extra = null,
         bool $manual = false,
         ?int $disputedAmount = null,
+        bool $processorReceipt = false,
     ): ClientInvoicePayment {
-        return DB::transaction(function () use ($payment, $next, $workspace, $guard, $extra, $manual, $disputedAmount): ClientInvoicePayment {
+        return DB::transaction(function () use ($payment, $next, $workspace, $guard, $extra, $manual, $disputedAmount, $processorReceipt): ClientInvoicePayment {
             BillingMaintenance::share($workspace->id ?? $payment->workspace_id);
             $query = ClientInvoicePayment::query()->where('workspace_id', $payment->workspace_id)->whereKey($payment->id)->tap(Locks::forUpdate());
             if ($workspace !== null) {
@@ -2220,13 +2299,16 @@ final class InvoiceLifecycleService
             $processorRestoration = ! $manual && $next === InvoicePaymentStatus::Succeeded
                 && $lockedPayment->status === InvoicePaymentStatus::Disputed->value;
             $review = null;
+            // A processor's report that it collected the payment, like a
+            // restoration, is of money the business holds.
+            $collected = $processorReceipt && ! $manual && $next === InvoicePaymentStatus::Succeeded;
             if ($next === InvoicePaymentStatus::Succeeded && $invoice->status === 'void') {
-                if (! $processorRestoration) {
+                if (! $processorRestoration && ! $collected) {
                     throw new DomainException('A payment succeeded against a void invoice; refund it or un-void the invoice before recording it.');
                 }
                 // Recorded, and the invoice stays void: the money belongs to
                 // no live invoice, so it is named for review instead.
-                $review = 'restored_on_void_invoice';
+                $review = $processorRestoration ? self::REVIEW_RESTORED_ON_VOID_INVOICE : self::REVIEW_RECEIVED_ON_VOID_INVOICE;
             }
             if ($next === InvoicePaymentStatus::Succeeded) {
                 // A positive filter, so another row of an unreadable status is
@@ -2246,10 +2328,15 @@ final class InvoiceLifecycleService
                     // again in the meantime: it is recorded and the excess is
                     // left to the derived overpayment credit, named in the
                     // activity for review. Everything else is still refused.
-                    if (! $processorRestoration && ($invoice->invoice_kind !== 'credit_purchase' || $manual)) {
+                    $purchase = $invoice->invoice_kind === 'credit_purchase' && ! $manual;
+                    if (! $processorRestoration && ! $collected && ! $purchase) {
                         throw new DomainException('Successful payments cannot exceed the invoice total.');
                     }
                     $restoredOverpayment = min($overpaid, $lockedPayment->amount - $lockedPayment->refunded_amount);
+                    if (! $processorRestoration && ! $purchase) {
+                        // Collected after the invoice was paid another way.
+                        $review = self::REVIEW_RECEIVED_OVER_BALANCE;
+                    }
                 }
             }
             // Leaving or entering `succeeded` changes the settled money the
@@ -2264,7 +2351,7 @@ final class InvoiceLifecycleService
                 $this->settleReservation($invoice, $lockedPayment, $lockedPayment->amount, $lockedPayment->refunded_amount);
             }
             if ($next === InvoicePaymentStatus::Succeeded && $invoice->invoice_kind === 'credit_purchase'
-                && $invoice->purchase_cancelled > 0 && ! $processorRestoration
+                && $invoice->purchase_cancelled > 0 && ! $processorRestoration && $review !== self::REVIEW_RECEIVED_ON_VOID_INVOICE
                 && $lockedPayment->amount - $lockedPayment->refunded_amount > $invoice->balance_amount) {
                 app(CreditJournal::class)->append($invoice, 'late_payment', 'payment:'.$lockedPayment->id, $lockedPayment->amount - $lockedPayment->refunded_amount - $invoice->balance_amount, [
                     'payment' => $lockedPayment->public_id,

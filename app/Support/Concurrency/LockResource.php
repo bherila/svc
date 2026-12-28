@@ -90,6 +90,12 @@ enum LockResource: string
 
     case ClientInvoice = 'client_invoices';
     case ClientInvoiceLine = 'client_invoice_lines';
+    // An invoice's autopay claim is written under the invoice lock and moves
+    // the invoice's revision, so the invoice's own writers read it plainly.
+    // Marking an agreement billed in Square has no invoice locked: it reads
+    // its invoices' unsettled claims under a share lock, after the agreement
+    // and the Stripe payments it reads first, and before the email deliveries.
+    case InvoiceAutopayAttempt = 'invoice_autopay_attempts';
 
     // Numbering, which every generator reaches only once it has an invoice to
     // number, and the workspace row that serialises the counter.

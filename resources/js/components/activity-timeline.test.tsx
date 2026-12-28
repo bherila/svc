@@ -67,6 +67,42 @@ describe('activity timeline', () => {
         ).not.toBeInTheDocument();
     });
 
+    it('says when a received payment needs a decision, and what the choices are', () => {
+        render(
+            <ActivityTimeline
+                activities={[
+                    'received_on_void_invoice',
+                    'restored_on_void_invoice',
+                    'received_over_invoice_balance',
+                    'something_else',
+                ].map((review) => ({
+                    id: review,
+                    action: 'invoice.payment_received',
+                    actor_name: null,
+                    payload: { review, amount: 10000 },
+                    created_at: null,
+                }))}
+            />,
+        );
+
+        expect(
+            screen.getByText(
+                'Needs review: this payment arrived after the invoice was voided. The invoice stays void; refund the payment or bill it again.',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                'Needs review: this payment was restored after the invoice was voided. The invoice stays void; refund the payment or bill it again.',
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                'Needs review: this payment arrived for more than the invoice still owed. The excess is held as client credit; refund it or keep it as credit.',
+            ),
+        ).toBeInTheDocument();
+        expect(screen.getAllByText(/^Needs review/)).toHaveLength(3);
+    });
+
     it('exposes the server-provided correction evidence capability', () => {
         const href =
             '/workspaces/synthetic/invoices/synthetic/corrections/synthetic';

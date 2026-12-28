@@ -14,8 +14,10 @@ use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Billing\Autopay\AutopayAttemptState;
 use App\Support\Billing\Autopay\AutopayIntentCheck;
 use App\Support\Billing\Autopay\AutopayVerifiedIntent;
+use App\Support\Billing\RetryableConflict;
 use App\Support\WorkspaceClock;
 use DomainException;
+use Illuminate\Support\Facades\DB;
 use Stripe\Exception\ApiErrorException;
 use Throwable;
 
@@ -117,20 +119,37 @@ final class AutopayResolutionService
         if ($verified === null) {
             throw new AutopayVersionConflict('The attempt changed while the PaymentIntent was being checked; read it and retry.');
         }
-        $this->close($workspace, $attempt, $actor, [
-            'state' => AutopayAttemptState::Submitted->value,
-            'payment_intent_id' => $verified->id,
-        ], $note);
-        $this->ledger->record($workspace, $invoice, $attempt, $verified->id, $verified->amount, $verified->status);
-        $this->activities->record($workspace, $this->company($workspace, $invoice), 'invoice.autopay_resolved', $invoice, [
-            'outcome' => 'charged',
-            'amount' => $verified->amount,
-            'currency' => $verified->currency,
-            'payment_intent_id' => $verified->id,
-            'note' => $note,
-        ], $actor, $attempt->public_id);
 
-        return $attempt;
+        // One transaction: the attempt is closed only if its payment is in the
+        // ledger, so nobody is told a charge was recorded when nothing was.
+        return DB::transaction(function () use ($workspace, $invoice, $actor, $verified, $note, $attempt): InvoiceAutopayAttempt {
+            $this->close($workspace, $attempt, $actor, [
+                'state' => AutopayAttemptState::Submitted->value,
+                'payment_intent_id' => $verified->id,
+            ], $note);
+            try {
+                $this->ledger->enter($workspace, $invoice, $attempt, $verified->id, $verified->amount, $verified->status, collected: true);
+            } catch (DomainException $refusal) {
+                if ($refusal instanceof RetryableConflict) {
+                    throw $refusal;
+                }
+                throw new DomainException(sprintf(
+                    'Stripe shows this charge, but it could not be entered on invoice %s: %s Nothing was recorded and the attempt is still held. '
+                    .'If the charge is still processing, close the attempt out once Stripe has settled it; otherwise fix what is named and retry.',
+                    (string) $invoice->invoice_number,
+                    $refusal->getMessage(),
+                ), previous: $refusal);
+            }
+            $this->activities->record($workspace, $this->company($workspace, $invoice), 'invoice.autopay_resolved', $invoice, [
+                'outcome' => 'charged',
+                'amount' => $verified->amount,
+                'currency' => $verified->currency,
+                'payment_intent_id' => $verified->id,
+                'note' => $note,
+            ], $actor, $attempt->public_id);
+
+            return $attempt;
+        });
     }
 
     /**

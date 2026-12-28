@@ -32,6 +32,8 @@ final class StripePaymentIntentService
         private readonly WorkspaceAuthorization $workspaceAuthorization,
         private readonly WorkspaceClock $clock = new WorkspaceClock,
         private readonly ?SquareCollectionGuard $squareCollection = null,
+        private readonly ?DeclinedCardPayments $declined = null,
+        private readonly InvoiceMoneyInFlight $moneyInFlight = new InvoiceMoneyInFlight,
     ) {}
 
     /** @return array{payment_intent_id:string,client_secret:string|null,payment:ClientInvoicePayment} */
@@ -44,6 +46,9 @@ final class StripePaymentIntentService
             throw new DomainException('Invoice does not belong to this workspace.');
         }
 
+        // A form the client's card was declined on can still be completed, so
+        // it is closed at Stripe before another is opened beside it.
+        ($this->declined ?? app(DeclinedCardPayments::class))->release($invoice, $workspace);
         $this->cancelOutdatedAttempt($invoice, $workspace);
 
         $result = DB::transaction(function () use ($invoice, $workspace, $paymentMethodId, $idempotencyKey): array {
@@ -73,7 +78,8 @@ final class StripePaymentIntentService
     }
 
     /**
-     * Cancel the card forms nobody has opened for {@see self::ABANDONED_AFTER_HOURS}.
+     * Cancel the card forms nobody has opened for {@see self::ABANDONED_AFTER_HOURS},
+     * a form the client's card was declined on included.
      * One left open reserves its invoice, so autopay skips the invoice and it
      * cannot be voided; and it can still collect, even after the invoice was
      * paid another way.
@@ -90,7 +96,8 @@ final class StripePaymentIntentService
         $found = [];
         $abandoned = ClientInvoicePayment::query()
             ->where('provider', 'stripe')
-            ->where('status', InvoicePaymentStatus::Pending->value)
+            // Declined forms too: one can be completed for as long as it is open.
+            ->whereIn('status', [InvoicePaymentStatus::Pending->value, InvoicePaymentStatus::Failed->value])
             ->where('updated_at', '<=', $this->clock->now()->utc()->subHours(self::ABANDONED_AFTER_HOURS));
         foreach ($abandoned->clone()->with('invoice.workspace')->lazyById(100) as $payment) {
             if (count($found) >= $limit) {
@@ -169,6 +176,17 @@ final class StripePaymentIntentService
                 .'cannot be established and a new payment intent must not be created. Classify or correct '
                 .'that payment status first.'
             );
+        }
+
+        // Money already on its way by another route ({@see MoneyInFlight}).
+        // Autopay claims under this invoice's lock, and this transaction's
+        // first ordinary read follows that lock, so a claim is seen here.
+        $inFlight = $this->moneyInFlight->of($invoice);
+        if ($inFlight->autopayCharge) {
+            throw new DomainException('This invoice is being charged to the saved payment method by autopay right now. Check back in a few minutes: if that charge goes through, nothing more is owed.');
+        }
+        if ($inFlight->retryableStripePayments > 0) {
+            throw new DomainException('An earlier card payment on this invoice was declined and is still open with the card processor, so a new one cannot be started beside it. Try again in a few minutes.');
         }
 
         // Pending intents reserve balance: without this, two concurrent requests with

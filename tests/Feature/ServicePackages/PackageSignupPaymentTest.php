@@ -9,6 +9,7 @@ use App\Models\ClientAgreement;
 use App\Models\ClientAgreementRecurringItem;
 use App\Models\ClientAutopayConsent;
 use App\Models\ClientCompany;
+use App\Models\ClientCompanyActivity;
 use App\Models\ClientCompanyMembership;
 use App\Models\ClientInvoice;
 use App\Models\ClientInvoiceLine;
@@ -580,10 +581,52 @@ final class PackageSignupPaymentTest extends TestCase
     }
 
     /**
+     * EDGE-1: a sign-up card that was declined can still be completed, so the
+     * lapse closes it at Stripe before it voids the invoice, and holds while
+     * Stripe will not close it.
+     */
+    #[Requirement('EDGE-1', 'ACC-6')]
+    public function test_a_declined_sign_up_payment_is_closed_at_stripe_before_the_lapse_voids_its_invoice(): void
+    {
+        [$workspace, , $package, $company, $contact] = $this->world(['charge_first_period' => true, 'pay_before_activation' => true, 'activation_mode' => 'automatic']);
+        $enrollment = $this->accept($contact, $company, $package);
+        $invoice = $this->signupInvoice($enrollment);
+        $intent = app(StripePaymentIntentService::class)->create($invoice, $workspace, null, 'synthetic-declined-intent');
+        $this->deliver($this->paymentEvent('evt_synthetic_attempt_failed', $intent['payment_intent_id'], $invoice->total_amount, 'payment_intent.payment_failed'))->assertOk();
+        $this->travelTo(CarbonImmutable::parse('2026-12-01 10:00:00', 'UTC'));
+
+        // Stripe cannot be asked about it (the synthetic account has no answer): held, nothing voided.
+        $this->assertSame([LapseOutcome::Held->value], array_column($this->lapseRun()['outcomes'], 'outcome'));
+        $this->assertSame(['awaiting_payment', 'issued'], [$enrollment->refresh()->status, $this->signupInvoice($enrollment)->status]);
+
+        $status = 'requires_payment_method';
+        $this->connectStripe(function (string $method, string $path, array $params) use ($intent, $invoice, $workspace, &$status): array {
+            if (! str_starts_with($path, '/v1/payment_intents/'.$intent['payment_intent_id'])) {
+                return $this->stripeAnswers($method, $path, $params);
+            }
+            if (str_ends_with($path, '/cancel')) {
+                $status = 'canceled';
+            }
+
+            return [[
+                'id' => $intent['payment_intent_id'], 'object' => 'payment_intent', 'status' => $status, 'amount' => $invoice->total_amount, 'currency' => 'usd',
+                'next_action' => null, 'metadata' => ['invoice_public_id' => $invoice->public_id, 'workspace_public_id' => $workspace->public_id],
+            ]];
+        });
+        // A preview asks Stripe nothing and changes nothing.
+        $this->assertSame([LapseOutcome::Held->value], array_column($this->lapseRun(false)['outcomes'], 'outcome'));
+        $this->assertSame('requires_payment_method', $status);
+
+        $this->assertSame([LapseOutcome::Lapsed->value], array_column($this->lapseRun()['outcomes'], 'outcome'));
+        $this->assertSame(['canceled', 'canceled'], [$status, $intent['payment']->refresh()->status]);
+        $this->assertSame(['lapsed', 'void'], [$enrollment->refresh()->status, $this->signupInvoice($enrollment)->status]);
+        $this->assertNull(collect(app(WorkspaceActionQueue::class)->forManager($workspace))->firstWhere('kind', 'enrollment_paid_after_lapse'));
+    }
+
+    /**
      * EDGE-1: Stripe reports a payment as succeeded after the lapse voided the
-     * invoice. The existing path refuses money on a void invoice and records
-     * the event for review; nothing is refunded or activated, and Needs you
-     * says so.
+     * invoice. The money is recorded against the void invoice and named for
+     * review; nothing is refunded or activated, and Needs you says so.
      */
     #[Requirement('EDGE-1')]
     public function test_money_after_the_lapse_is_neither_refunded_nor_activated_and_appears_in_needs_you(): void
@@ -591,17 +634,22 @@ final class PackageSignupPaymentTest extends TestCase
         [$workspace, , $package, $company, $contact] = $this->world(['charge_first_period' => true, 'pay_before_activation' => true, 'activation_mode' => 'automatic']);
         $enrollment = $this->accept($contact, $company, $package);
         $intent = app(StripePaymentIntentService::class)->create($this->signupInvoice($enrollment), $workspace, null, 'synthetic-retried-intent');
-        // The first attempt fails, so nothing is in flight when the lapse runs.
         $total = $this->signupInvoice($enrollment)->total_amount;
         $this->deliver($this->paymentEvent('evt_synthetic_attempt_failed', $intent['payment_intent_id'], $total, 'payment_intent.payment_failed'))->assertOk();
+        // A sign-up lapsed with its declined payment still open at Stripe, as
+        // one lapsed before declined payments were closed first.
         $this->travelTo(CarbonImmutable::parse('2026-12-01 10:00:00', 'UTC'));
-        $this->assertSame([LapseOutcome::Lapsed->value], array_column($this->lapseRun()['outcomes'], 'outcome'));
-        $this->assertSame('void', $this->signupInvoice($enrollment)->status);
+        DB::table('client_invoices')->where('id', $this->signupInvoice($enrollment)->id)->update(['status' => 'void', 'voided_at' => now(), 'balance_amount' => 0]);
+        DB::table('service_package_enrollments')->where('id', $enrollment->id)->update(['status' => 'lapsed', 'lapsed_at' => now()]);
 
         // The client retries the same intent, and Stripe says it succeeded.
-        $this->deliver($this->paymentEvent('evt_synthetic_after_lapse', $intent['payment_intent_id'], $total, created: 1_800_000_000))->assertStatus(409);
-        // The existing refusal of money on a void invoice, recorded for review.
-        $this->assertDatabaseHas('client_stripe_events', ['stripe_event_id' => 'evt_synthetic_after_lapse', 'status' => 'failed', 'error_summary' => 'A payment succeeded against a void invoice; refund it or un-void the invoice before recording it.']);
+        $this->deliver($this->paymentEvent('evt_synthetic_after_lapse', $intent['payment_intent_id'], $total, created: 1_800_000_000))->assertOk();
+        // Recorded, and named for review: the money is not left on no record.
+        $this->assertDatabaseHas('client_stripe_events', ['stripe_event_id' => 'evt_synthetic_after_lapse', 'status' => 'processed']);
+        $payment = $intent['payment']->refresh();
+        $this->assertSame('succeeded', $payment->status);
+        $received = ClientCompanyActivity::query()->where('action', 'invoice.payment_received')->where('subject_public_id', $payment->public_id)->sole();
+        $this->assertSame(InvoiceLifecycleService::REVIEW_RECEIVED_ON_VOID_INVOICE, $received->payload['review']);
 
         $this->assertSame('lapsed', $enrollment->refresh()->status);
         $this->assertSame('draft', $this->agreement($enrollment)->status);

@@ -17,6 +17,7 @@ use App\Support\Billing\Autopay\AutopayInvoiceView;
 use App\Support\Billing\Autopay\AutopayVerdict;
 use App\Support\Billing\Autopay\AutopayWording;
 use App\Support\Billing\InvoicePaymentStatus;
+use App\Support\Billing\MoneyInFlight;
 use App\Support\Billing\PaymentMethods\SavedMethodType;
 use App\Support\WorkspaceClock;
 use Illuminate\Support\Collection;
@@ -85,8 +86,9 @@ final class AutopayReader
         $attemptPayment = $attempt?->payment_intent_id === null ? null : $payments->first(
             static fn (ClientInvoicePayment $payment): bool => $payment->provider === 'stripe' && $payment->provider_payment_identifier === $attempt->payment_intent_id,
         );
-        $inFlight = $payments->contains(static fn (ClientInvoicePayment $payment): bool => $payment->hasUnreadableStatus()
-            || $payment->status === InvoicePaymentStatus::Pending->value);
+        // The answer every writer of an invoice's collection shares: pending,
+        // unreadable, or declined at Stripe and still open to be completed.
+        $inFlight = $payments->contains(static fn (ClientInvoicePayment $payment): bool => MoneyInFlight::paymentInFlight($payment->status, $payment->provider));
         $on = $invoice->invoice_kind !== 'credit_purchase' && $company->autopay_enabled_at !== null && $company->autopay_limit_amount !== null;
 
         $facts = new AutopayFacts(

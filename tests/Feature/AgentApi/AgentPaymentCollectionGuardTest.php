@@ -318,8 +318,9 @@ final class AgentPaymentCollectionGuardTest extends TestCase
         $arrived = false;
         DB::listen(function (QueryExecuted $event) use ($owner, $workspace, $invoice, $arrival, &$arrived): void {
             $sql = str_replace(['"', '`'], '', strtolower($event->sql));
-            // The action's unlocked lookup by public id, before the lock.
-            if ($arrived || ! str_starts_with($sql, 'select') || ! str_contains($sql, 'from client_invoices') || ! str_contains($sql, 'public_id =')) {
+            // The action's unlocked lookup by public id, in its transaction
+            // (the test's own is the first level) and before the lock.
+            if ($arrived || DB::transactionLevel() < 2 || ! str_starts_with($sql, 'select') || ! str_contains($sql, 'from client_invoices') || ! str_contains($sql, 'public_id =')) {
                 return;
             }
             $arrived = true;

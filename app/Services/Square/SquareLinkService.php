@@ -12,8 +12,10 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Activity\ClientActivityRecorder;
 use App\Services\Billing\CreditPurchase;
+use App\Services\Billing\InvoiceMoneyInFlight;
 use App\Support\AgentApi\AgentApiVersion;
 use App\Support\Billing\InvoiceStatus;
+use App\Support\Billing\MoneyInFlight;
 use App\Support\Concurrency\Locks;
 use App\Support\Square\SquareInvoiceReference;
 use App\Support\WorkspaceClock;
@@ -45,6 +47,7 @@ final class SquareLinkService
         private readonly SquareLinkRepository $links,
         private readonly ClientActivityRecorder $activities,
         private readonly WorkspaceClock $clock = new WorkspaceClock,
+        private readonly InvoiceMoneyInFlight $moneyInFlight = new InvoiceMoneyInFlight,
     ) {}
 
     /**
@@ -77,6 +80,12 @@ final class SquareLinkService
                 // who read it after sees the payment here.
                 if ($this->links->hasStripePaymentInFlight($locked)) {
                     abort(409, sprintf('A Stripe payment on invoice %s can still complete (pending, or failed and retryable). Let it succeed or cancel it in Stripe before Square collects this invoice.', (string) $locked->invoice_number));
+                }
+                // Nor while autopay is charging it. The claim is written under
+                // this invoice's lock and advances its version, so the version
+                // check above has already refused a caller who read before it.
+                if ($this->moneyInFlight->of($locked)->autopayCharge) {
+                    abort(409, MoneyInFlight::autopayRefusal((string) $locked->invoice_number, 'Square cannot collect it yet'));
                 }
                 // Nor while an email to the client may be leaving: a claim
                 // commits before the message is sent, outside its lock.
@@ -366,6 +375,12 @@ final class SquareLinkService
                 $pending = $this->links->stripePaymentInFlightForAgreement($locked);
                 if ($pending !== null) {
                     abort(409, sprintf('A Stripe payment on invoice %s of this agreement can still complete (pending, or failed and retryable). Let it succeed or cancel it in Stripe before Square collects the agreement\'s invoices.', $pending));
+                }
+                // Nor while autopay is charging one of them: a locking read
+                // again, and autopay claims under a share lock on this agreement.
+                $charging = $this->moneyInFlight->autopayChargeForAgreement($locked);
+                if ($charging !== null) {
+                    abort(409, MoneyInFlight::autopayRefusal($charging, 'Square cannot collect this agreement\'s invoices yet'));
                 }
                 $emailing = $this->links->emailDeliveryInFlightForAgreement($locked, $this->emailWindow($workspace));
                 if ($emailing !== null) {
