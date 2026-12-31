@@ -2239,6 +2239,9 @@ final class AgentOperationCatalog
         // client reads, as the OpenAPI document does for REST (see
         // docs/mcp.md, "Deprecations").
         $deprecation = $documented ? (AgentRestDocumentation::operations()[$id]['deprecation'] ?? null) : null;
+        if (in_array($id, ['invoices.void', 'invoices.reopen', 'payments.record'], true)) {
+            $description .= ' '.AgentRestDocumentation::COLLECTION_SAFETY;
+        }
 
         return new Operation(
             id: $id,
