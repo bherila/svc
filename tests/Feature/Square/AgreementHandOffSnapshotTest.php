@@ -5,6 +5,7 @@ namespace Tests\Feature\Square;
 use App\Models\ClientAgreement;
 use App\Models\ClientCompany;
 use App\Models\ClientInvoice;
+use App\Models\ClientInvoiceEmailDelivery;
 use App\Models\ClientInvoicePayment;
 use App\Models\InvoiceAutopayAttempt;
 use App\Services\Square\SquareLinkService;
@@ -92,11 +93,37 @@ final class AgreementHandOffSnapshotTest extends TestCase
         });
     }
 
+    public function test_an_email_for_an_invoice_created_after_the_callers_snapshot_stops_the_hand_off(): void
+    {
+        $this->withTwoConnections(function (ClientCompany $company, ClientAgreement $agreement, ClientInvoice $invoice, Closure $mark): void {
+            DB::statement('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+            DB::beginTransaction();
+            $this->assertSame(1, ClientInvoice::query()->count());
+
+            DB::setDefaultConnection('hand_off_rival');
+            $newInvoice = $this->autopayInvoice($company->fresh(), 'INV-0142');
+            $newInvoice->forceFill(['client_agreement_id' => $agreement->id])->save();
+            ClientInvoiceEmailDelivery::query()->create([
+                'workspace_id' => $newInvoice->workspace_id, 'client_invoice_id' => $newInvoice->id, 'origin' => 'automatic',
+                'invoice_revision' => 0, 'attempt_number' => 1,
+                'recipients' => ['billing@synthetic.example.test'], 'subject' => 'Synthetic invoice', 'status' => 'sending',
+                'queued_at' => now(), 'claimed_at' => now(),
+            ]);
+            DB::setDefaultConnection('hand_off_probe');
+            $this->assertSame(1, ClientInvoice::query()->count(), 'An ordinary read still sees the old snapshot.');
+
+            $this->assertRefused($mark, 'An email to the client for invoice another invoice');
+            DB::rollBack();
+
+            $this->assertNull($agreement->fresh()->square_series_key);
+        });
+    }
+
     private function assertRefused(Closure $mark, string $refusal): void
     {
         try {
             $mark();
-            $this->fail('Square must not collect an invoice that is being charged.');
+            $this->fail('Square must not collect an invoice with money or an email in flight.');
         } catch (HttpException $conflict) {
             $this->assertSame(409, $conflict->getStatusCode());
             $this->assertStringContainsString($refusal, $conflict->getMessage());

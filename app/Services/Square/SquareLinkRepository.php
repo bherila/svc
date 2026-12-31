@@ -189,9 +189,7 @@ final class SquareLinkRepository
     public function emailDeliveryInFlightForAgreement(ClientAgreement $agreement, CarbonImmutable $since): ?string
     {
         $invoiceId = $this->deliveriesInFlight($agreement->workspace_id, $since)
-            ->whereIn('client_invoice_id', ClientInvoice::query()->select('id')
-                ->where('workspace_id', $agreement->workspace_id)
-                ->where('client_agreement_id', $agreement->id))
+            ->tap(AgreementInvoiceRows::of($agreement))
             ->orderBy('id')
             ->tap(Locks::forShare())
             ->value('client_invoice_id');
