@@ -2239,6 +2239,7 @@ final class AgentOperationCatalog
         // client reads, as the OpenAPI document does for REST (see
         // docs/mcp.md, "Deprecations").
         $deprecation = $documented ? (AgentRestDocumentation::operations()[$id]['deprecation'] ?? null) : null;
+
         return new Operation(
             id: $id,
             title: $title,
