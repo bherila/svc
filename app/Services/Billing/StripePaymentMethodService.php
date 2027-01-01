@@ -46,10 +46,9 @@ final class StripePaymentMethodService
         if ($this->eventIsOlder($state, $providerCreatedAt, 'attached')) {
             // A newer setup event may already have saved this method. Attribute
             // the late webhook without replaying it or completing a portal setup.
-            if ($route === null || $state->state !== 'attached' || $state->workspaceId === null) {
+            if (! $state->canAttributeLateAttachment($route)) {
                 return null;
             }
-            $route->assertConnected($state->workspaceId);
             $customerId = ClientStripeCustomer::query()
                 ->where('workspace_id', $state->workspaceId)
                 ->where('client_company_id', $state->companyId)
