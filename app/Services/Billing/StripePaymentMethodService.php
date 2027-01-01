@@ -44,7 +44,30 @@ final class StripePaymentMethodService
 
         $state = $this->lockState($providerId);
         if ($this->eventIsOlder($state, $providerCreatedAt, 'attached')) {
-            return null;
+            // A newer setup event may already have saved this method. Attribute
+            // the late webhook without replaying it or completing a portal setup.
+            if ($route === null || $state->state !== 'attached' || $state->workspaceId === null) {
+                return null;
+            }
+            $route->assertConnected($state->workspaceId);
+            $customerId = ClientStripeCustomer::query()
+                ->where('workspace_id', $state->workspaceId)
+                ->where('client_company_id', $state->companyId)
+                ->whereKey($state->customerId)
+                ->tap(Locks::forShare())
+                ->value('stripe_customer_id');
+            if ($customerId !== $providerCustomerId) {
+                return null;
+            }
+
+            return ClientStripePaymentMethod::query()
+                ->where('workspace_id', $state->workspaceId)
+                ->where('client_company_id', $state->companyId)
+                ->where('client_stripe_customer_id', $state->customerId)
+                ->where('stripe_payment_method_id', $providerId)
+                ->where('type', $this->string($object['type'] ?? null))
+                ->tap(Locks::forShare())
+                ->first();
         }
 
         // Even an ignored method can update its ordering state. Check the old and

@@ -29,6 +29,7 @@ class EngagementWorkflowTest extends TestCase
 
     public function test_accepting_a_visible_sent_proposal_materializes_an_idempotent_agreement(): void
     {
+        $this->travelTo('2026-12-15 12:00:00');
         $owner = User::factory()->create();
         $clientUser = User::factory()->create();
         [$workspace, $company] = $this->clientFor($owner, $clientUser);
@@ -479,6 +480,7 @@ class EngagementWorkflowTest extends TestCase
 
     public function test_acceptance_locks_the_company_before_loading_the_workspace_calendar(): void
     {
+        $this->travelTo('2026-12-15 12:00:00');
         $owner = User::factory()->create();
         [$workspace, $company] = $this->clientFor($owner);
         $proposal = $this->sentProposal($workspace, $company, $owner);
