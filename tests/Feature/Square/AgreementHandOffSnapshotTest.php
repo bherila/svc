@@ -112,7 +112,7 @@ final class AgreementHandOffSnapshotTest extends TestCase
             DB::setDefaultConnection('hand_off_probe');
             $this->assertSame(1, ClientInvoice::query()->count(), 'An ordinary read still sees the old snapshot.');
 
-            $this->assertRefused($mark, 'An email to the client for invoice another invoice');
+            $this->assertRefused($mark, 'An email to the client for another invoice of this agreement is being sent.');
             DB::rollBack();
 
             $this->assertNull($agreement->fresh()->square_series_key);

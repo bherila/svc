@@ -384,7 +384,7 @@ final class SquareLinkService
                 }
                 $emailing = $this->links->emailDeliveryInFlightForAgreement($locked, $this->emailWindow($workspace));
                 if ($emailing !== null) {
-                    abort(409, sprintf('An email to the client for invoice %s of this agreement is being sent. Retry once it has gone.', $emailing));
+                    abort(409, sprintf('An email to the client for %s of this agreement is being sent. Retry once it has gone.', $emailing));
                 }
                 $holder = $this->links->agreementForSeries($workspace->id, $seriesKey, $locationId, $locked->id);
                 if ($holder !== null) {
