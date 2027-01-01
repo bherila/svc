@@ -1281,7 +1281,7 @@ final class AgentOperationCatalog
             $this->tool(
                 'invoices.reopen',
                 'Reopen invoice',
-                'Reopen an issued, unpaid cadence invoice for reissue under the same invoice number, only after explicit confirmation, the current version and a reason. The invoice returns to a draft that is regenerated from the time approved now; its time returns to approved and is consumed again by the regenerated draft, and its automatic delivery is cancelled as a void cancels it. An attached deferred buy-down settlement is unwound: reopening releases its reserved entries, removes the settlement and its discount adjustment, refreshes the hours statement, and records the unwind in client history; a fresh buy-down can be attached to the reopened draft. Then reissue it with invoices.issue: it keeps its number, and the client email and PDF say it was reissued. Refused as invoices.void is for a paid invoice, a pending or unreadable payment or a client delivery in flight, and also for an invoice Square collects (unlink it first with invoices.square_unlink), one corrected in place, one billed from a billing schedule, any other invoice kind, and one whose catch-up charge would differ from the charge a later invoice was sized against (checked at the reopen and again when it is issued).',
+                'Reopen an issued, unpaid cadence invoice for reissue under the same invoice number, only after explicit confirmation, the current version and a reason. The invoice returns to a draft that is regenerated from the time approved now; its time returns to approved and is consumed again by the regenerated draft, and its automatic delivery is cancelled as a void cancels it. An attached deferred buy-down settlement is unwound: reopening releases its reserved entries, removes the settlement and its discount adjustment, refreshes the hours statement, and records the unwind in client history; a fresh buy-down can be attached to the reopened draft. Then reissue it with invoices.issue: it keeps its number, and the client email and PDF say it was reissued. Refused as invoices.void is for a paid invoice, a pending or unreadable payment or a client delivery in flight, and also for an invoice Square collects (unlink it first with invoices.square_unlink), one corrected in place, one billed from a billing schedule, any other invoice kind, and one whose catch-up charge would differ from the charge a later invoice was sized against (checked at the reopen and again when it is issued). '.AgentRestDocumentation::COLLECTION_SAFETY,
                 [AgentMcpWriteTools::class, 'invoicesReopen'],
                 Effect::Destructive,
                 true,
@@ -1291,7 +1291,7 @@ final class AgentOperationCatalog
             $this->tool(
                 'invoices.void',
                 'Void invoice',
-                'Void an invoice only after explicit confirmation and reason.',
+                'Void an invoice only after explicit confirmation and reason. '.AgentRestDocumentation::COLLECTION_SAFETY,
                 [AgentMcpWriteTools::class, 'invoicesVoid'],
                 Effect::Destructive,
                 true,
@@ -1301,7 +1301,7 @@ final class AgentOperationCatalog
             $this->tool(
                 'payments.record',
                 'Record received payment',
-                'Record money already received using an explicit invoice, amount in minor units, currency and method. Give the actual payment date as received_on (it defaults to today, never the invoice date); reference, notes and the finance transaction id are optional; status is succeeded, or pending for money that has not cleared. finance_reconciliation (external system slug, transaction UUID, allocated amount; needs finance:reconcile) also writes the payment\'s finance allocation in the same transaction. Current invoice version, explicit user confirmation and idempotency key required. Owner/admin only; overpayments refused, and so is any payment while another on the invoice is pending or Square collects it (invoices.get shows pending_payments and collection_owner). Never charges a customer or issues a refund.',
+                'Record money already received using an explicit invoice, amount in minor units, currency and method. Give the actual payment date as received_on (it defaults to today, never the invoice date); reference, notes and the finance transaction id are optional; status is succeeded, or pending for money that has not cleared. finance_reconciliation (external system slug, transaction UUID, allocated amount; needs finance:reconcile) also writes the payment\'s finance allocation in the same transaction. Current invoice version, explicit user confirmation and idempotency key required. Owner/admin only; overpayments refused, and so is any payment while another on the invoice is pending or Square collects it (invoices.get shows pending_payments and collection_owner). Never charges a customer or issues a refund. '.AgentRestDocumentation::COLLECTION_SAFETY,
                 [AgentMcpWriteTools::class, 'paymentsRecord'],
                 Effect::LocalWrite,
                 true,
@@ -2239,10 +2239,6 @@ final class AgentOperationCatalog
         // client reads, as the OpenAPI document does for REST (see
         // docs/mcp.md, "Deprecations").
         $deprecation = $documented ? (AgentRestDocumentation::operations()[$id]['deprecation'] ?? null) : null;
-        if (in_array($id, ['invoices.void', 'invoices.reopen', 'payments.record'], true)) {
-            $description .= ' '.AgentRestDocumentation::COLLECTION_SAFETY;
-        }
-
         return new Operation(
             id: $id,
             title: $title,
