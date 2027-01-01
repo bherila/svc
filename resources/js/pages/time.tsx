@@ -865,9 +865,16 @@ export default function TimeSheet({
  * the engagement, not an absence of one.
  */
 function QuietMonths({ months }: { months: Month[] }) {
+    // The sheet groups consecutive empty months in newest-first order.
+    const latest = months[0].label;
+    const period =
+        months.length === 1
+            ? latest
+            : `${months[months.length - 1].label} to ${latest}`;
+
     return (
         <section
-            aria-label="Months with no time logged"
+            aria-label={`Months with no time logged, ${period}`}
             className="rounded-xl border border-border"
         >
             <ul className="divide-y divide-border">

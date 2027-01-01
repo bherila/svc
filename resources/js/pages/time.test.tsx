@@ -628,7 +628,7 @@ describe('months with nothing logged', () => {
         );
 
         const quiet = screen.getByRole('region', {
-            name: 'Months with no time logged',
+            name: 'Months with no time logged, June 2026 to July 2026',
         });
 
         expect(within(quiet).getAllByRole('listitem')).toHaveLength(2);
@@ -636,6 +636,33 @@ describe('months with nothing logged', () => {
 
         // No table, so no column headings to read past.
         expect(screen.queryByText('Work')).not.toBeInTheDocument();
+    });
+
+    it('names each quiet period separately when work splits the year', () => {
+        render(
+            <TimeSheet
+                {...props({
+                    months: [
+                        quietMonth('2026-08', 'August 2026'),
+                        workedMonth(),
+                        quietMonth('2026-06', 'June 2026'),
+                        quietMonth('2026-05', 'May 2026'),
+                    ],
+                })}
+            />,
+        );
+
+        const periods = screen.getAllByRole('region', {
+            name: /^Months with no time logged/,
+        });
+
+        expect(periods).toHaveLength(2);
+        expect(periods[0]).toHaveAccessibleName(
+            'Months with no time logged, August 2026',
+        );
+        expect(periods[1]).toHaveAccessibleName(
+            'Months with no time logged, May 2026 to June 2026',
+        );
     });
 
     /**
