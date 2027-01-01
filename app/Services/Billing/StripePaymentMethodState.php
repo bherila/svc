@@ -2,6 +2,8 @@
 
 namespace App\Services\Billing;
 
+use App\Services\Payments\StripeEventRoute;
+use App\Support\Billing\StripeEventOutsideConnection;
 use RuntimeException;
 
 /**
@@ -17,6 +19,22 @@ final readonly class StripePaymentMethodState
         public string $state,
         public int $providerCreatedAt,
     ) {}
+
+    /**
+     * Only a webhook can use a newer attachment for receipt attribution.
+     * The caller still has to match the customer and the active saved method.
+     *
+     * @throws StripeEventOutsideConnection
+     */
+    public function canAttributeLateAttachment(?StripeEventRoute $route): bool
+    {
+        if ($route === null || $this->state !== 'attached' || $this->workspaceId === null) {
+            return false;
+        }
+        $route->assertConnected($this->workspaceId);
+
+        return true;
+    }
 
     public static function fromDatabaseRow(?object $row): self
     {
