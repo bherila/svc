@@ -1892,21 +1892,7 @@ final class InvoiceLifecycleService
             // the short synchronous send has resolved. Existing keyed
             // payments returned above remain idempotent.
             if ($locked->automatic_delivery_status === 'sending') {
-                $claim = $locked->emailDeliveries()
-                    ->where('workspace_id', $locked->workspace_id)
-                    ->where('origin', 'automatic')
-                    ->where('status', 'sending')
-                    ->orderByDesc('claimed_at')
-                    ->orderByDesc('id')
-                    ->tap(Locks::forUpdate())
-                    ->first();
-                $claimIsStale = $claim instanceof ClientInvoiceEmailDelivery
-                    && $claim->claimed_at !== null
-                    && $claim->claimed_at->lte(
-                        $this->clock->now($locked->workspace)->utc()
-                            ->subMinutes(self::AMBIGUOUS_DELIVERY_CLAIM_MINUTES),
-                    );
-                if (! $claimIsStale) {
+                if ($this->automaticDeliveryInProgress($locked, lockClaim: true)) {
                     throw new DomainException('Automatic invoice delivery is in progress. Retry the payment after it finishes.');
                 }
 
@@ -2516,6 +2502,30 @@ final class InvoiceLifecycleService
         ?Workspace $workspace = null,
     ): ClientInvoicePayment {
         return $this->correctPaymentReporting($payment, $changes, $reason, $expectedVersion, $workspace)->payment;
+    }
+
+    public function automaticDeliveryInProgress(ClientInvoice $invoice, bool $lockClaim = false): bool
+    {
+        if ($invoice->automatic_delivery_status !== 'sending') {
+            return false;
+        }
+
+        $query = $invoice->emailDeliveries()
+            ->where('workspace_id', $invoice->workspace_id)
+            ->where('origin', 'automatic')
+            ->where('status', 'sending')
+            ->orderByDesc('claimed_at')
+            ->orderByDesc('id');
+        if ($lockClaim) {
+            $query->tap(Locks::forUpdate());
+        }
+        $claim = $query->first();
+
+        return ! ($claim instanceof ClientInvoiceEmailDelivery
+            && $claim->claimed_at !== null
+            && $claim->claimed_at->lte(
+                $this->clock->now($invoice->workspace)->utc()->subMinutes(self::AMBIGUOUS_DELIVERY_CLAIM_MINUTES),
+            ));
     }
 
     /**

@@ -185,13 +185,11 @@ final class SquareLinkRepository
             ->exists();
     }
 
-    /** The number of an invoice of this agreement with an email to the client in flight, if any. */
+    /** A display label for an invoice of this agreement with an email to the client in flight, if any. */
     public function emailDeliveryInFlightForAgreement(ClientAgreement $agreement, CarbonImmutable $since): ?string
     {
         $invoiceId = $this->deliveriesInFlight($agreement->workspace_id, $since)
-            ->whereIn('client_invoice_id', ClientInvoice::query()->select('id')
-                ->where('workspace_id', $agreement->workspace_id)
-                ->where('client_agreement_id', $agreement->id))
+            ->tap(AgreementInvoiceRows::of($agreement))
             ->orderBy('id')
             ->tap(Locks::forShare())
             ->value('client_invoice_id');
@@ -200,7 +198,7 @@ final class SquareLinkRepository
         }
         $number = ClientInvoice::query()->where('workspace_id', $agreement->workspace_id)->whereKey($invoiceId)->value('invoice_number');
 
-        return is_string($number) ? $number : 'another invoice';
+        return is_string($number) ? 'invoice '.$number : 'another invoice';
     }
 
     /**

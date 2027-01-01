@@ -6,6 +6,7 @@ use App\Models\AgentMutationReceipt;
 use App\Models\ClientAgreement;
 use App\Models\ClientCompanyActivity;
 use App\Models\ClientInvoice;
+use App\Models\ClientInvoiceEmailDelivery;
 use App\Models\ClientInvoicePayment;
 use App\Models\ClientStripeEvent;
 use App\Models\User;
@@ -388,6 +389,30 @@ final class DeclinedCardPaymentTest extends TestCase
 
         $record('synthetic-record')->assertCreated();
         $this->assertSame(['canceled', 'canceled', 'paid'], [$payment->fresh()->status, $this->intents[$intent]['status'], $invoice->fresh()->status]);
+    }
+
+    public function test_recording_refuses_a_live_automatic_delivery_without_closing_the_card_form_but_allows_a_stale_one(): void
+    {
+        [$invoice, $payment, $intent] = $this->declined();
+        $invoice->forceFill(['automatic_delivery_status' => 'sending'])->save();
+        $delivery = ClientInvoiceEmailDelivery::query()->create([
+            'workspace_id' => $this->workspace->id, 'client_invoice_id' => $invoice->id, 'origin' => 'automatic',
+            'invoice_revision' => $invoice->document_revision, 'attempt_number' => 1,
+            'recipients' => ['billing@synthetic.example.test'], 'subject' => 'Synthetic invoice', 'status' => 'sending',
+            'queued_at' => now(), 'claimed_at' => now(),
+        ]);
+        $this->actingAsMcp($this->member, self::SCOPES);
+        $this->keyedStripeCalls = [];
+
+        $this->act('payments', $invoice, 'synthetic-live-delivery')->assertStatus(422);
+        $this->assertFormStillOpen($payment, $intent);
+        $this->assertSame(1, ClientInvoicePayment::query()->where('workspace_id', $this->workspace->id)->count());
+
+        $delivery->forceFill(['claimed_at' => now()->subMinutes(61)])->save();
+        $this->act('payments', $invoice, 'synthetic-stale-delivery')->assertCreated();
+        $this->assertSame(['canceled', 'canceled', 'paid', 'cancelled'], [
+            $payment->fresh()->status, $this->intents[$intent]['status'], $invoice->fresh()->status, $invoice->fresh()->automatic_delivery_status,
+        ]);
     }
 
     public function test_the_hourly_cleanup_closes_a_declined_form_nobody_came_back_to(): void

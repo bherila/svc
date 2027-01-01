@@ -98,4 +98,34 @@ final class ManualPaymentOperationContractTest extends TestCase
             Container::setInstance($previous);
         }
     }
+
+    public function test_invoice_and_payment_descriptions_explain_collection_safety_on_both_transports(): void
+    {
+        $previous = Container::getInstance();
+        new Application(dirname(__DIR__, 3));
+        AgentApiResponseSchemaCatalog::flush();
+        try {
+            $document = json_decode((string) file_get_contents(dirname(__DIR__, 3).'/public/openapi/svc-agent-v1.json'), true, flags: JSON_THROW_ON_ERROR);
+            $registry = (new AgentOperationCatalog)->registry();
+            foreach ([
+                'invoices.void' => 'Void an invoice',
+                'invoices.reopen' => 'Reopen an issued, unpaid cadence invoice',
+                'payments.record' => 'Record money already received',
+            ] as $id => $opening) {
+                $operation = $registry->find($id);
+                $this->assertNotNull($operation);
+                $this->assertNotNull($operation->rest);
+                $published = $document['paths'][$operation->rest->path]['post']['description'];
+                $this->assertSame($published, $operation->rest->description);
+                $this->assertStringStartsWith($opening, $operation->description);
+                foreach ([$published, $operation->description] as $description) {
+                    $this->assertStringContainsString('declined card payment is closed at Stripe first', $description, $id);
+                    $this->assertStringContainsString('unsettled autopay charge also refuses the request', $description, $id);
+                }
+            }
+        } finally {
+            AgentApiResponseSchemaCatalog::flush();
+            Container::setInstance($previous);
+        }
+    }
 }

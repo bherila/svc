@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Authorization\AgentAccess;
 use App\Services\Billing\DeclinedCardPayments;
+use App\Services\Billing\InvoiceLifecycleService;
 use App\Services\Billing\RecordReceivedPayment;
 use App\Services\Finance\FinanceReconciliationOperations;
 use App\Services\Finance\PaymentReconciliationService;
@@ -61,6 +62,7 @@ final class RecordPaymentAction
         private readonly PaymentReconciliationService $reconciliations,
         private readonly WorkspaceClock $clock,
         private readonly DeclinedCardPayments $declined,
+        private readonly InvoiceLifecycleService $invoices,
     ) {}
 
     /** @param array<string, mixed> $payload
@@ -197,6 +199,7 @@ final class RecordPaymentAction
         $invoice = ClientInvoice::query()->where('workspace_id', $workspace->id)->where('public_id', $data['invoice_id'])->first();
         if ($invoice !== null && AgentApiVersion::matches($invoice, $data['expected_version'])
             && $facts->currency === $invoice->currency && $facts->amount <= $invoice->balance_amount
+            && ! $this->invoices->automaticDeliveryInProgress($invoice)
             && ! $this->collection->isRefusedBesideDeclinedCards($invoice, $policy)) {
             $this->declined->release($invoice, $workspace);
         }
