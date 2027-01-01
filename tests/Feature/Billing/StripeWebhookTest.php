@@ -683,6 +683,56 @@ class StripeWebhookTest extends TestCase
         $this->assertSame(2, ClientCompanyActivity::query()->where('action', 'payment_method.added')->count());
     }
 
+    public function test_an_attach_delivered_after_a_newer_setup_keeps_the_workspace_without_reapplying_the_method(): void
+    {
+        [, $workspace, $company] = $this->tenant('late-attach');
+        [, $other, $otherCompany] = $this->tenant('other-attach');
+        ClientStripeCustomer::query()->create([
+            'workspace_id' => $workspace->id, 'client_company_id' => $company->id, 'stripe_customer_id' => 'cus_synthetic_setup',
+        ]);
+        ClientStripeCustomer::query()->create([
+            'workspace_id' => $other->id, 'client_company_id' => $otherCompany->id, 'stripe_customer_id' => 'cus_synthetic_other',
+        ]);
+        $method = [
+            'id' => 'pm_synthetic_setup', 'customer' => 'cus_synthetic_setup', 'type' => 'card',
+            'card' => ['brand' => 'visa', 'last4' => '4242', 'exp_year' => 2032],
+        ];
+        $deliver = function (string $payload, StripeEventRoute $route): bool {
+            $event = Event::constructFrom(json_decode($payload, true, flags: JSON_THROW_ON_ERROR));
+
+            return app(StripeWebhookService::class)->process($event, $payload, $route);
+        };
+        $route = new StripeEventRoute(null, [$workspace->id]);
+        $setup = $this->eventPayload('evt_synthetic_setup', 'setup_intent.succeeded', [
+            'id' => 'seti_synthetic_setup', 'customer' => 'cus_synthetic_setup', 'payment_method' => $method,
+        ], 101);
+        $this->assertTrue($deliver($setup, $route));
+        $method['card']['exp_year'] = 2030;
+        $attach = $this->eventPayload('evt_synthetic_attach', 'payment_method.attached', $method, 100);
+        $this->assertTrue($deliver($attach, $route));
+        $this->assertFalse($deliver($attach, $route));
+        $this->assertSame(2, ClientStripeEvent::query()->where('workspace_id', $workspace->id)->where('status', 'processed')->count());
+
+        $foreign = $this->eventPayload('evt_synthetic_wrong_route', 'payment_method.attached', $method, 100);
+        $this->assertTrue($deliver($foreign, new StripeEventRoute(null, [$other->id])));
+        $this->assertDatabaseHas('client_stripe_events', [
+            'stripe_event_id' => 'evt_synthetic_wrong_route',
+            'error_summary' => 'Ignored: the record belongs to a workspace not connected to this Stripe account.',
+        ]);
+        $method['customer'] = 'cus_synthetic_other';
+        $mismatch = $this->eventPayload('evt_synthetic_wrong_customer', 'payment_method.attached', $method, 100);
+        $this->assertTrue($deliver($mismatch, new StripeEventRoute(null, [$workspace->id, $other->id])));
+        foreach (['evt_synthetic_wrong_route', 'evt_synthetic_wrong_customer'] as $id) {
+            $this->assertDatabaseHas('client_stripe_events', ['stripe_event_id' => $id, 'workspace_id' => null, 'status' => 'processed']);
+        }
+
+        $this->assertSame(2032, ClientStripePaymentMethod::query()->sole()->exp_year);
+        $this->assertSame(1, ClientCompanyActivity::query()->where('action', 'payment_method.added')->count());
+        $this->assertDatabaseHas('stripe_payment_method_states', [
+            'workspace_id' => $workspace->id, 'state' => 'attached', 'provider_created_at' => 101, 'stripe_event_id' => 'evt_synthetic_setup',
+        ]);
+    }
+
     public function test_ignored_methods_cannot_write_state_outside_the_receiving_stripe_connection(): void
     {
         [, $receiving] = $this->tenant('receiving');
