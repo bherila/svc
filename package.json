@@ -47,7 +47,7 @@
     "eslint-plugin-import": "2.32.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "jsdom": "^31.3.0",
-    "openapi-typesafe": "1.0.0-rc.16",
+    "openapi-typesafe": "1.0.0-rc.18",
     "oxlint": "^1.99.0",
     "oxlint-tsgolint": "^7.1.2000",
     "prettier": "^3.10.3",
